@@ -168,6 +168,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `m s` wraps a single-character selection and `m i m`, `m a m` select the closest surrounding pair (#663, #665, #678)
 - Key history popup shows arrow-key labels such as `Left` and `Right` (#664, #678)
 
+### Security
+
+- Bumped `serde_json` to 1.0.157 to fix RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (#691)
+
 ### Testing
 
 - Add property-based tests for `ReviewItem` ordering and due-review selection in the FSRS scheduler (#435)

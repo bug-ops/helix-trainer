@@ -173,7 +173,7 @@ file_content = """fn main() {
     let x = 1;
     println!("{}", x);
 }"""
-cursor_position = [0, 3]
+selection = [0, 0, 0, 3]
 
 [scenarios.solution]
 commands = ["gg", "w"]

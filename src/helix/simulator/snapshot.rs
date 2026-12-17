@@ -7,6 +7,7 @@
 //! These types exist to decouple serialization and UI concerns from the
 //! helix-core primitives used internally by `HelixSimulator`.
 
+use helix_core::graphemes::next_grapheme_boundary;
 use helix_core::{Range, Rope, Selection};
 use serde::{Deserialize, Serialize};
 
@@ -228,11 +229,20 @@ impl EditorSnapshot {
         Selection::new(ranges.into(), self.primary_idx)
     }
 
-    /// Get primary cursor position (head of primary selection).
-    #[inline]
+    /// The char offset of the block cursor of the primary selection.
+    ///
+    /// This is where Helix draws the cursor (`helix_core::Range::cursor`): the head of a
+    /// point or backward range, and the grapheme before the head of a forward one.
     #[must_use]
-    pub fn cursor_offset(&self) -> usize {
-        self.primary().head
+    pub fn block_cursor(&self) -> usize {
+        let rope = Rope::from(self.content.as_str());
+        self.primary().to_range().cursor(rope.slice(..))
+    }
+
+    /// Whether every selection is a point, so that as a target it names cursor positions.
+    #[must_use]
+    pub(crate) fn is_cursor_target(&self) -> bool {
+        self.selections.iter().all(SerializableRange::is_point)
     }
 
     /// Check if content matches another snapshot (ignoring cursor/selection).
@@ -241,41 +251,62 @@ impl EditorSnapshot {
         self.content == other.content
     }
 
-    /// Check if this snapshot matches another (content + selections).
+    /// Whether this state satisfies `target`: same content and matching selections.
     ///
-    /// Performs order-independent and direction-independent selection comparison.
-    /// This handles the case where helix-core might have (anchor=27, head=12) while
-    /// the TOML target specifies (anchor=12, head=27) - both represent the same range.
-    pub fn matches(&self, other: &EditorSnapshot) -> bool {
-        // Content must match
-        if self.content != other.content {
+    /// A target of points names block cursors: the block cursor of every compared range
+    /// must be on one and the range must cover at most one grapheme. A single point
+    /// compares the primary range only. Any other target compares all ranges as sets of
+    /// ends, ignoring order and direction, so (anchor=27, head=12) equals a target
+    /// written as (anchor=12, head=27).
+    #[must_use]
+    pub fn matches(&self, target: &EditorSnapshot) -> bool {
+        if self.content != target.content {
             return false;
         }
 
-        // If target has no selections or only point selections, just compare content
-        let other_has_real_selections = other.selections.iter().any(|s| !s.is_point());
-        if !other_has_real_selections && other.selections.len() <= 1 {
-            // Simple cursor comparison for single-cursor scenarios
-            return self.cursor_offset() == other.cursor_offset();
+        if target.is_cursor_target() {
+            return self.cursors_match(target);
         }
 
-        // Multi-selection comparison (order-independent and direction-independent)
-        if self.selections.len() != other.selections.len() {
-            return false;
-        }
-
-        // Normalize both sets to (min, max) tuples for comparison
-        // This ignores selection direction (anchor vs head)
-        let normalize = |r: &SerializableRange| (r.anchor.min(r.head), r.anchor.max(r.head));
-
-        let mut self_normalized: Vec<_> = self.selections.iter().map(normalize).collect();
-        let mut other_normalized: Vec<_> = other.selections.iter().map(normalize).collect();
-
-        self_normalized.sort_unstable();
-        other_normalized.sort_unstable();
-
-        self_normalized == other_normalized
+        sorted_ends(&self.selections) == sorted_ends(&target.selections)
     }
+
+    fn cursors_match(&self, target: &EditorSnapshot) -> bool {
+        let rope = Rope::from(self.content.as_str());
+        let text = rope.slice(..);
+        let block_cursor_of_one_grapheme = |range: &SerializableRange| {
+            let range = range.to_range();
+            (range.is_empty() || next_grapheme_boundary(text, range.from()) == range.to())
+                .then(|| range.cursor(text))
+        };
+
+        let compared = if target.selections.len() == 1 {
+            std::slice::from_ref(&self.selections[self.primary_idx])
+        } else {
+            &self.selections
+        };
+        let Some(mut cursors) = compared
+            .iter()
+            .map(block_cursor_of_one_grapheme)
+            .collect::<Option<Vec<_>>>()
+        else {
+            return false;
+        };
+        let mut targets: Vec<usize> = target.selections.iter().map(|r| r.head).collect();
+        cursors.sort_unstable();
+        targets.sort_unstable();
+        cursors == targets
+    }
+}
+
+/// The `(from, to)` ends of every range, sorted.
+pub(crate) fn sorted_ends(selections: &[SerializableRange]) -> Vec<(usize, usize)> {
+    let mut ends: Vec<_> = selections
+        .iter()
+        .map(|r| (r.anchor.min(r.head), r.anchor.max(r.head)))
+        .collect();
+    ends.sort_unstable();
+    ends
 }
 
 /// Normalized selection bounds for UI rendering.
@@ -554,7 +585,7 @@ mod tests {
     fn test_snapshot_with_cursor() {
         let snap = point_at("hello", 3);
         assert_eq!(snap.content, "hello");
-        assert_eq!(snap.cursor_offset(), 3);
+        assert_eq!(snap.block_cursor(), 3);
         assert_eq!(snap.selections.len(), 1);
         assert!(snap.selections[0].is_point());
     }
@@ -583,6 +614,65 @@ mod tests {
 
         // Single-cursor scenarios: cursor must match
         assert!(!snap1.matches(&snap2));
+    }
+
+    #[test]
+    fn block_cursor_is_the_grapheme_the_cursor_covers() {
+        let snapshot = |anchor, head| {
+            EditorSnapshot::new(
+                "e\u{301}bc".to_string(),
+                vec![SerializableRange::new(anchor, head)],
+                0,
+            )
+            .unwrap()
+        };
+
+        assert_eq!(snapshot(2, 2).block_cursor(), 2);
+        assert_eq!(snapshot(0, 3).block_cursor(), 2);
+        assert_eq!(snapshot(0, 2).block_cursor(), 0);
+        assert_eq!(snapshot(3, 0).block_cursor(), 0);
+    }
+
+    #[test]
+    fn point_target_needs_a_range_of_at_most_one_grapheme() {
+        let current = |anchor, head| {
+            EditorSnapshot::new(
+                "e\u{301}bc".to_string(),
+                vec![SerializableRange::new(anchor, head)],
+                0,
+            )
+            .unwrap()
+        };
+        let target = |offset| current(offset, offset);
+
+        assert!(current(0, 2).matches(&target(0)), "one two-char grapheme");
+        assert!(current(2, 0).matches(&target(0)), "backward");
+        assert!(current(2, 3).matches(&target(2)));
+        assert!(!current(0, 3).matches(&target(2)), "two graphemes");
+        assert!(
+            !current(2, 3).matches(&target(3)),
+            "the head is not the cursor"
+        );
+    }
+
+    #[test]
+    fn points_target_applies_the_point_rule_to_every_range() {
+        let snapshot = |ranges: Vec<SerializableRange>| {
+            EditorSnapshot::new("abcdef".to_string(), ranges, 0).unwrap()
+        };
+        let point = SerializableRange::point;
+        let new = SerializableRange::new;
+        let target = snapshot(vec![point(0), point(3)]);
+
+        assert!(snapshot(vec![new(3, 4), point(0)]).matches(&target));
+        assert!(
+            !snapshot(vec![new(0, 2), point(3)]).matches(&target),
+            "wide range"
+        );
+        assert!(
+            !snapshot(vec![point(0)]).matches(&target),
+            "a cursor is missing"
+        );
     }
 
     #[test]
@@ -727,7 +817,7 @@ mod tests {
 
         assert_eq!(snap.content, "line 1\nline 2");
         // Line 1 starts at char 7, plus col 2 = char 9
-        assert_eq!(snap.cursor_offset(), 9);
+        assert_eq!(snap.block_cursor(), 9);
     }
 
     #[test]

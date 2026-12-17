@@ -176,7 +176,7 @@ mod tests {
 
         let at = snapshot_of(content.to_string(), &point(0, 2));
         assert_eq!(at.selections().len(), 1);
-        assert_eq!(at.cursor_offset(), 2);
+        assert_eq!(at.block_cursor(), 2);
 
         let range = snapshot_of(
             content.to_string(),

@@ -18,7 +18,7 @@ cursor_position = [0, 4]
 
 [scenarios.target]
 file_content = """See [documentation](url) for details."""
-cursor_position = [0, 24]
+selection = [0, 4, 0, 24]
 
 [scenarios.solution]
 commands = ["miw", "ms[", "a", "(", "u", "r", "l", ")", "Escape"]

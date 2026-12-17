@@ -50,6 +50,7 @@ pub use insert_mode::InsertCommand;
 pub use insert_session::{InsertEntryCommand, InsertSession};
 pub use register_file::RegisterFile;
 pub use search_state::{SearchDirection, SearchState};
+pub(crate) use snapshot::sorted_ends;
 pub use snapshot::{
     EditorDisplay, EditorSnapshot, SelectionBounds, SerializableRange, SnapshotError,
 };

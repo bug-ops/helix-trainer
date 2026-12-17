@@ -36,6 +36,7 @@ pub use language::{Language, LanguageRules, SmartTab};
 pub use position::{CursorRange, Pos};
 pub use register::{NamedRegister, ReadOnlyRegister, Register};
 pub use repeat::{InsertAction, InsertKey, Movement, RecordedInsert, RepeatBuffer};
+pub(crate) use simulator::sorted_ends;
 pub use simulator::{
     AnyModeSimulator, EditorDisplay, EditorMode, EditorSnapshot, HelixSimulator, InsertMode, Mode,
     ModeKind, NormalMode, SelectionBounds, SerializableRange, SnapshotError,

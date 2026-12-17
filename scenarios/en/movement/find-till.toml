@@ -97,7 +97,7 @@ cursor_position = [0, 20]
 file_content = """fn add(a: i32, b: i32) -> i32 {
     a + b
 }"""
-cursor_position = [0, 16]
+selection = [0, 16, 0, 21]
 
 [scenarios.solution]
 commands = ["F:"]
@@ -169,7 +169,7 @@ cursor_position = [0, 25]
 file_content = """fn calculate(x: i32, y: i32) -> i32 {
     x * y
 }"""
-cursor_position = [0, 20]
+selection = [0, 20, 0, 26]
 
 [scenarios.solution]
 commands = ["T,"]

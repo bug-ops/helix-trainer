@@ -134,16 +134,16 @@ pub(crate) fn handle_complete_scenario(state: &mut AppState) -> HandlerOutcome {
         &state.config,
     );
 
-    let is_first_today = ctx.progress.scenarios_completed_today == 0;
-    let xp = ScenarioCompletionService::calculate_xp_components(&feedback, is_first_today);
+    let now = ctx.progress.moment();
+    let first_of_day = ctx.progress.profile.training_bonus(now.day());
+    ctx.progress.profile.claim_training_bonus(now.day());
+    let xp = ScenarioCompletionService::calculate_xp_components(&feedback, first_of_day);
 
     let record = CompletionRecord::new(
         completed_session.scenario(),
         &feedback.user_actions,
         feedback.duration,
     );
-    ctx.progress.scenarios_completed_today += 1;
-    let now = ctx.progress.moment();
     let outcome = ScenarioCompletionService::record(
         &mut ctx.progress.profile,
         &ctx.progress.scheduler,
@@ -755,7 +755,11 @@ mod tests {
         );
 
         assert!(state.progress.profile.total_xp() > initial_xp);
-        assert_eq!(state.progress.scenarios_completed_today, 1);
+        let today = state.progress.moment().day();
+        assert_eq!(
+            state.progress.profile.training_bonus(today),
+            crate::gamification::FirstOfDay::Repeat
+        );
     }
 
     /// Regression test for #256: achievements must unlock through the live scenario

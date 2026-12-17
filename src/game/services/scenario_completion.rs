@@ -6,7 +6,8 @@ use crate::config::{Difficulty, Scenario};
 use crate::constants::{FLASH_TIME_RATIO, SPEED_DEMON_TIME_RATIO};
 use crate::game::{Feedback, Scorer, UserAction};
 use crate::gamification::{
-    AchievementEngine, AchievementId, UserProfile, XPCalculator, XPComponents, speed_time_ratio,
+    AchievementEngine, AchievementId, FirstOfDay, UserProfile, XPCalculator, XPComponents,
+    speed_time_ratio,
 };
 use crate::ids::{CommandId, ScenarioId};
 use crate::learning::{
@@ -182,11 +183,11 @@ pub struct ScenarioCompletionService;
 impl ScenarioCompletionService {
     /// Calculate XP components from scenario feedback (pure function)
     #[must_use]
-    pub fn calculate_xp_components(feedback: &Feedback, is_first_today: bool) -> XPComponents {
+    pub fn calculate_xp_components(feedback: &Feedback, first_of_day: FirstOfDay) -> XPComponents {
         XPCalculator::training_xp_components(
             feedback.score,
-            feedback.score == feedback.max_points,
-            is_first_today,
+            CompletionQuality::from_score(feedback.score, feedback.max_points),
+            first_of_day,
         )
     }
 
@@ -356,7 +357,8 @@ mod tests {
     #[test]
     fn test_xp_components_base_only() {
         let feedback = create_test_feedback(100, 150);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, false);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::Repeat);
 
         assert_eq!(components.base_xp, 50);
         assert_eq!(components.perfect_bonus, 0);
@@ -367,7 +369,8 @@ mod tests {
     #[test]
     fn test_xp_components_perfect_bonus() {
         let feedback = create_test_feedback(100, 100);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, false);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::Repeat);
 
         assert_eq!(components.base_xp, 50);
         assert_eq!(components.perfect_bonus, 10);
@@ -377,7 +380,8 @@ mod tests {
     #[test]
     fn test_xp_components_first_today_bonus() {
         let feedback = create_test_feedback(100, 150);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, true);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::First);
 
         assert_eq!(components.first_today_bonus, 10);
         assert_eq!(components.total_base_xp, 60);
@@ -386,7 +390,8 @@ mod tests {
     #[test]
     fn test_xp_components_all_bonuses() {
         let feedback = create_test_feedback(100, 100);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, true);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::First);
 
         assert_eq!(components.base_xp, 50);
         assert_eq!(components.perfect_bonus, 10);
@@ -397,7 +402,8 @@ mod tests {
     #[test]
     fn test_xp_components_zero_score() {
         let feedback = create_test_feedback(0, 100);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, false);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::Repeat);
 
         assert_eq!(components.base_xp, 0);
         assert_eq!(components.perfect_bonus, 0);
@@ -407,7 +413,8 @@ mod tests {
     #[test]
     fn test_xp_components_partial_score() {
         let feedback = create_test_feedback(75, 100);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, false);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::Repeat);
 
         assert_eq!(components.base_xp, 37);
         assert_eq!(components.perfect_bonus, 0);
@@ -417,7 +424,8 @@ mod tests {
     #[test]
     fn test_xp_components_high_score() {
         let feedback = create_test_feedback(200, 200);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, true);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::First);
 
         assert_eq!(components.base_xp, 100);
         assert_eq!(components.perfect_bonus, 20);
@@ -428,7 +436,8 @@ mod tests {
     #[test]
     fn test_xp_components_low_score() {
         let feedback = create_test_feedback(10, 100);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, false);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::Repeat);
 
         assert_eq!(components.base_xp, 5);
         assert_eq!(components.perfect_bonus, 0);
@@ -438,7 +447,8 @@ mod tests {
     #[test]
     fn test_xp_components_rounding() {
         let feedback = create_test_feedback(51, 100);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, false);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::Repeat);
 
         assert_eq!(components.base_xp, 25);
         assert_eq!(components.total_base_xp, 25);

@@ -182,9 +182,6 @@ pub struct ProgressState {
     /// Daily-quest template registry and its load state
     pub quest_registry: QuestRegistrySlot,
 
-    /// Scenarios completed today
-    pub scenarios_completed_today: usize,
-
     /// Commands used today (for exploration quests)
     pub commands_used_today: HashSet<NormalizedCommand>,
 
@@ -271,7 +268,6 @@ impl ProgressState {
             scheduler: Scheduler::with_clock(clock.clone()),
             storage,
             quest_registry: QuestRegistrySlot::default(),
-            scenarios_completed_today: 0,
             commands_used_today: HashSet::new(),
             time_remainder: std::time::Duration::ZERO,
             session_start_time: monotonic.now(),
@@ -557,7 +553,6 @@ impl std::fmt::Debug for ProgressState {
         f.debug_struct("ProgressState")
             .field("profile", &self.profile)
             .field("performance_tracker", &"<PerformanceTracker>")
-            .field("scenarios_completed_today", &self.scenarios_completed_today)
             .field("commands_used_today", &self.commands_used_today.len())
             .finish_non_exhaustive()
     }

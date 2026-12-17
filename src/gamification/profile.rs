@@ -20,7 +20,7 @@ use crate::learning::PerformanceData;
 use crate::learning::ScenarioHistory;
 use crate::numeric::{self, Rounding};
 use crate::sound::SoundConfig;
-use crate::time::Moment;
+use crate::time::{Moment, PlayerDay};
 
 /// An achievement id from disk that may be unknown to this build.
 #[derive(Deserialize)]
@@ -91,6 +91,10 @@ pub struct UserProfile {
     /// quests; read once on load by [`UserProfile::finish_load`], never written.
     #[serde(default, rename = "completed_quests_today", skip_serializing)]
     legacy_rewarded_quests: HashSet<QuestId>,
+
+    /// The latest player day that earned the training first-of-day bonus
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_training_bonus_day: Option<PlayerDay>,
 
     /// Streak freeze available (protects from one missed day)
     pub(super) streak_freeze_available: bool,
@@ -212,6 +216,7 @@ impl UserProfile {
             daily_quests: Vec::new(),
             last_quest_refresh: now,
             legacy_rewarded_quests: HashSet::new(),
+            last_training_bonus_day: None,
             streak_freeze_available: false,
             scenarios_completed: 0,
             perfect_scenarios: 0,
@@ -622,6 +627,35 @@ impl UserProfile {
         self.achievements_unlocked.insert(achievement)
     }
 
+    /// Whether a training completion on `today` earns the first-of-day bonus.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::gamification::{FirstOfDay, UserProfile};
+    /// use helix_trainer::time::PlayerDay;
+    ///
+    /// let today = PlayerDay::from_ymd(2026, 1, 15).unwrap();
+    /// let mut profile = UserProfile::new();
+    /// assert_eq!(profile.training_bonus(today), FirstOfDay::First);
+    ///
+    /// profile.claim_training_bonus(today);
+    /// assert_eq!(profile.training_bonus(today), FirstOfDay::Repeat);
+    /// ```
+    #[must_use]
+    pub fn training_bonus(&self, today: PlayerDay) -> FirstOfDay {
+        if self.last_training_bonus_day.is_none_or(|day| day < today) {
+            FirstOfDay::First
+        } else {
+            FirstOfDay::Repeat
+        }
+    }
+
+    /// Mark `today`'s first-of-day bonus as granted; the stored day never moves backward.
+    pub fn claim_training_bonus(&mut self, today: PlayerDay) {
+        self.last_training_bonus_day = self.last_training_bonus_day.max(Some(today));
+    }
+
     /// Clamps stored days implausibly far ahead of `now` back to today (FR-003 load clamp).
     ///
     /// A clock that ran far ahead and was then corrected would otherwise freeze quest
@@ -639,6 +673,9 @@ impl UserProfile {
         if implausible(self.last_activity) {
             self.last_activity = now.instant();
         }
+        self.last_training_bonus_day = self
+            .last_training_bonus_day
+            .map(|day| day.clamp_ahead(today));
         self.challenge_progress.clamp_future_day(today);
         self.scenario_history.clamp_future_days(today);
     }
@@ -816,6 +853,15 @@ impl LevelProgress {
     }
 }
 
+/// Whether a training completion is the first one of its player day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FirstOfDay {
+    /// Earns the first-of-day bonus.
+    First,
+    /// The day's bonus is already granted.
+    Repeat,
+}
+
 /// Components of a training-scenario XP award before mastery scaling
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct XPComponents {
@@ -960,24 +1006,29 @@ impl XPCalculator {
     /// # Examples
     ///
     /// ```
-    /// use helix_trainer::gamification::XPCalculator;
+    /// use helix_trainer::gamification::{FirstOfDay, XPCalculator};
+    /// use helix_trainer::learning::CompletionQuality;
     ///
-    /// let xp = XPCalculator::training_xp_components(100, true, true);
+    /// let xp = XPCalculator::training_xp_components(
+    ///     100,
+    ///     CompletionQuality::Perfect,
+    ///     FirstOfDay::First,
+    /// );
     /// assert_eq!(xp.total_base_xp, 50 + 10 + 10);
     /// ```
     #[must_use]
     pub fn training_xp_components(
         score: u32,
-        is_perfect: bool,
-        is_first_today: bool,
+        quality: CompletionQuality,
+        first_of_day: FirstOfDay,
     ) -> XPComponents {
         let base_xp = (u64::from(score) * SCENARIO_BASE_XP_PER_100_POINTS) / 100;
-        let perfect_bonus = if is_perfect {
+        let perfect_bonus = if quality == CompletionQuality::Perfect {
             base_xp / SCENARIO_PERFECT_BONUS_DIVISOR
         } else {
             0
         };
-        let first_today_bonus = if is_first_today {
+        let first_today_bonus = if first_of_day == FirstOfDay::First {
             SCENARIO_FIRST_TODAY_BONUS_XP
         } else {
             0
@@ -1173,7 +1224,17 @@ mod tests {
             (30, true, false, [15, 3, 0, 18]),
         ];
         for (score, perfect, first, [base, bonus, today, total]) in cases {
-            let xp = XPCalculator::training_xp_components(score, perfect, first);
+            let quality = if perfect {
+                CompletionQuality::Perfect
+            } else {
+                CompletionQuality::Imperfect
+            };
+            let first_of_day = if first {
+                FirstOfDay::First
+            } else {
+                FirstOfDay::Repeat
+            };
+            let xp = XPCalculator::training_xp_components(score, quality, first_of_day);
             assert_eq!(
                 (
                     xp.base_xp,

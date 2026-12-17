@@ -1,7 +1,7 @@
 //! Integration tests for gamification system
 
 use helix_trainer::gamification::*;
-use helix_trainer::learning::PerformanceTracker;
+use helix_trainer::learning::{CompletionQuality, PerformanceTracker};
 use helix_trainer::ui::text;
 use std::assert_matches;
 use std::time::Duration;
@@ -435,7 +435,14 @@ fn test_all_achievement_metadata() {
 
 #[test]
 fn test_training_base_xp_calculation() {
-    let base = |score| XPCalculator::training_xp_components(score, false, false).base_xp;
+    let base = |score| {
+        XPCalculator::training_xp_components(
+            score,
+            CompletionQuality::Imperfect,
+            FirstOfDay::Repeat,
+        )
+        .base_xp
+    };
     assert_eq!(base(100), 50);
     assert_eq!(base(85), 42);
     assert_eq!(base(50), 25);

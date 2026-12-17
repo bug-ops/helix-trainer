@@ -21,7 +21,7 @@ pub mod streak;
 
 pub use achievements::{Achievement, AchievementEngine, AchievementId, speed_time_ratio};
 pub use challenge_progress::{ChallengeDay, ChallengeProgress};
-pub use profile::{LevelProgress, UserProfile, XPCalculator, XPComponents};
+pub use profile::{FirstOfDay, LevelProgress, UserProfile, XPCalculator, XPComponents};
 pub use quests::{
     Quest, QuestDifficulty, QuestGeneration, QuestGenerator, QuestRegistrySlot, QuestStatus,
     QuestTemplateRegistry, QuestTracker, QuestType,

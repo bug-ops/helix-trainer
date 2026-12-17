@@ -249,11 +249,11 @@ pub fn move_next_long_word_end<M: EditorMode>(
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
 /// with the fallible commands that share the registry's function type.
 pub fn move_line_start<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
-    let head = sim.selection.primary().head;
-    let line = sim.doc.char_to_line(head);
-    let line_start = sim.doc.line_to_char(line);
-
-    sim.selection = Selection::point(line_start);
+    let text = sim.doc.slice(..);
+    sim.selection = sim.selection.clone().transform(|range| {
+        let line_start = text.line_to_char(range.cursor_line(text));
+        range.put_cursor(text, line_start, false)
+    });
     Ok(())
 }
 
@@ -435,6 +435,8 @@ pub(crate) fn goto_line<M: EditorMode>(sim: &mut HelixSimulator<M>, count: NonZe
 
 /// Move to first non-whitespace character on line (Helix 'gs' command)
 ///
+/// A range on a blank line stays where it is, as in helix-term 25.07.1.
+///
 /// # Errors
 ///
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
@@ -442,30 +444,16 @@ pub(crate) fn goto_line<M: EditorMode>(sim: &mut HelixSimulator<M>, count: NonZe
 pub fn goto_first_nonwhitespace<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
-    let head = sim.selection.primary().head;
-    let line = sim.doc.char_to_line(head);
-    let line_start = sim.doc.line_to_char(line);
-    let line_end = if line + 1 < sim.doc.len_lines() {
-        sim.doc.line_to_char(line + 1)
-    } else {
-        sim.doc.len_chars()
-    };
-
-    let slice = sim.doc.slice(..);
-    let mut pos = line_start;
-
-    while pos < line_end {
-        if let Some(c) = slice.get_char(pos)
-            && !c.is_whitespace()
-        {
-            sim.selection = Selection::point(pos);
-            return Ok(());
-        }
-        pos += 1;
-    }
-
-    // All whitespace - go to line start
-    sim.selection = Selection::point(line_start);
+    let text = sim.doc.slice(..);
+    sim.selection = sim.selection.clone().transform(|range| {
+        let line = range.cursor_line(text);
+        text.line(line)
+            .chars()
+            .position(|c| !c.is_whitespace())
+            .map_or(range, |column| {
+                range.put_cursor(text, text.line_to_char(line) + column, false)
+            })
+    });
     Ok(())
 }
 
@@ -539,14 +527,15 @@ fn move_paragraph<M: EditorMode>(
     motion: fn(RopeSlice, Range, usize, Movement) -> Range,
 ) {
     let slice = sim.doc.slice(..);
-    sim.selection = if sim.select_mode {
-        sim.selection
-            .clone()
-            .transform(|range| motion(slice, range, count, Movement::Extend))
+    let movement = if sim.select_mode {
+        Movement::Extend
     } else {
-        let range = motion(slice, sim.selection.primary(), count, Movement::Move);
-        Selection::single(range.anchor, range.head)
+        Movement::Move
     };
+    sim.selection = sim
+        .selection
+        .clone()
+        .transform(|range| motion(slice, range, count, movement));
 }
 
 /// Move to previous paragraph (Helix '[p' command)
@@ -962,6 +951,14 @@ mod tests {
         goto_line(&mut sim, NonZeroUsize::new(2).unwrap());
         assert_eq!(bounds(&sim), (2, 2));
         goto_line(&mut sim, NonZeroUsize::new(99).unwrap());
+        assert_eq!(bounds(&sim), (4, 4));
+    }
+
+    #[test]
+    fn test_goto_first_nonwhitespace_on_blank_line_stays() {
+        let mut sim = HelixSimulator::new("ab\n   \ncd".to_string());
+        sim.selection = Selection::point(4);
+        goto_first_nonwhitespace(&mut sim).unwrap();
         assert_eq!(bounds(&sim), (4, 4));
     }
 }

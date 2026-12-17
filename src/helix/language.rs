@@ -76,6 +76,9 @@ pub struct LanguageRules {
     pub tab_width: TabWidth,
     /// What `Tab` does after text on the line
     pub smart_tab: SmartTab,
+    /// The token `Ctrl-c` comments a line with: the language's first configured one,
+    /// `None` when it has none (Helix then uses `//`)
+    pub line_comment: Option<&'static str>,
     /// Line-comment tokens, longest first so `///` wins over `//`
     pub comment_tokens: &'static [&'static str],
     /// Opener and closer pairs typed text closes automatically and Enter
@@ -150,6 +153,7 @@ impl LanguageRules {
         indent_unit: IndentUnit::DEFAULT,
         tab_width: TabWidth::FOUR,
         smart_tab: SmartTab::Stay,
+        line_comment: None,
         comment_tokens: &[],
         auto_pairs: helix_core::auto_pairs::DEFAULT_PAIRS,
         newline: None,
@@ -159,6 +163,7 @@ impl LanguageRules {
         indent_unit: FOUR_SPACES,
         tab_width: TabWidth::FOUR,
         smart_tab: SmartTab::BracketCloser,
+        line_comment: Some("//"),
         comment_tokens: &["///", "//!", "//"],
         auto_pairs: DEFAULT_PAIRS,
         newline: Some(NewlineRules {
@@ -177,6 +182,7 @@ impl LanguageRules {
         indent_unit: TWO_SPACES,
         tab_width: TabWidth::TWO,
         smart_tab: SmartTab::Stay,
+        line_comment: None,
         comment_tokens: &[],
         auto_pairs: PAIRS_WITH_SINGLE_QUOTE,
         newline: None,
@@ -186,6 +192,7 @@ impl LanguageRules {
         indent_unit: FOUR_SPACES,
         tab_width: TabWidth::FOUR,
         smart_tab: SmartTab::Stay,
+        line_comment: Some("#"),
         comment_tokens: &["#"],
         auto_pairs: PAIRS_WITH_SINGLE_QUOTE,
         newline: Some(NewlineRules {

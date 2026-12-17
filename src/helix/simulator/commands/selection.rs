@@ -216,7 +216,11 @@ pub fn copy_selection_prev_line<M: EditorMode>(
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
 /// with the fallible commands that share the registry's function type.
 pub fn toggle_comments<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
-    let transaction = toggle_line_comments(&sim.doc, &sim.selection, Some("//"));
+    let transaction = toggle_line_comments(
+        &sim.doc,
+        &sim.selection,
+        Some(sim.language.line_comment.unwrap_or("//")),
+    );
     sim.apply_transaction(&transaction);
     Ok(())
 }

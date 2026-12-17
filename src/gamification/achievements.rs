@@ -116,7 +116,7 @@ impl Achievement {
 }
 
 impl AchievementId {
-    /// Every achievement, in declaration order; the list the engine checks and displays.
+    /// Every achievement, in declaration order, which is also the display order.
     pub const ALL: [Self; 18] = [
         Self::Streak7Days,
         Self::Streak30Days,
@@ -136,6 +136,28 @@ impl AchievementId {
         Self::Centurion,
         Self::Veteran,
         Self::Legend,
+    ];
+
+    /// Every achievement in the order unlocks are reported: highest tier first within a group.
+    const UNLOCK_ORDER: [Self; 18] = [
+        Self::Streak365Days,
+        Self::Streak90Days,
+        Self::Streak30Days,
+        Self::Streak7Days,
+        Self::Perfect100,
+        Self::Perfect10,
+        Self::FirstPerfect,
+        Self::MasterTenCommands,
+        Self::MasterOneCommand,
+        Self::Specialist,
+        Self::Speedrunner,
+        Self::SpeedDemon,
+        Self::Flash,
+        Self::JackOfAllTrades,
+        Self::Polyglot,
+        Self::Legend,
+        Self::Veteran,
+        Self::Centurion,
     ];
 
     /// What unlocks this achievement; exhaustive, so a new variant cannot lack a rule.
@@ -274,7 +296,7 @@ impl AchievementEngine {
         tracker: &PerformanceTracker,
     ) -> Vec<AchievementId> {
         let metrics = Metrics::read(profile, tracker);
-        AchievementId::ALL
+        AchievementId::UNLOCK_ORDER
             .into_iter()
             .filter(|id| !profile.has_achievement(id) && metrics.satisfies(id.rule()))
             .collect()
@@ -369,11 +391,60 @@ mod tests {
         assert_eq!(
             AchievementEngine::check_achievements(&profile, &tracker),
             [
-                AchievementId::Streak7Days,
-                AchievementId::Streak30Days,
                 AchievementId::Streak90Days,
+                AchievementId::Streak30Days,
+                AchievementId::Streak7Days,
             ]
         );
+    }
+
+    #[test]
+    fn test_unlocks_are_reported_group_by_group_highest_tier_first() {
+        let mut tracker = PerformanceTracker::new();
+        for i in 0..20 {
+            tracker.record_attempt(
+                &cid(&format!("cmd{i}")),
+                Duration::from_secs(1),
+                AttemptOutcome::Succeeded,
+                Duration::from_secs(1),
+            );
+        }
+        let mut profile = UserProfile::new();
+        profile.current_streak = 365;
+        profile.perfect_scenarios = 100;
+        profile.speed_run_count = 10;
+        profile.flash_run_count = 1;
+        profile.scenarios_completed = 1000;
+        profile.difficulties_completed.extend(Difficulty::ALL);
+
+        assert_eq!(
+            AchievementEngine::check_achievements(&profile, &tracker),
+            [
+                AchievementId::Streak365Days,
+                AchievementId::Streak90Days,
+                AchievementId::Streak30Days,
+                AchievementId::Streak7Days,
+                AchievementId::Perfect100,
+                AchievementId::Perfect10,
+                AchievementId::FirstPerfect,
+                AchievementId::Speedrunner,
+                AchievementId::SpeedDemon,
+                AchievementId::Flash,
+                AchievementId::JackOfAllTrades,
+                AchievementId::Polyglot,
+                AchievementId::Legend,
+                AchievementId::Veteran,
+                AchievementId::Centurion,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_unlock_order_covers_every_achievement_once() {
+        assert_eq!(AchievementId::UNLOCK_ORDER.len(), AchievementId::ALL.len());
+        for id in AchievementId::ALL {
+            assert!(AchievementId::UNLOCK_ORDER.contains(&id), "{id:?}");
+        }
     }
 
     #[test]

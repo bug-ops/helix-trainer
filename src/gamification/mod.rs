@@ -4,12 +4,7 @@
 
 #![cfg_attr(
     not(test),
-    warn(
-        clippy::arithmetic_side_effects,
-        clippy::indexing_slicing,
-        clippy::unwrap_used,
-        clippy::expect_used
-    )
+    warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)
 )]
 
 pub mod achievements;
@@ -21,10 +16,10 @@ pub mod streak;
 
 pub use achievements::{Achievement, AchievementEngine, AchievementId, speed_time_ratio};
 pub use challenge_progress::{ChallengeDay, ChallengeProgress};
-pub use profile::{LevelProgress, UserProfile, XPCalculator, XPComponents};
+pub use profile::{FirstOfDay, LevelProgress, UserProfile, XPCalculator, XPComponents};
 pub use quests::{
-    Quest, QuestDifficulty, QuestGeneration, QuestGenerator, QuestRegistrySlot, QuestStatus,
-    QuestTemplateRegistry, QuestTracker, QuestType,
+    Progress, Quest, QuestDifficulty, QuestGeneration, QuestGenerator, QuestRegistrySlot,
+    QuestStatus, QuestTemplateRegistry, QuestTracker, QuestType,
 };
 pub use storage::{LockStatus, PreviousCopy, ProfileStorage, QuarantineOutcome};
 pub use streak::{StreakChange, StreakManager};

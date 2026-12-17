@@ -47,7 +47,7 @@ fn counted_open_types_into_every_opened_line_with_the_first_primary() {
     );
     let sim = run_keys_in(Language::Rs, I1, &["j", "2o", "x"]);
     assert_eq!(ranges_of(&sim).len(), 2);
-    assert_eq!(sim.to_snapshot().primary_idx, 0);
+    assert_eq!(sim.to_snapshot().primary_idx(), 0);
 }
 
 #[test]

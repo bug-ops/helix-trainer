@@ -1,27 +1,21 @@
 //! `CountPending` handler - handles count prefix building
 //!
-//! Accumulates digits and then applies the count to the following command.
-//! `g`, `G`, `f`, `F`, `t` and `T` carry the count into a dedicated pending
-//! state ([`CountedGotoPending`](crate::input::typestate::CountedGotoPending),
-//! [`CountedFindCharPending`](crate::input::typestate::CountedFindCharPending))
-//! or emit the counted command directly, so the count is never dropped (#493).
-//! `r` opens [`ReplaceCharPending`](crate::input::typestate::ReplaceCharPending)
-//! and drops the count, which Helix's `replace` ignores (#577).
+//! Accumulates digits and then applies the count to whatever the next key does in the
+//! base state: a command carries it, a `g`, `[`, `]`, `f`, `F`, `t` or `T` sequence
+//! keeps it through its second key, and every other prefix or prompt ignores it. A
+//! count never cancels a command and never lets its keys leak into another one.
 
 use std::num::NonZeroUsize;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent};
 
 use super::{InputHandler, KeyHandler};
-use crate::grammar::find::FindMotion;
 use crate::helix::normal_command::NormalCommand;
 use crate::input::typestate::{
     handler_result::HandlerResult,
     input_state::InputState,
-    key_mapping::{
-        Chord, is_count_compatible_command, map_single_key_command, normalize_key_event,
-    },
-    state_types::CountPending,
+    key_mapping::{Chord, normalize_key_event},
+    state_types::{BaseState, CountPending},
 };
 
 /// Maximum count value to prevent overflow attacks and unreasonable values.
@@ -36,14 +30,22 @@ pub(crate) fn count_from_digit(c: char) -> Option<NonZeroUsize> {
         .and_then(|digit| NonZeroUsize::new(digit as usize))
 }
 
-fn counted_command(count: NonZeroUsize, c: char, modifiers: KeyModifiers) -> HandlerResult {
-    if !is_count_compatible_command(c, modifiers) {
-        return HandlerResult::Cancel;
+/// What `result`, produced without a count, does after the count prefix `count`.
+pub(super) fn apply_count(count: NonZeroUsize, result: HandlerResult) -> HandlerResult {
+    match result {
+        HandlerResult::Execute(command) => HandlerResult::Execute(command.with_count(count)),
+        HandlerResult::Transition(next) => HandlerResult::Transition(match next {
+            InputState::GotoPending => InputState::CountedGotoPending { count },
+            InputState::FindCharPending { motion } => {
+                InputState::CountedFindCharPending { motion, count }
+            }
+            InputState::UnmatchedPrevPending => InputState::CountedUnmatchedPrevPending { count },
+            InputState::UnmatchedNextPending => InputState::CountedUnmatchedNextPending { count },
+            other => other,
+        }),
+        // A key bound to nothing ends the count instead of keeping it for the next key
+        HandlerResult::Stay | HandlerResult::Cancel => HandlerResult::Cancel,
     }
-    map_single_key_command(c, modifiers).map_or(HandlerResult::Cancel, |cmd| {
-        NormalCommand::parse(&format!("{count}{cmd}"))
-            .map_or(HandlerResult::Cancel, HandlerResult::Execute)
-    })
 }
 
 impl InputHandler<CountPending> for KeyHandler {
@@ -63,26 +65,14 @@ impl InputHandler<CountPending> for KeyHandler {
                     count: NonZeroUsize::new(new_count).unwrap_or(state.count),
                 })
             }
-            KeyCode::Char(c) if Chord::of(key.modifiers) == Chord::Plain => {
-                let count = state.count;
-                match c {
-                    'g' => HandlerResult::Transition(InputState::CountedGotoPending { count }),
-                    'G' => HandlerResult::Execute(NormalCommand::GotoLine { count: Some(count) }),
-                    'r' => HandlerResult::Transition(InputState::ReplaceCharPending),
-                    _ => FindMotion::from_key(c).map_or_else(
-                        || counted_command(count, c, key.modifiers),
-                        |motion| {
-                            HandlerResult::Transition(InputState::CountedFindCharPending {
-                                motion,
-                                count,
-                            })
-                        },
-                    ),
-                }
+            KeyCode::Esc => HandlerResult::Cancel,
+            // Bare `G` is a no-op in the base state, so only the count gives it a command
+            KeyCode::Char('G') if Chord::of(key.modifiers) == Chord::Plain => {
+                HandlerResult::Execute(NormalCommand::GotoLine {
+                    count: Some(state.count),
+                })
             }
-            KeyCode::Char(c) => counted_command(state.count, c, key.modifiers),
-            // Escape and other keys - cancel
-            _ => HandlerResult::Cancel,
+            _ => apply_count(state.count, KeyHandler::handle_key(&BaseState, key)),
         }
     }
 }

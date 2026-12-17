@@ -1,24 +1,18 @@
 //! Macro recording and replay (`Q`/`q`) for the Helix simulator
 //!
-//! `Q` toggles recording of successfully-executed command strings into an
-//! unnamed macro register; `q` replays them by feeding each one back through
-//! `execute_command_any_mode` - the same dispatch path as live input, so
-//! replay never duplicates dispatch logic.
+//! `Q` toggles recording of successfully-executed actions into an unnamed
+//! macro register; `q` runs them again through the dispatch path of live
+//! input, so replay never duplicates dispatch logic.
 //!
 //! # Relationship to `.`-repeat
 //!
-//! This is a second, independent recorder alongside [`crate::helix::repeat`].
-//! The two are recorded through fundamentally different call sites and
-//! shapes for real reasons: `.`-repeat stores `KeyEvent`s (needed to
-//! faithfully replay count prefixes and mode-specific insert sequences),
-//! while macros store resolved command *strings*, since the `KeyEvent`
-//! conversion (`NormalCommand::keys`) is lossy for parameterised commands like
-//! `:goto 3` or `s <pattern>`. Unifying them is deferred; see the `TODO(#620)`
-//! below.
+//! This is a second recorder alongside [`crate::helix::repeat`]: `.`-repeat
+//! keeps one Insert session, a macro keeps every [`RecordedAction`]. Unifying
+//! them is deferred; see the `TODO(#620)` below.
 //!
 //! `.` pressed while recording is captured, but not as the literal `.`
-//! character - `execute_repeat_impl` replays the last action by calling
-//! `execute_command_any_mode` once per expanded command, and each of those
+//! character - `execute_repeat_impl` replays the last action by dispatching
+//! once per expanded command, and each of those
 //! calls hits the recording tap independently (with `is_replaying == false`,
 //! since macro-replay state and repeat-replay state are separate flags).
 //! Recording therefore captures the *expansion* of `.`, not `.` itself. This
@@ -31,7 +25,7 @@
 //! `q`-triggered replay's effects would apply to the document while not
 //! being captured into the macro currently being recorded - the resulting
 //! macro would silently not match what the user watched happen on screen.
-//! `execute_command_any_mode` checks `is_recording_macro()` before calling
+//! The dispatcher checks `is_recording_macro()` before calling
 //! `execute_macro_replay()` and skips the call entirely when recording is
 //! active.
 //!
@@ -52,6 +46,8 @@
 //! - TODO(#620): unifying `.`-repeat's recorder with this one - see "Relationship
 //!   to `.`-repeat" above; not attempted here.
 
+use super::RecordedAction;
+
 /// Maximum macro-replay recursion depth
 ///
 /// Kept as a counter separate from `.`-repeat's `MAX_REPEAT_DEPTH`
@@ -64,14 +60,14 @@
 const MAX_MACRO_DEPTH: usize = 10;
 
 /// Records and replays a single unnamed `Q`/`q` macro
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct MacroRecorder {
-    /// `Some` while recording; accumulates command strings as they execute
-    recording: Option<Vec<String>>,
+    /// `Some` while recording; accumulates actions as they execute
+    recording: Option<Vec<RecordedAction>>,
     /// The last macro stopped-and-stored by `Q`, ready for `q` to replay
-    stored: Vec<String>,
+    stored: Vec<RecordedAction>,
     /// Set for the duration of a `q` replay, so the recording tap in
-    /// `execute_command_any_mode` does not capture replayed commands
+    /// the dispatcher does not capture replayed actions
     is_replaying: bool,
     /// Current macro-replay recursion depth
     replay_depth: usize,
@@ -108,23 +104,23 @@ impl MacroRecorder {
         }
     }
 
-    /// Record a successfully-executed command, if currently recording and
+    /// Record a successfully-executed action, if currently recording and
     /// not itself part of a replay.
     ///
     /// Recording is not length-capped: it is bounded by the session action
     /// limit, and truncating would drop the closing Escape of an Insert
     /// excursion.
-    pub(crate) fn record(&mut self, cmd: &str) {
+    pub(crate) fn record(&mut self, action: impl FnOnce() -> RecordedAction) {
         if self.is_replaying {
             return;
         }
         if let Some(commands) = self.recording.as_mut() {
-            commands.push(cmd.to_string());
+            commands.push(action());
         }
     }
 
-    /// The commands stored by the last completed recording
-    pub(crate) fn stored(&self) -> &[String] {
+    /// The actions stored by the last completed recording
+    pub(crate) fn stored(&self) -> &[RecordedAction] {
         &self.stored
     }
 
@@ -152,6 +148,11 @@ impl MacroRecorder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::helix::InsertInput;
+
+    fn typed(text: &str) -> RecordedAction {
+        RecordedAction::Insert(InsertInput::parse(text))
+    }
 
     #[test]
     #[expect(
@@ -171,12 +172,12 @@ mod tests {
         recorder.toggle();
         assert!(recorder.is_recording());
 
-        recorder.record("h");
-        recorder.record("d");
+        recorder.record(|| typed("h"));
+        recorder.record(|| typed("d"));
         recorder.toggle();
 
         assert!(!recorder.is_recording());
-        assert_eq!(recorder.stored(), ["h", "d"]);
+        assert_eq!(recorder.stored(), [typed("h"), typed("d")]);
     }
 
     #[test]
@@ -186,7 +187,7 @@ mod tests {
     )]
     fn record_is_noop_when_not_recording() {
         let mut recorder = MacroRecorder::new();
-        recorder.record("h");
+        recorder.record(|| typed("h"));
         recorder.toggle(); // start
         recorder.toggle(); // stop, nothing was recorded before start
         assert!(recorder.stored().is_empty());
@@ -198,7 +199,7 @@ mod tests {
         let mut recorder = MacroRecorder::new();
         recorder.toggle();
         for _ in 0..COMMANDS {
-            recorder.record("h");
+            recorder.record(|| typed("h"));
         }
         recorder.toggle();
         assert_eq!(recorder.stored().len(), COMMANDS);
@@ -214,7 +215,7 @@ mod tests {
     fn begin_replay_fails_while_already_replaying() {
         let mut recorder = MacroRecorder::new();
         recorder.toggle();
-        recorder.record("h");
+        recorder.record(|| typed("h"));
         recorder.toggle();
 
         assert!(recorder.begin_replay());
@@ -228,14 +229,14 @@ mod tests {
     fn record_is_noop_during_replay() {
         let mut recorder = MacroRecorder::new();
         recorder.toggle();
-        recorder.record("h");
+        recorder.record(|| typed("h"));
         recorder.toggle();
 
         recorder.begin_replay();
-        recorder.record("j"); // must not be captured
+        recorder.record(|| typed("j")); // must not be captured
         recorder.end_replay();
 
-        assert_eq!(recorder.stored(), ["h"]);
+        assert_eq!(recorder.stored(), [typed("h")]);
     }
 
     #[test]

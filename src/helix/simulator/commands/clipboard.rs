@@ -2,9 +2,10 @@
 
 use crate::helix::error::SimulatorError;
 use crate::helix::register::{ReadOnlyRegister, Register, SCRATCH_BUFFER_NAME};
-use crate::helix::simulator::{EditorMode, HelixSimulator};
+use crate::helix::simulator::{EditorMode, HelixSimulator, check_document_len};
 use helix_core::{Range, Selection, Transaction, line_ending::get_line_ending_of_str};
 use std::iter::{Chain, Repeat};
+use std::num::NonZeroUsize;
 use std::slice::Iter;
 
 /// Yank (copy) the active selection to the unnamed register
@@ -94,6 +95,40 @@ pub(super) fn read_register<M: EditorMode>(
     }
 }
 
+/// The values with each one that a selection range receives written `count`
+/// times over, as Helix applies a count to `p`, `P` and `R`.
+///
+/// # Errors
+///
+/// [`SimulatorError::DocumentTooLarge`] when the text to insert alone is over
+/// the document cap, checked before any of it is allocated.
+pub(super) fn repeated(
+    values: Vec<String>,
+    count: NonZeroUsize,
+    ranges: usize,
+) -> Result<Vec<String>, SimulatorError> {
+    let Some(last_value) = values.last() else {
+        return Ok(values);
+    };
+    let inserted = values_by_range(&values, last_value)
+        .take(ranges)
+        .fold(0_usize, |total, value| {
+            total.saturating_add(value.chars().count().saturating_mul(count.get()))
+        });
+    check_document_len(inserted)?;
+    Ok(values
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| {
+            if index < ranges {
+                value.repeat(count.get())
+            } else {
+                value
+            }
+        })
+        .collect())
+}
+
 /// Where a paste lands relative to each selection range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PastePlacement {
@@ -101,18 +136,21 @@ enum PastePlacement {
     Before,
 }
 
-/// Paste the unnamed register's content after the selection
+/// Paste the unnamed register's content after the selection, `count` times over
 ///
-/// See [`paste_after_from_register`].
+/// See [`paste_after_from_register`]. As in Helix, the count repeats the value inside one
+/// transaction, so one undo removes every copy.
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform with the
-/// fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub(crate) fn paste_after<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    paste_after_from_register(sim, Register::Unnamed)
+    paste_from_register(sim, Register::Unnamed, PastePlacement::After, count)?;
+    Ok(())
 }
 
 /// Paste a named register's content after the selection
@@ -128,28 +166,31 @@ pub(crate) fn paste_after<M: EditorMode>(
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn paste_after_from_register<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     register: Register,
 ) -> Result<(), SimulatorError> {
-    paste_from_register(sim, register, PastePlacement::After);
+    paste_from_register(sim, register, PastePlacement::After, NonZeroUsize::MIN)?;
     Ok(())
 }
 
-/// Paste the unnamed register's content before the selection
+/// Paste the unnamed register's content before the selection, `count` times over
 ///
-/// See [`paste_before_from_register`].
+/// See [`paste_before_from_register`]. As in Helix, the count repeats the value inside one
+/// transaction, so one undo removes every copy.
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform with the
-/// fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub(crate) fn paste_before<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    paste_before_from_register(sim, Register::Unnamed)
+    paste_from_register(sim, Register::Unnamed, PastePlacement::Before, count)?;
+    Ok(())
 }
 
 /// Paste a named register's content before the selection
@@ -161,13 +202,13 @@ pub(crate) fn paste_before<M: EditorMode>(
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn paste_before_from_register<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     register: Register,
 ) -> Result<(), SimulatorError> {
-    paste_from_register(sim, register, PastePlacement::Before);
+    paste_from_register(sim, register, PastePlacement::Before, NonZeroUsize::MIN)?;
     Ok(())
 }
 
@@ -183,12 +224,14 @@ fn paste_from_register<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     register: Register,
     placement: PastePlacement,
-) {
+    count: NonZeroUsize,
+) -> Result<(), SimulatorError> {
     let Some(values) = read_register(sim, register) else {
-        return;
+        return Ok(());
     };
+    let values = repeated(values, count, sim.selection.len())?;
     let Some(last_value) = values.last() else {
-        return;
+        return Ok(());
     };
     let linewise = values.iter().any(|v| get_line_ending_of_str(v).is_some());
     let mut value_iter = values_by_range(&values, last_value);
@@ -237,7 +280,7 @@ fn paste_from_register<M: EditorMode>(
 
     let transaction =
         transaction.with_selection(Selection::new(pasted.into(), sim.selection.primary_index()));
-    sim.apply_transaction(&transaction);
+    sim.apply_transaction(&transaction)
 }
 
 /// The selection a pasted value of `len` chars leaves in a range, keeping

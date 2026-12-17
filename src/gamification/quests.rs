@@ -1,10 +1,10 @@
 //! Daily quest generation and tracking
 
-use chrono::Datelike;
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -58,25 +58,94 @@ impl crate::learning::ProgressionTier for QuestDifficulty {
     }
 }
 
+/// Progress of a counted goal: a non-zero target and a count that never exceeds it.
+///
+/// # Examples
+///
+/// ```
+/// use helix_trainer::gamification::Progress;
+/// use std::num::NonZeroU32;
+///
+/// let mut progress = Progress::new(NonZeroU32::new(3).unwrap());
+/// progress.advance(5);
+/// assert_eq!(progress.current(), 3);
+/// assert!(progress.is_complete());
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    target: NonZeroU32,
+    current: u32,
+}
+
+impl Progress {
+    /// A goal of `target` with nothing counted yet.
+    #[must_use]
+    pub fn new(target: NonZeroU32) -> Self {
+        Self { target, current: 0 }
+    }
+
+    /// The count the goal asks for.
+    #[must_use]
+    pub fn target(self) -> u32 {
+        self.target.get()
+    }
+
+    /// The count reached so far, at most [`Self::target`].
+    #[must_use]
+    pub fn current(self) -> u32 {
+        self.current
+    }
+
+    /// Count `amount` more, stopping at the target.
+    pub fn advance(&mut self, amount: u32) {
+        self.current = self.current.saturating_add(amount).min(self.target.get());
+    }
+
+    /// Whether the target was reached.
+    #[must_use]
+    pub fn is_complete(self) -> bool {
+        self.current == self.target.get()
+    }
+
+    /// Stored counters, repaired to satisfy the invariant.
+    fn from_stored(target: u32, current: u32) -> Self {
+        let mut progress = Self::new(stored_target(target));
+        if current > progress.target() {
+            tracing::warn!(
+                current,
+                target = progress.target(),
+                "Quest progress exceeds its target; clamped"
+            );
+        }
+        progress.advance(current);
+        progress
+    }
+}
+
+/// A stored target, with the impossible `0` repaired to `1`.
+fn stored_target(target: u32) -> NonZeroU32 {
+    NonZeroU32::new(target).unwrap_or_else(|| {
+        tracing::warn!("Quest target is zero; repaired to one");
+        NonZeroU32::MIN
+    })
+}
+
 /// Types of quests available
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "QuestTypeWire", into = "QuestTypeWire")]
 pub enum QuestType {
     /// Practice a specific command N times
     CommandPractice {
         /// Command whose executions are counted.
         command: NormalizedCommand,
-        /// Executions required.
-        target: u32,
-        /// Executions recorded so far.
-        current: u32,
+        /// Executions recorded out of those required.
+        progress: Progress,
     },
 
     /// Complete N scenarios
     ScenarioCompletion {
-        /// Completions required.
-        target: u32,
-        /// Completions recorded so far.
-        current: u32,
+        /// Completions recorded out of those required.
+        progress: Progress,
     },
 
     /// Complete scenario within time limit
@@ -84,25 +153,133 @@ pub enum QuestType {
         /// Scenario that must be completed.
         scenario_id: ScenarioId,
         /// Time limit for the run, persisted as whole seconds.
-        #[serde(with = "duration_serde")]
         time_limit: Duration,
     },
 
     /// Practice for N minutes
     TimeInvested {
-        /// Practice minutes required.
-        target_minutes: u32,
-        /// Practice minutes recorded so far.
-        current_minutes: u32,
+        /// Practice minutes recorded out of those required.
+        progress: Progress,
     },
 
     /// Use N different commands
     Exploration {
         /// Distinct commands required.
-        target_commands: u32,
-        /// Distinct commands seen so far.
+        target_commands: NonZeroU32,
+        /// Distinct commands seen so far, at most `target_commands`.
         commands_used: HashSet<NormalizedCommand>,
     },
+}
+
+/// The persisted layout of a [`QuestType`].
+#[derive(Serialize, Deserialize)]
+#[serde(rename = "QuestType")]
+enum QuestTypeWire {
+    CommandPractice {
+        command: NormalizedCommand,
+        target: u32,
+        current: u32,
+    },
+    ScenarioCompletion {
+        target: u32,
+        current: u32,
+    },
+    SpeedRun {
+        scenario_id: ScenarioId,
+        #[serde(with = "duration_serde")]
+        time_limit: Duration,
+    },
+    TimeInvested {
+        target_minutes: u32,
+        current_minutes: u32,
+    },
+    Exploration {
+        target_commands: u32,
+        commands_used: HashSet<NormalizedCommand>,
+    },
+}
+
+impl From<QuestTypeWire> for QuestType {
+    fn from(wire: QuestTypeWire) -> Self {
+        match wire {
+            QuestTypeWire::CommandPractice {
+                command,
+                target,
+                current,
+            } => Self::CommandPractice {
+                command,
+                progress: Progress::from_stored(target, current),
+            },
+            QuestTypeWire::ScenarioCompletion { target, current } => Self::ScenarioCompletion {
+                progress: Progress::from_stored(target, current),
+            },
+            QuestTypeWire::SpeedRun {
+                scenario_id,
+                time_limit,
+            } => Self::SpeedRun {
+                scenario_id,
+                time_limit,
+            },
+            QuestTypeWire::TimeInvested {
+                target_minutes,
+                current_minutes,
+            } => Self::TimeInvested {
+                progress: Progress::from_stored(target_minutes, current_minutes),
+            },
+            QuestTypeWire::Exploration {
+                target_commands,
+                commands_used,
+            } => {
+                let target_commands = stored_target(target_commands);
+                let limit = target_commands.get() as usize;
+                if commands_used.len() > limit {
+                    tracing::warn!(
+                        used = commands_used.len(),
+                        target = limit,
+                        "Quest progress exceeds its target; clamped"
+                    );
+                }
+                Self::Exploration {
+                    target_commands,
+                    commands_used: commands_used.into_iter().take(limit).collect(),
+                }
+            }
+        }
+    }
+}
+
+impl From<QuestType> for QuestTypeWire {
+    fn from(quest_type: QuestType) -> Self {
+        match quest_type {
+            QuestType::CommandPractice { command, progress } => Self::CommandPractice {
+                command,
+                target: progress.target(),
+                current: progress.current(),
+            },
+            QuestType::ScenarioCompletion { progress } => Self::ScenarioCompletion {
+                target: progress.target(),
+                current: progress.current(),
+            },
+            QuestType::SpeedRun {
+                scenario_id,
+                time_limit,
+            } => Self::SpeedRun {
+                scenario_id,
+                time_limit,
+            },
+            QuestType::TimeInvested { progress } => Self::TimeInvested {
+                target_minutes: progress.target(),
+                current_minutes: progress.current(),
+            },
+            QuestType::Exploration {
+                target_commands,
+                commands_used,
+            } => Self::Exploration {
+                target_commands: target_commands.get(),
+                commands_used,
+            },
+        }
+    }
 }
 
 // Helper module for Duration serialization
@@ -147,53 +324,35 @@ impl crate::learning::ProgressTracker for QuestType {
     )]
     fn progress(&self) -> f64 {
         match self {
-            QuestType::CommandPractice {
-                target, current, ..
-            } => (f64::from(*current) / f64::from((*target).max(1))).min(1.0),
-            QuestType::ScenarioCompletion { target, current } => {
-                (f64::from(*current) / f64::from((*target).max(1))).min(1.0)
-            }
             QuestType::SpeedRun { .. } => 0.0,
-            QuestType::TimeInvested {
-                target_minutes,
-                current_minutes,
-            } => (f64::from(*current_minutes) / f64::from((*target_minutes).max(1))).min(1.0),
-            QuestType::Exploration {
-                target_commands,
-                commands_used,
-            } => (commands_used.len() as f64 / f64::from((*target_commands).max(1))).min(1.0),
+            QuestType::CommandPractice { .. }
+            | QuestType::ScenarioCompletion { .. }
+            | QuestType::TimeInvested { .. }
+            | QuestType::Exploration { .. } => {
+                (self.current() as f64 / self.target() as f64).min(1.0)
+            }
         }
     }
 
-    #[expect(
-        clippy::match_same_arms,
-        reason = "arms stay apart to document each case"
-    )]
     fn current(&self) -> u64 {
         match self {
-            QuestType::CommandPractice { current, .. } => u64::from(*current),
-            QuestType::ScenarioCompletion { current, .. } => u64::from(*current),
+            QuestType::CommandPractice { progress, .. }
+            | QuestType::ScenarioCompletion { progress }
+            | QuestType::TimeInvested { progress } => u64::from(progress.current()),
             QuestType::SpeedRun { .. } => 0,
-            QuestType::TimeInvested {
-                current_minutes, ..
-            } => u64::from(*current_minutes),
             QuestType::Exploration { commands_used, .. } => commands_used.len() as u64,
         }
     }
 
-    #[expect(
-        clippy::match_same_arms,
-        reason = "arms stay apart to document each case"
-    )]
     fn target(&self) -> u64 {
         match self {
-            QuestType::CommandPractice { target, .. } => u64::from(*target),
-            QuestType::ScenarioCompletion { target, .. } => u64::from(*target),
+            QuestType::CommandPractice { progress, .. }
+            | QuestType::ScenarioCompletion { progress }
+            | QuestType::TimeInvested { progress } => u64::from(progress.target()),
             QuestType::SpeedRun { .. } => 1,
-            QuestType::TimeInvested { target_minutes, .. } => u64::from(*target_minutes),
             QuestType::Exploration {
                 target_commands, ..
-            } => u64::from(*target_commands),
+            } => u64::from(target_commands.get()),
         }
     }
 }
@@ -234,11 +393,14 @@ impl QuestStatus {
 /// legacy completed-quest set.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "QuestWire")]
+#[expect(
+    clippy::struct_field_names,
+    reason = "`quest_type` is the persisted key and the name of its accessor"
+)]
 pub struct Quest {
     /// Unique quest identifier, stable across the day.
     pub id: QuestId,
-    /// Quest type with its progress.
-    pub quest_type: QuestType,
+    quest_type: QuestType,
     /// Difficulty tier.
     pub difficulty: QuestDifficulty,
     /// XP granted on completion.
@@ -292,15 +454,14 @@ impl From<QuestWire> for Quest {
 /// ```
 impl From<&QuestTemplate> for Quest {
     fn from(template: &QuestTemplate) -> Self {
+        let fresh = |target: u32| Progress::new(stored_target(target));
         let quest_type = match &template.spec {
             QuestSpec::CommandPractice { command, target } => QuestType::CommandPractice {
                 command: command.clone(),
-                target: *target,
-                current: 0,
+                progress: fresh(*target),
             },
             QuestSpec::ScenarioCompletion { target } => QuestType::ScenarioCompletion {
-                target: *target,
-                current: 0,
+                progress: fresh(*target),
             },
             QuestSpec::SpeedRun {
                 scenario_id,
@@ -310,11 +471,10 @@ impl From<&QuestTemplate> for Quest {
                 time_limit: Duration::from_secs(*time_limit_seconds),
             },
             QuestSpec::TimeInvested { target_minutes } => QuestType::TimeInvested {
-                target_minutes: *target_minutes,
-                current_minutes: 0,
+                progress: fresh(*target_minutes),
             },
             QuestSpec::Exploration { target_commands } => QuestType::Exploration {
-                target_commands: *target_commands,
+                target_commands: stored_target(*target_commands),
                 commands_used: HashSet::new(),
             },
         };
@@ -338,6 +498,25 @@ impl Quest {
             xp_reward,
             status: QuestStatus::InProgress,
         }
+    }
+
+    /// What the quest asks for, with the progress so far.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::config::quests::QuestLoader;
+    /// use helix_trainer::gamification::Quest;
+    /// use helix_trainer::learning::ProgressTracker;
+    ///
+    /// let templates = QuestLoader::new().load_from_embedded("en")?;
+    /// let quest = Quest::from(&templates[0]);
+    /// assert_eq!(quest.quest_type().current(), 0);
+    /// # Ok::<(), helix_trainer::error::UserError>(())
+    /// ```
+    #[must_use]
+    pub fn quest_type(&self) -> &QuestType {
+        &self.quest_type
     }
 
     /// Where the quest stands.
@@ -636,20 +815,19 @@ impl QuestGenerator {
     /// # Examples
     ///
     /// ```
-    /// use chrono::Utc;
+    /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
     /// use helix_trainer::gamification::{QuestGenerator, QuestTemplateRegistry, UserProfile};
-    /// use helix_trainer::time::Moment;
     ///
     /// let profile = UserProfile::new(); // Level 1
     /// let registry = QuestTemplateRegistry::from_embedded("en").unwrap();
-    /// let generation = QuestGenerator::generate_quests(&profile, &registry, Moment::local(Utc::now()).day());
+    /// let generation = QuestGenerator::generate_quests(&profile, &registry, now.day());
     /// assert_eq!(generation.quests.len(), 3); // Beginners get 3 quests
     /// assert_eq!(generation.unfilled_slots, 0);
     ///
     /// let empty = QuestGenerator::generate_quests(
     ///     &profile,
     ///     &QuestTemplateRegistry::new(),
-    ///     Moment::local(Utc::now()).day(),
+    ///     now.day(),
     /// );
     /// assert!(empty.quests.is_empty());
     /// assert_eq!(empty.unfilled_slots, 3);
@@ -665,7 +843,7 @@ impl QuestGenerator {
 
     fn create_rng(today: PlayerDay) -> StdRng {
         // Seed with current date for consistency within a day
-        let seed = u64::from(today.date().num_days_from_ce().cast_unsigned());
+        let seed = u64::from(today.day_number().cast_unsigned());
         StdRng::seed_from_u64(seed)
     }
 
@@ -748,18 +926,20 @@ impl QuestTracker {
         Self::advance(quests, |quest_type| match quest_type {
             QuestType::CommandPractice {
                 command: cmd,
-                target,
-                current,
+                progress,
             } if cmd == command => {
-                *current = current.saturating_add(1).min(*target);
-                *current >= *target
+                progress.advance(1);
+                progress.is_complete()
             }
             QuestType::Exploration {
                 target_commands,
                 commands_used,
             } => {
-                commands_used.insert(command.clone());
-                commands_used.len() >= *target_commands as usize
+                let target = target_commands.get() as usize;
+                if commands_used.len() < target {
+                    commands_used.insert(command.clone());
+                }
+                commands_used.len() == target
             }
             _ => false,
         })
@@ -773,9 +953,9 @@ impl QuestTracker {
         duration: Duration,
     ) -> Vec<QuestId> {
         Self::advance(quests, |quest_type| match quest_type {
-            QuestType::ScenarioCompletion { target, current } => {
-                *current = current.saturating_add(1).min(*target);
-                *current >= *target
+            QuestType::ScenarioCompletion { progress } => {
+                progress.advance(1);
+                progress.is_complete()
             }
             QuestType::SpeedRun {
                 scenario_id: quest_scenario,
@@ -789,12 +969,9 @@ impl QuestTracker {
     #[must_use]
     pub fn update_time_progress(quests: &mut [Quest], minutes: u32) -> Vec<QuestId> {
         Self::advance(quests, |quest_type| match quest_type {
-            QuestType::TimeInvested {
-                target_minutes,
-                current_minutes,
-            } => {
-                *current_minutes = current_minutes.saturating_add(minutes).min(*target_minutes);
-                *current_minutes >= *target_minutes
+            QuestType::TimeInvested { progress } => {
+                progress.advance(minutes);
+                progress.is_complete()
             }
             _ => false,
         })
@@ -836,15 +1013,13 @@ mod tests {
     fn test_quest_type_completion() {
         let mut quest_type = QuestType::CommandPractice {
             command: ncmd(CMD_DELETE_SELECTION),
-            target: 5,
-            current: 3,
+            progress: crate::testing::progress(5, 3),
         };
         assert!(!quest_type.is_completed());
 
         quest_type = QuestType::CommandPractice {
             command: ncmd(CMD_DELETE_SELECTION),
-            target: 5,
-            current: 5,
+            progress: crate::testing::progress(5, 5),
         };
         assert!(quest_type.is_completed());
     }
@@ -852,8 +1027,7 @@ mod tests {
     #[test]
     fn test_quest_type_progress() {
         let quest_type = QuestType::ScenarioCompletion {
-            target: 10,
-            current: 5,
+            progress: crate::testing::progress(10, 5),
         };
         assert_eq!(quest_type.progress(), 0.5);
     }
@@ -862,8 +1036,7 @@ mod tests {
     fn test_quest_creation() {
         let quest_type = QuestType::CommandPractice {
             command: ncmd(CMD_DELETE_SELECTION),
-            target: 5,
-            current: 0,
+            progress: crate::testing::progress(5, 0),
         };
         let quest = Quest::new(qid("test_quest"), quest_type, QuestDifficulty::Easy);
 
@@ -879,8 +1052,7 @@ mod tests {
                 qid(id),
                 QuestType::CommandPractice {
                     command: ncmd(CMD_YANK),
-                    target: 1,
-                    current: 0,
+                    progress: crate::testing::progress(1, 0),
                 },
                 QuestDifficulty::Easy,
             )
@@ -900,8 +1072,7 @@ mod tests {
         let mut json = serde_json::to_value(Quest::new(
             qid("legacy"),
             QuestType::ScenarioCompletion {
-                target: 1,
-                current: 1,
+                progress: crate::testing::progress(1, 1),
             },
             QuestDifficulty::Easy,
         ))
@@ -1008,8 +1179,7 @@ mod tests {
             qid("test"),
             QuestType::CommandPractice {
                 command: ncmd(CMD_DELETE_SELECTION),
-                target: 3,
-                current: 0,
+                progress: crate::testing::progress(3, 0),
             },
             QuestDifficulty::Easy,
         )];
@@ -1036,8 +1206,7 @@ mod tests {
         let mut quests = vec![Quest::new(
             qid("test"),
             QuestType::ScenarioCompletion {
-                target: 2,
-                current: 0,
+                progress: crate::testing::progress(2, 0),
             },
             QuestDifficulty::Medium,
         )];
@@ -1090,7 +1259,7 @@ mod tests {
         let mut quests = vec![Quest::new(
             qid("test"),
             QuestType::Exploration {
-                target_commands: 3,
+                target_commands: std::num::NonZeroU32::new(3).unwrap(),
                 commands_used: HashSet::new(),
             },
             QuestDifficulty::Hard,
@@ -1118,8 +1287,7 @@ mod tests {
         let mut quests = vec![Quest::new(
             qid("test"),
             QuestType::TimeInvested {
-                target_minutes: 10,
-                current_minutes: 0,
+                progress: crate::testing::progress(10, 0),
             },
             QuestDifficulty::Medium,
         )];
@@ -1173,7 +1341,7 @@ mod tests {
 
         fn exploration(target: u32, used: &[&str]) -> QuestType {
             QuestType::Exploration {
-                target_commands: target,
+                target_commands: std::num::NonZeroU32::new(target).unwrap(),
                 commands_used: used.iter().map(|c| ncmd(c)).collect(),
             }
         }
@@ -1182,16 +1350,13 @@ mod tests {
         fn progress_current_and_target_per_variant() {
             let practice = QuestType::CommandPractice {
                 command: ncmd(CMD_YANK),
-                target: 4,
-                current: 1,
+                progress: crate::testing::progress(4, 1),
             };
             let scenarios = QuestType::ScenarioCompletion {
-                target: 8,
-                current: 2,
+                progress: crate::testing::progress(8, 2),
             };
             let time = QuestType::TimeInvested {
-                target_minutes: 10,
-                current_minutes: 5,
+                progress: crate::testing::progress(10, 5),
             };
             let explore = exploration(4, &["h", "j"]);
             let speed = QuestType::SpeedRun {
@@ -1219,8 +1384,7 @@ mod tests {
         #[test]
         fn progress_is_capped_at_one() {
             let over = QuestType::TimeInvested {
-                target_minutes: 5,
-                current_minutes: 50,
+                progress: crate::testing::progress(5, 50),
             };
             assert!((over.progress() - 1.0).abs() < f64::EPSILON);
             assert!(over.is_completed());
@@ -1231,8 +1395,7 @@ mod tests {
             let mut quest = Quest::new(
                 qid("scenario_5_easy"),
                 QuestType::ScenarioCompletion {
-                    target: 5,
-                    current: 1,
+                    progress: crate::testing::progress(5, 1),
                 },
                 QuestDifficulty::Easy,
             );

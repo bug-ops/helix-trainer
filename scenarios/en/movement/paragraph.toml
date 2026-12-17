@@ -119,7 +119,7 @@ file_content = """fn one() {}
 fn two() {}
 
 fn three() {}"""
-selection = [4, 0, 4, 6]
+selection = [4, 0, 4, 7]
 
 [scenarios.solution]
 commands = ["[p"]
@@ -156,7 +156,7 @@ cursor_position = [1, 0]
 file_content = """let x = 1;
 
 let y = 2;"""
-selection = [0, 0, 1, 0]
+selection = [0, 0, 2, 0]
 
 [scenarios.solution]
 commands = ["[p"]

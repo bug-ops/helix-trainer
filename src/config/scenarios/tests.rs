@@ -572,7 +572,13 @@ fn test_repeat_insert_scenario_loads_correctly() {
 
     // Verify cursor positions are within bounds
     assert_eq!(scenario.setup.cursor, point(0, 4));
-    assert_eq!(scenario.target.cursor, point(0, 7));
+    assert_eq!(
+        scenario.target.cursor,
+        CursorSpec::Range(crate::helix::CursorRange::new(
+            crate::helix::Pos::new(0, 4),
+            crate::helix::Pos::new(0, 7),
+        ))
+    );
 
     // Verify content - realistic Rust code
     assert_eq!(scenario.setup.file_content, "fn f() {}");

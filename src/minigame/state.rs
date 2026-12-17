@@ -38,11 +38,32 @@ pub enum MiniGameState {
     /// Player pressed pause, timer stopped, can resume or quit.
     Paused,
 
-    /// Game over (no lives left)
+    /// The run has ended
     ///
-    /// Final state when player runs out of lives.
-    /// Shows final score and statistics.
+    /// Final state; [`RunEnd`] says why. Shows final score and statistics.
     GameOver,
+}
+
+/// Why a mini-game run ended.
+///
+/// Drives the end screen title; reported by
+/// [`MiniGameSession::run_end`](crate::minigame::MiniGameSession::run_end).
+///
+/// # Examples
+///
+/// ```
+/// use helix_trainer::minigame::RunEnd;
+///
+/// assert_ne!(RunEnd::OutOfLives, RunEnd::LineupExhausted);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunEnd {
+    /// The last life was lost.
+    OutOfLives,
+    /// The mode's session-level time limit elapsed.
+    SessionTimeUp,
+    /// Every scenario of the lineup was played.
+    LineupExhausted,
 }
 
 impl MiniGameState {

@@ -13,11 +13,14 @@ use tokio::task::JoinError;
 
 use helix_trainer::{
     async_state::DataLoadMessage,
-    constants::{ANIMATION_TICK_INTERVAL, COUNTDOWN_TICK_INTERVAL, SUCCESS_SCREEN_DELAY},
+    constants::{ANIMATION_TICK_INTERVAL, COUNTDOWN_TICK_INTERVAL},
     error::UserError,
     gamification::ProfileStorage,
     security::error_chain,
-    ui::{self, AppState, Message, Notification, NotificationType, Viewport, state::Effect},
+    ui::{
+        self, AppState, Message, Notification, NotificationType, Viewport,
+        state::{Effect, timers},
+    },
 };
 
 use crate::data_handling::handle_data_message;
@@ -129,46 +132,60 @@ fn settle_update(
     }
 }
 
-/// Check if mini-game is in countdown state
-fn is_minigame_countdown(state: &AppState) -> bool {
-    state
-        .minigame_session()
-        .is_some_and(|s| s.state().is_countdown())
-}
-
-/// Check if mini-game is in playing state
-fn is_minigame_playing(state: &AppState) -> bool {
-    state
-        .minigame_session()
-        .is_some_and(|s| s.state().is_playing())
-}
-
-/// Check if current mini-game scenario has timed out
-fn is_minigame_timed_out(state: &AppState) -> bool {
-    state
-        .minigame_session()
-        .is_some_and(helix_trainer::minigame::MiniGameSession::is_timed_out)
-}
-
-/// Check if the mini-game's session-level time limit has elapsed (e.g. Arcade's 60 seconds)
+/// Process signals that ask the app to quit: SIGTERM and SIGHUP on Unix, none elsewhere.
 ///
-/// Checked across both `Playing` and `Transition` (not just `Playing`, unlike
-/// [`is_minigame_timed_out`]): the session clock keeps running during the brief
-/// between-scenario transition, so gating this on `Playing` alone would let a
-/// run overrun the limit by up to the transition delay before the check fires
-/// again on the next scenario.
-fn is_minigame_session_expired(state: &AppState) -> bool {
-    state.minigame_session().is_some_and(|s| {
-        let playing_or_transitioning = s.state().is_playing() || s.state().is_transition();
-        playing_or_transitioning && s.is_session_expired()
-    })
+/// From [`Termination::listen`] on, those signals no longer kill the process, so the normal
+/// exit path can save the profile and restore the terminal.
+pub struct Termination {
+    #[cfg(unix)]
+    terminate: tokio::signal::unix::Signal,
+    #[cfg(unix)]
+    hangup: tokio::signal::unix::Signal,
 }
 
-/// Check if mini-game should auto-advance to next scenario
-fn should_minigame_advance(state: &AppState) -> bool {
-    state
-        .minigame_session()
-        .is_some_and(helix_trainer::minigame::MiniGameSession::should_advance_to_next)
+#[cfg(unix)]
+impl Termination {
+    /// Take over the termination signals; must run inside a tokio runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a signal handler cannot be registered.
+    pub fn listen() -> io::Result<Self> {
+        use tokio::signal::unix::{SignalKind, signal};
+
+        Ok(Self {
+            terminate: signal(SignalKind::terminate())?,
+            hangup: signal(SignalKind::hangup())?,
+        })
+    }
+
+    /// Wait for the next termination signal.
+    async fn recv(&mut self) {
+        tokio::select! {
+            _ = self.terminate.recv() => {}
+            _ = self.hangup.recv() => {}
+        }
+    }
+}
+
+#[cfg(not(unix))]
+impl Termination {
+    /// There is no termination signal to take over on this platform.
+    ///
+    /// # Errors
+    ///
+    /// Never fails; the `Result` matches the Unix signature.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "same signature as the Unix implementation"
+    )]
+    pub fn listen() -> io::Result<Self> {
+        Ok(Self {})
+    }
+
+    async fn recv(&mut self) {
+        std::future::pending::<()>().await;
+    }
 }
 
 /// Async event loop using `tokio::select`!
@@ -178,7 +195,7 @@ fn should_minigame_advance(state: &AppState) -> bool {
 /// 2. Handles user input (async)
 /// 3. Handles background data loading results
 /// 4. Updates state based on messages
-/// 5. Repeats until the app exits
+/// 5. Repeats until the app exits, by user request or a termination signal
 ///
 /// Recoverable errors from state updates are reported and the loop keeps
 /// running (see [`apply_update`]).
@@ -193,6 +210,7 @@ pub async fn run_async_event_loop(
     state: &mut AppState,
     data_rx: &mut mpsc::Receiver<DataLoadMessage>,
     data_tx: &mpsc::Sender<DataLoadMessage>,
+    termination: &mut Termination,
 ) -> Result<()> {
     // Create event stream from crossterm
     let mut event_stream = EventStream::new();
@@ -221,22 +239,20 @@ pub async fn run_async_event_loop(
             break;
         }
 
-        // Check if scenario completed and delay elapsed
-        if state.screen.completed_task().is_some_and(|task| {
-            state
-                .progress
-                .monotonic_now()
-                .duration_since(task.completed_at)
-                >= SUCCESS_SCREEN_DELAY
-        }) {
+        if let Some(msg) = timers::due_completion(state) {
             tracing::debug!("Success screen delay elapsed, transitioning to results");
-            apply_update(state, Message::CompleteScenario, data_tx);
+            apply_update(state, msg, data_tx);
         }
 
         // Select on multiple event sources (non-blocking)
         // Use biased to prioritize keyboard events for responsive UI
         tokio::select! {
             biased;
+
+            () = termination.recv() => {
+                tracing::info!("Termination signal received, quitting");
+                apply_update(state, Message::QuitApp, data_tx);
+            }
 
             // Terminal events (keyboard input) - highest priority
             maybe_event = event_stream.next() => {
@@ -281,27 +297,17 @@ pub async fn run_async_event_loop(
             }
 
             // Countdown tick for mini-game (1 second)
-            _ = countdown_tick_interval.tick(), if is_minigame_countdown(state) => {
-                apply_update(state, Message::MiniGameTick, data_tx);
+            _ = countdown_tick_interval.tick(), if timers::due_countdown(state).is_some() => {
+                if let Some(msg) = timers::due_countdown(state) {
+                    apply_update(state, msg, data_tx);
+                }
             }
 
             // Fast tick for animations and mini-game timeout checking (100ms)
             _ = tick_interval.tick() => {
-                // Check for mini-game session-level expiry (e.g. Arcade's 60s limit) first —
-                // it takes priority over a per-scenario timeout landing on the same tick.
-                // Not gated on is_minigame_playing: it must also fire during the
-                // between-scenario Transition state (see is_minigame_session_expired).
-                if is_minigame_session_expired(state) {
-                    apply_update(state, Message::MiniGameSessionTimeout, data_tx);
-                } else if is_minigame_playing(state) && is_minigame_timed_out(state) {
-                    apply_update(state, Message::MiniGameTimeout, data_tx);
+                for msg in timers::due_messages(state) {
+                    apply_update(state, msg, data_tx);
                 }
-                // Check for mini-game transition auto-advance
-                if should_minigame_advance(state) {
-                    apply_update(state, Message::MiniGameNextScenario, data_tx);
-                }
-                // Cleanup expired notifications
-                apply_update(state, Message::CleanupNotifications, data_tx);
             }
         }
     }
@@ -397,6 +403,23 @@ mod tests {
             "the unreadable file must be kept as a backup"
         );
         assert_eq!(std::fs::read_to_string(&backups[0]).unwrap(), "{broken");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_termination_signals_are_received_instead_of_killing_the_process() {
+        let mut termination = Termination::listen().unwrap();
+
+        for signal in ["-TERM", "-HUP"] {
+            let status = std::process::Command::new("kill")
+                .args([signal, &std::process::id().to_string()])
+                .status()
+                .unwrap();
+            assert!(status.success());
+            tokio::time::timeout(std::time::Duration::from_secs(5), termination.recv())
+                .await
+                .expect(signal);
+        }
     }
 
     fn backup_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {

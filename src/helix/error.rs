@@ -71,8 +71,11 @@ pub enum CommandLineError {
 
 /// A command the simulator could not carry out.
 ///
-/// Every variant leaves the editor state unchanged.
-#[derive(Debug, thiserror::Error)]
+/// Every variant leaves the editor state unchanged when it comes from
+/// [`AnyModeSimulator`](crate::helix::AnyModeSimulator). A typed
+/// [`HelixSimulator`](crate::helix::HelixSimulator) change near the size cap may have applied
+/// its deletion before reporting [`Self::DocumentTooLarge`].
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum SimulatorError {
     /// The key names no registered command.
@@ -128,6 +131,13 @@ pub enum SimulatorError {
     ReadOnlyRegister {
         /// The register that rejected the write.
         register: ReadOnlyRegister,
+    },
+
+    /// The edit would grow the document past the live size limit.
+    #[error("document would exceed {max} characters")]
+    DocumentTooLarge {
+        /// The maximum document length in characters.
+        max: usize,
     },
 
     /// A `:` command line reached Insert mode, where it would be typed as text.

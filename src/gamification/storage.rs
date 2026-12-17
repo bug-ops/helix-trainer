@@ -2,60 +2,18 @@
 
 use crate::config::json_store::QuarantineError;
 use std::fs;
-use std::io::{Read, Seek, Write};
+use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::data_dir::DataDir;
-use crate::config::json_store::{
-    Document, JsonStore, StorageError, create_unique_tmp, write_atomic,
-};
-use crate::limits::{MAX_LOCK_FILE_SIZE, MAX_PROFILE_FILE_SIZE};
-use crate::security::{CappedReadError, path_validator, private_fs};
+use crate::config::json_store::{Document, JsonStore, StorageError, write_atomic};
+use crate::limits::MAX_PROFILE_FILE_SIZE;
+use crate::security::{CappedReadError, private_fs};
 
 use super::UserProfile;
-
-/// Check whether a process with the given pid is currently alive.
-///
-/// Shells out to a platform utility (`kill -0` on Unix, `tasklist` on
-/// Windows) rather than a raw process API: the standard library has no
-/// portable "is this pid alive" check, and the usual FFI-based approaches
-/// require `unsafe`, which this crate forbids. Uses the absolute path
-/// `/bin/kill` rather than a bare `kill` so this can't be fooled by an
-/// unrelated `kill` earlier on `$PATH`.
-#[cfg(unix)]
-fn is_process_alive(pid: u32) -> bool {
-    match std::process::Command::new("/bin/kill")
-        .args(["-0", &pid.to_string()])
-        .output()
-    {
-        Ok(output) => output.status.success(),
-        Err(e) => {
-            // Could not even run `/bin/kill` — treat as "not alive" (the
-            // safe direction: reclaiming a lock is silently recoverable,
-            // a missed warning is not), but this is a distinct failure
-            // mode from an actually-dead pid and worth surfacing.
-            tracing::debug!("Failed to run /bin/kill to check pid {pid}: {e}");
-            false
-        }
-    }
-}
-
-#[cfg(windows)]
-fn is_process_alive(pid: u32) -> bool {
-    match std::process::Command::new("tasklist")
-        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
-        .output()
-    {
-        Ok(output) => String::from_utf8_lossy(&output.stdout).contains(&pid.to_string()),
-        Err(e) => {
-            tracing::debug!("Failed to run tasklist to check pid {pid}: {e}");
-            false
-        }
-    }
-}
 
 const PROFILE_FILE_NAME: &str = "profile.json";
 
@@ -131,15 +89,14 @@ pub enum PreviousCopy {
     Unavailable,
 }
 
-/// Outcome of [`ProfileStorage::check_and_refresh_lock`].
+/// Outcome of [`ProfileStorage::acquire_instance_lock`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LockStatus {
-    /// No other live instance was using this profile; the lock file now
-    /// records the current process's pid.
+    /// This storage holds the lock, or locking is not possible here.
     Acquired,
 
-    /// Another live process appears to already be using this profile file.
-    OtherInstanceRunning(u32),
+    /// Another live process or storage holds the lock on this profile.
+    OtherInstanceRunning,
 }
 
 /// Handles profile persistence to disk
@@ -152,6 +109,7 @@ pub enum LockStatus {
 pub struct ProfileStorage {
     store: JsonStore<ProfileData>,
     last_valid: Arc<Mutex<Option<Arc<str>>>>,
+    instance_lock: Arc<Mutex<Option<fs::File>>>,
 }
 
 impl std::fmt::Debug for ProfileStorage {
@@ -182,6 +140,7 @@ impl ProfileStorage {
             )
             .migrating_from(data_dir.legacy_file(PROFILE_FILE_NAME)),
             last_valid: Arc::default(),
+            instance_lock: Arc::default(),
         }
     }
 
@@ -190,6 +149,7 @@ impl ProfileStorage {
         Self {
             store: JsonStore::new(path.as_ref(), Document::Profile, MAX_PROFILE_FILE_SIZE),
             last_valid: Arc::default(),
+            instance_lock: Arc::default(),
         }
     }
 
@@ -392,7 +352,7 @@ impl ProfileStorage {
         }
         source.rewind()?;
 
-        let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S");
+        let stamp = crate::time::Timestamp::now().file_stamp();
         let mut attempt = 0u32;
         let (backup_path, mut backup) = loop {
             let extension = if attempt == 0 {
@@ -549,89 +509,65 @@ impl ProfileStorage {
             *held = Some(text.into());
         }
 
-        // Best-effort: keep the PID lock pointed at this process on every
-        // save, not just at startup, so a second instance launched mid-way
-        // through a long session still finds an accurate, live lock rather
-        // than one written only once minutes or hours earlier.
-        self.refresh_lock();
-
         Ok(())
     }
 
-    /// Path of the PID lock file that sits alongside the profile file.
+    /// Path of the lock file that sits alongside the profile file.
     fn lock_path(&self) -> PathBuf {
         self.path().with_added_extension("lock")
     }
 
-    /// Best-effort: write this process's pid into the lock file, claiming or
-    /// refreshing ownership without checking who (if anyone) held it before.
+    /// Take the advisory single-instance lock on `profile.json.lock`.
     ///
-    /// Writes via a pid-suffixed temp file plus rename, same shape as
-    /// [`ProfileStorage::save`], rather than a direct truncating
-    /// `fs::write`: the lock file's own path is shared by every instance
-    /// pointed at the same profile, so a plain write racing against a
-    /// concurrent reader (another instance's
-    /// [`ProfileStorage::check_and_refresh_lock`]) could hand back a
-    /// truncated or partial read. No `fsync` here, unlike `save` — the
-    /// lock is advisory only, so atomicity against partial reads matters,
-    /// durability across a power loss does not.
-    fn refresh_lock(&self) {
-        let lock_path = self.lock_path();
-        // Unique, exclusively created temp name: it must not collide with
-        // another `refresh_lock`/`save` call racing in the same process, nor
-        // follow a file or symlink planted at the predicted name.
-        let Ok((tmp_path, mut file)) = create_unique_tmp(&lock_path) else {
-            return;
-        };
-
-        let written = file.write_all(std::process::id().to_string().as_bytes());
-        drop(file);
-        if written.is_ok() {
-            let _ = fs::rename(&tmp_path, &lock_path);
-        } else {
-            let _ = fs::remove_file(&tmp_path);
-        }
-    }
-
-    /// Check whether another live process already has this profile open,
-    /// then claim (or refresh) the lock file for the current process.
-    ///
-    /// The lock is advisory only — a small text file containing the owning
-    /// process's pid, next to `profile.json`. It does not prevent concurrent
-    /// writes; [`ProfileStorage::save`] already guarantees a save can never
-    /// corrupt the file regardless of how many processes write to it. This
-    /// exists purely to warn the user when two instances point at the same
-    /// profile, since without it the "last save wins" behavior would
-    /// silently discard one instance's progress with no indication why.
-    ///
-    /// A lock file left behind by a crashed process (a pid that is no
-    /// longer running) is treated as stale and silently reclaimed — startup
-    /// is never blocked by a leftover lock.
+    /// The lock is held by this storage and its clones until the last of them is dropped or
+    /// the process exits, so a crash leaves nothing stale behind. It blocks no writes: it
+    /// only tells the user that two instances share one profile, where the last save wins.
+    /// An error other than "already locked" is logged and counts as acquired, so a
+    /// filesystem without locks never warns.
     ///
     /// # Examples
     ///
-    /// ```no_run
+    /// ```
     /// use helix_trainer::gamification::{LockStatus, ProfileStorage};
     ///
-    /// let storage = ProfileStorage::with_path("profile.json");
-    /// match storage.check_and_refresh_lock() {
-    ///     LockStatus::Acquired => {}
-    ///     LockStatus::OtherInstanceRunning(pid) => {
-    ///         eprintln!("Another instance (pid {pid}) appears to be running");
-    ///     }
-    /// }
+    /// let path = std::env::temp_dir().join("doc-lock-profile.json");
+    /// let first = ProfileStorage::with_path(&path);
+    /// assert_eq!(first.acquire_instance_lock(), LockStatus::Acquired);
+    /// assert_eq!(first.clone().acquire_instance_lock(), LockStatus::Acquired);
+    ///
+    /// let second = ProfileStorage::with_path(&path);
+    /// assert_eq!(second.acquire_instance_lock(), LockStatus::OtherInstanceRunning);
     /// ```
-    pub fn check_and_refresh_lock(&self) -> LockStatus {
-        let current_pid = std::process::id();
+    pub fn acquire_instance_lock(&self) -> LockStatus {
+        let mut held = self
+            .instance_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if held.is_some() {
+            return LockStatus::Acquired;
+        }
 
-        let other_live_pid = path_validator::read_capped(&self.lock_path(), MAX_LOCK_FILE_SIZE)
-            .ok()
-            .and_then(|contents| contents.trim().parse::<u32>().ok())
-            .filter(|&pid| pid != current_pid && is_process_alive(pid));
-
-        self.refresh_lock();
-
-        other_live_pid.map_or(LockStatus::Acquired, LockStatus::OtherInstanceRunning)
+        let lock_path = self.lock_path();
+        let opened = lock_path
+            .parent()
+            .filter(|parent| !parent.is_empty())
+            .map_or(Ok(()), private_fs::create_dir_all)
+            .and_then(|()| private_fs::open_lock_file(&lock_path));
+        let file = match opened {
+            Ok(file) => file,
+            Err(error) => {
+                tracing::warn!(%error, "Cannot open the instance lock file");
+                return LockStatus::Acquired;
+            }
+        };
+        match file.try_lock() {
+            Ok(()) => *held = Some(file),
+            Err(fs::TryLockError::WouldBlock) => return LockStatus::OtherInstanceRunning,
+            Err(fs::TryLockError::Error(error)) => {
+                tracing::warn!(%error, "Cannot lock the instance lock file");
+            }
+        }
+        LockStatus::Acquired
     }
 
     /// Check if profile file exists
@@ -641,10 +577,8 @@ impl ProfileStorage {
 
     /// Delete profile file
     ///
-    /// Also best-effort removes the PID lock file alongside it (see
-    /// [`ProfileStorage::check_and_refresh_lock`]) so a deleted profile
-    /// doesn't leave a stale lock behind; this is never an error condition
-    /// since the lock file is advisory and may legitimately not exist.
+    /// The lock file stays: removing it would let a second instance lock a new file while
+    /// this one still holds the old one.
     ///
     /// # Errors
     ///
@@ -659,7 +593,6 @@ impl ProfileStorage {
         }
         remove_companion_file(&self.previous_path(), "previous profile copy");
         *self.held_last_valid() = None;
-        remove_companion_file(&self.lock_path(), "lock file");
         Ok(())
     }
 
@@ -848,119 +781,48 @@ mod tests {
     }
 
     #[test]
-    fn test_check_and_refresh_lock_acquires_when_no_lock_file() {
+    fn a_second_storage_sees_the_lock_until_the_last_clone_drops() {
         let temp_dir = TempDir::new().unwrap();
-        let storage = ProfileStorage::with_path(temp_dir.path().join("profile.json"));
+        let path = temp_dir.path().join("profile.json");
+        let first = ProfileStorage::with_path(&path);
+        let second = ProfileStorage::with_path(&path);
 
-        let status = storage.check_and_refresh_lock();
-
-        assert_eq!(status, LockStatus::Acquired);
-        let lock_contents = fs::read_to_string(temp_dir.path().join("profile.json.lock")).unwrap();
-        assert_eq!(lock_contents.trim(), std::process::id().to_string());
-    }
-
-    #[test]
-    fn test_check_and_refresh_lock_own_pid_is_not_other_instance() {
-        let temp_dir = TempDir::new().unwrap();
-        let storage = ProfileStorage::with_path(temp_dir.path().join("profile.json"));
-        fs::write(
-            temp_dir.path().join("profile.json.lock"),
-            std::process::id().to_string(),
-        )
-        .unwrap();
-
-        assert_eq!(storage.check_and_refresh_lock(), LockStatus::Acquired);
-    }
-
-    /// Regression test for #298: a lock file left behind by a process that is
-    /// no longer running must never block startup or be reported as another
-    /// live instance.
-    #[test]
-    fn test_check_and_refresh_lock_reclaims_stale_pid() {
-        let temp_dir = TempDir::new().unwrap();
-        let storage = ProfileStorage::with_path(temp_dir.path().join("profile.json"));
-
-        // A pid guaranteed to no longer be running: spawn a trivial child
-        // process and wait for it to exit so the pid is reclaimed by the OS.
-        #[cfg(unix)]
-        let mut dead_pid_child = std::process::Command::new("true").spawn().unwrap();
-        #[cfg(windows)]
-        let mut dead_pid_child = std::process::Command::new("cmd.exe")
-            .args(["/C", "exit"])
-            .spawn()
-            .unwrap();
-        let dead_pid = dead_pid_child.id();
-        dead_pid_child.wait().unwrap();
-
-        fs::write(
-            temp_dir.path().join("profile.json.lock"),
-            dead_pid.to_string(),
-        )
-        .unwrap();
-
+        assert_eq!(first.acquire_instance_lock(), LockStatus::Acquired);
+        let clone = first.clone();
+        assert_eq!(clone.acquire_instance_lock(), LockStatus::Acquired);
+        drop(first);
         assert_eq!(
-            storage.check_and_refresh_lock(),
-            LockStatus::Acquired,
-            "a stale pid must be treated as no other instance running"
+            second.acquire_instance_lock(),
+            LockStatus::OtherInstanceRunning
         );
+
+        drop(clone);
+        assert_eq!(second.acquire_instance_lock(), LockStatus::Acquired);
     }
 
-    /// Regression test for #298: a lock file pointing at a genuinely running
-    /// process must be reported as `OtherInstanceRunning`, not silently
-    /// reclaimed.
-    #[cfg(unix)]
     #[test]
-    fn test_check_and_refresh_lock_detects_other_live_instance() {
+    fn a_leftover_lock_file_is_kept_and_does_not_block() {
         let temp_dir = TempDir::new().unwrap();
         let storage = ProfileStorage::with_path(temp_dir.path().join("profile.json"));
+        fs::write(storage.lock_path(), "12345").unwrap();
 
-        let mut child = std::process::Command::new("sleep")
-            .arg("5")
-            .spawn()
-            .unwrap();
-        let other_pid = child.id();
-        fs::write(
-            temp_dir.path().join("profile.json.lock"),
-            other_pid.to_string(),
-        )
-        .unwrap();
-
-        let status = storage.check_and_refresh_lock();
-
-        let _ = child.kill();
-        let _ = child.wait();
-
-        assert_eq!(status, LockStatus::OtherInstanceRunning(other_pid));
-    }
-
-    #[test]
-    fn test_save_refreshes_lock_file() {
-        let temp_dir = TempDir::new().unwrap();
-        let file_path = temp_dir.path().join("profile.json");
-        let storage = ProfileStorage::with_path(&file_path);
-
-        storage.save(&UserProfile::new()).unwrap();
-
-        let lock_contents = fs::read_to_string(temp_dir.path().join("profile.json.lock")).unwrap();
-        assert_eq!(lock_contents.trim(), std::process::id().to_string());
-    }
-
-    /// Non-blocking finding from the #298 critique: a deleted profile must
-    /// not leave a stale lock file behind that could later misreport a
-    /// long-dead (or PID-reused) process as still running.
-    #[test]
-    fn test_delete_removes_lock_file() {
-        let temp_dir = TempDir::new().unwrap();
-        let file_path = temp_dir.path().join("profile.json");
-        let storage = ProfileStorage::with_path(&file_path);
-        let lock_path = temp_dir.path().join("profile.json.lock");
-
-        storage.save(&UserProfile::new()).unwrap();
-        assert!(lock_path.exists());
-
+        assert_eq!(storage.acquire_instance_lock(), LockStatus::Acquired);
         storage.delete().unwrap();
 
-        assert!(!lock_path.exists());
+        let lock_path = storage.lock_path();
+        // Windows locks are mandatory: the file is unreadable while held.
+        drop(storage);
+        assert_eq!(fs::read_to_string(lock_path).unwrap(), "12345");
+    }
+
+    #[test]
+    fn saving_does_not_create_the_lock_file() {
+        let temp_dir = TempDir::new().unwrap();
+        let storage = ProfileStorage::with_path(temp_dir.path().join("profile.json"));
+
+        storage.save(&UserProfile::new()).unwrap();
+
+        assert!(!storage.lock_path().exists());
     }
 
     fn saved_profile_json(storage: &ProfileStorage, profile: &UserProfile) -> serde_json::Value {
@@ -1248,16 +1110,6 @@ mod tests {
         assert!(backups_in(dir.path()).is_empty());
     }
 
-    #[test]
-    fn test_lock_file_read_is_size_capped() {
-        let dir = TempDir::new().unwrap();
-        let storage = ProfileStorage::with_path(dir.path().join("profile.json"));
-        let huge = format!("{}{}", std::process::id() + 1, " ".repeat(4096));
-        fs::write(storage.lock_path(), huge).unwrap();
-
-        assert_eq!(storage.check_and_refresh_lock(), LockStatus::Acquired);
-    }
-
     fn moved_data_dir(root: &Path) -> DataDir {
         DataDir::resolve_for(true, Some(root.join("xdg")), Some(root.join("os"))).unwrap()
     }
@@ -1452,6 +1304,8 @@ mod tests {
         ProfileStorage::with_path(&path)
             .save(&UserProfile::new())
             .unwrap();
+        let storage = ProfileStorage::with_path(&path);
+        assert_eq!(storage.acquire_instance_lock(), LockStatus::Acquired);
 
         assert_eq!(mode_of(&dir), 0o700);
         assert_eq!(mode_of(&path), 0o600);

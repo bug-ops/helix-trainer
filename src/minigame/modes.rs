@@ -228,11 +228,7 @@ impl ChallengeConfig {
             clippy::cast_sign_loss,
             reason = "pre-1970 dates wrap to a different but still deterministic seed"
         )]
-        let seed = date
-            .date()
-            .and_time(chrono::NaiveTime::MIN)
-            .and_utc()
-            .timestamp() as u64;
+        let seed = (date.days_since(PlayerDay::UNIX_EPOCH) * 86_400) as u64;
 
         Self {
             scenario_count: CHALLENGE_SCENARIO_COUNT,

@@ -4,12 +4,7 @@
 
 #![cfg_attr(
     not(test),
-    warn(
-        clippy::arithmetic_side_effects,
-        clippy::indexing_slicing,
-        clippy::unwrap_used,
-        clippy::expect_used
-    )
+    warn(clippy::arithmetic_side_effects, clippy::indexing_slicing)
 )]
 
 /// Aggregate learning statistics derived from the tracker.
@@ -29,7 +24,9 @@ pub use performance::{
     AttemptOutcome, CardState, CommandPerformance, MasteryChange, MasteryLevel, PerformanceData,
     PerformanceTracker, Rating, ReferenceTime,
 };
-pub use scenario_history::{MasteryStats, ScenarioCompletion, ScenarioHistory, ScenarioMastery};
+pub use scenario_history::{
+    CompletionQuality, MasteryStats, ScenarioCompletion, ScenarioHistory, ScenarioMastery,
+};
 pub use scheduler::{ReviewItem, Scheduler};
 pub use session::{ReviewOutcome, ReviewResult, ReviewSession, ReviewStep, SessionSummary};
 pub use traits::{Modifier, ProgressTracker, ProgressionTier};

@@ -19,6 +19,9 @@ mod insert_mode;
 mod insert_session;
 mod mode;
 pub mod register_file;
+use crate::helix::normal_command::NormalCommand;
+use crate::helix::{InsertInput, RecordedAction};
+use crate::limits::MAX_LIVE_DOCUMENT_CHARS;
 use undo::HistoryEntry;
 pub mod search_state;
 pub mod snapshot;
@@ -37,7 +40,7 @@ use crate::helix::repeat::{RecordedInsert, RepeatBuffer};
 use composed_changes::ComposedChanges;
 use helix_core::auto_pairs::AutoPairs;
 use helix_core::graphemes::next_grapheme_boundary;
-use helix_core::{ChangeSet, Range, Rope, Selection, Transaction};
+use helix_core::{ChangeSet, Operation, Range, Rope, Selection, Transaction};
 use mode::Session;
 
 // Re-export mode typestate markers
@@ -50,7 +53,10 @@ pub use insert_mode::InsertCommand;
 pub use insert_session::{InsertEntryCommand, InsertSession};
 pub use register_file::RegisterFile;
 pub use search_state::{SearchDirection, SearchState};
-pub use snapshot::{EditorDisplay, EditorSnapshot, SelectionBounds, SerializableRange};
+pub(crate) use snapshot::sorted_ends;
+pub use snapshot::{
+    EditorDisplay, EditorSnapshot, SelectionBounds, SerializableRange, SnapshotError,
+};
 pub use view_state::ViewState;
 
 // Re-export old Mode enum for backward compatibility during migration
@@ -60,6 +66,29 @@ pub use Mode::*;
 /// This allows for reasonable chaining (e.g., recording a repeat within a macro)
 /// while preventing stack overflow from accidental infinite recursion
 const MAX_REPEAT_DEPTH: usize = 100;
+
+/// Length in characters of the document `changes` produces.
+fn len_after(changes: &ChangeSet) -> usize {
+    changes
+        .changes()
+        .iter()
+        .map(|operation| match operation {
+            Operation::Retain(chars) => *chars,
+            Operation::Insert(text) => text.chars().count(),
+            Operation::Delete(_) => 0,
+        })
+        .sum()
+}
+
+/// Refuse a document of `chars` characters when it is over the live size cap.
+pub(super) fn check_document_len(chars: usize) -> Result<(), SimulatorError> {
+    if chars > MAX_LIVE_DOCUMENT_CHARS {
+        return Err(SimulatorError::DocumentTooLarge {
+            max: MAX_LIVE_DOCUMENT_CHARS,
+        });
+    }
+    Ok(())
+}
 
 /// Editor mode (Normal or Insert)
 ///
@@ -85,6 +114,7 @@ pub enum Mode {
 ///
 /// Mode-specific methods are only available in the appropriate mode,
 /// enforced at compile time.
+#[derive(Clone)]
 pub struct HelixSimulator<M: EditorMode = NormalMode> {
     /// Text buffer (using Rope for efficient edits)
     pub(super) doc: Rope,
@@ -230,10 +260,32 @@ impl<M: EditorMode> HelixSimulator<M> {
     /// the current selection through its changes, so no command can leave a
     /// range past the document end.
     ///
+    /// # Errors
+    ///
+    /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the
+    /// live size cap; nothing changes then. Every edit that can grow the
+    /// document goes through here.
+    ///
     /// No-op transactions (empty change set) record no history entry: they
     /// leave the document unchanged, so recording them would create a
     /// spurious undo step and needlessly discard valid redo history.
-    pub(super) fn apply_transaction(&mut self, transaction: &Transaction) {
+    pub(super) fn apply_transaction(
+        &mut self,
+        transaction: &Transaction,
+    ) -> Result<(), SimulatorError> {
+        check_document_len(len_after(transaction.changes()))?;
+        self.commit_transaction(transaction);
+        Ok(())
+    }
+
+    /// [`Self::apply_transaction`] for an edit that only removes text, which
+    /// the size cap cannot refuse.
+    pub(super) fn apply_deletion(&mut self, transaction: &Transaction) {
+        debug_assert!(len_after(transaction.changes()) <= self.doc.len_chars());
+        self.commit_transaction(transaction);
+    }
+
+    fn commit_transaction(&mut self, transaction: &Transaction) {
         let selection = transaction
             .selection()
             .cloned()
@@ -340,21 +392,8 @@ impl HelixSimulator<NormalMode> {
     /// This is the preferred way to initialize from serialized state.
     /// Uses char offsets directly, without row/col conversion.
     pub fn from_snapshot(snapshot: &EditorSnapshot) -> Self {
-        let rope = Rope::from(snapshot.content.as_str());
-        let max_pos = rope.len_chars();
-
-        // Convert snapshot selections to helix_core::Selection
-        let selection = if snapshot.selections.is_empty() {
-            Selection::point(0)
-        } else {
-            let ranges: Vec<Range> = snapshot
-                .selections
-                .iter()
-                .map(|r| Range::new(r.anchor.min(max_pos), r.head.min(max_pos)))
-                .collect();
-            let primary_idx = snapshot.primary_idx.min(ranges.len().saturating_sub(1));
-            Selection::new(ranges.into(), primary_idx)
-        };
+        let rope = Rope::from(snapshot.content());
+        let selection = snapshot.to_helix_selection();
 
         Self::with_state(rope, selection)
     }
@@ -482,6 +521,7 @@ impl HelixSimulator<InsertMode> {
 /// This enum allows dynamic mode switching while maintaining the compile-time
 /// safety of the typed simulators internally. Use this when you need to store
 /// a simulator that can change modes at runtime (e.g., in `GameSession`).
+#[derive(Clone)]
 pub enum AnyModeSimulator {
     /// Simulator in Normal mode
     Normal(HelixSimulator<NormalMode>),
@@ -508,12 +548,12 @@ impl AnyModeSimulator {
         }
     }
 
-    /// Record a successfully-executed command into the active macro, if
+    /// Record a successfully-executed action into the active macro, if
     /// currently recording. No-op if not recording or mid-replay.
-    fn record_macro_command(&mut self, cmd: &str) {
+    fn record_macro_action(&mut self, action: impl FnOnce() -> RecordedAction) {
         match self {
-            Self::Normal(sim) => sim.macro_recorder.record(cmd),
-            Self::Insert(sim) => sim.macro_recorder.record(cmd),
+            Self::Normal(sim) => sim.macro_recorder.record(action),
+            Self::Insert(sim) => sim.macro_recorder.record(action),
         }
     }
 
@@ -566,7 +606,7 @@ impl AnyModeSimulator {
     ///
     /// Returns a [`SimulatorError`] if the command does not exist or fails.
     pub fn execute_command(&mut self, cmd: &str) -> Result<(), SimulatorError> {
-        commands::execute_command_any_mode(self, cmd)
+        self.atomically(|sim| commands::execute_command_any_mode(sim, cmd))
     }
 
     /// Execute typed Insert-mode input, handling the transition back to Normal mode.
@@ -582,7 +622,7 @@ impl AnyModeSimulator {
         &mut self,
         input: &crate::helix::InsertInput,
     ) -> Result<(), SimulatorError> {
-        commands::execute_insert_any_mode(self, input)
+        self.atomically(|sim| commands::execute_insert_any_mode(sim, input))
     }
 
     /// Execute a parsed Normal-mode command, handling mode transitions.
@@ -597,7 +637,23 @@ impl AnyModeSimulator {
         &mut self,
         command: &crate::helix::normal_command::NormalCommand,
     ) -> Result<(), SimulatorError> {
-        commands::execute_normal_any_mode(self, command)
+        self.atomically(|sim| commands::execute_normal_any_mode(sim, command))
+    }
+
+    /// Run one player command so that a refusal for size leaves no trace.
+    ///
+    /// A counted command or a macro replay makes several edits, and the cap
+    /// may only be hit by a later one.
+    fn atomically(
+        &mut self,
+        run: impl FnOnce(&mut Self) -> Result<(), SimulatorError>,
+    ) -> Result<(), SimulatorError> {
+        let checkpoint = self.clone();
+        let result = run(self);
+        if matches!(result, Err(SimulatorError::DocumentTooLarge { .. })) {
+            *self = checkpoint;
+        }
+        result
     }
 
     /// Execute `base` with a count prefix, as `{count}{base}` would.
@@ -743,14 +799,14 @@ impl AnyModeSimulator {
 
     /// Execute the macro replay (`q`) command
     ///
-    /// Replays the stored macro by feeding each recorded command string back
-    /// through `execute_command_any_mode` - the same dispatch path as live
+    /// Replays the stored macro by running each recorded action through
+    /// the same dispatch path as live
     /// input, so replay never duplicates dispatch logic. No-op if nothing is
     /// stored, if already inside a replay (prevents runaway recursion), or
     /// if the replay-depth budget is exhausted. Only callable from Normal
     /// mode - callers must check this first.
     pub(super) fn execute_macro_replay(&mut self) -> Result<(), SimulatorError> {
-        let commands = match self {
+        let actions = match self {
             Self::Normal(sim) => {
                 if !sim.macro_recorder.begin_replay() {
                     return Ok(());
@@ -761,8 +817,13 @@ impl AnyModeSimulator {
         };
 
         let mut result = Ok(());
-        for cmd in &commands {
-            result = commands::execute_command_any_mode(self, cmd);
+        for action in &actions {
+            result = match action {
+                RecordedAction::Command(command) => {
+                    commands::execute_normal_any_mode(self, command)
+                }
+                RecordedAction::Insert(input) => commands::execute_insert_any_mode(self, input),
+            };
             if result.is_err() {
                 break;
             }
@@ -786,21 +847,19 @@ fn replay_insert_session(
     sim: &mut AnyModeSimulator,
     session: &RecordedInsert,
 ) -> Result<(), SimulatorError> {
-    use crate::grammar::commands::{CMD_ESCAPE, CMD_INSERT};
-
-    let insert_cmd = session.entry_command.as_deref().unwrap_or(CMD_INSERT);
-    commands::execute_command_any_mode(sim, insert_cmd)?;
+    let entry = session.entry.unwrap_or(InsertEntryCommand::Insert);
+    commands::execute_normal_any_mode(sim, &NormalCommand::InsertEntry(entry))?;
 
     let mut pending_keys = session.keys.iter().peekable();
     for (typed, ch) in session.text.chars().enumerate() {
         while let Some(key) = pending_keys.next_if(|k| k.after_chars <= typed) {
-            commands::execute_command_any_mode(sim, key.action.command())?;
+            commands::execute_insert_any_mode(sim, &InsertInput::Key(key.action))?;
         }
-        commands::execute_command_any_mode(sim, &ch.to_string())?;
+        commands::execute_insert_any_mode(sim, &InsertInput::Text(ch.to_string()))?;
     }
     for key in pending_keys {
-        commands::execute_command_any_mode(sim, key.action.command())?;
+        commands::execute_insert_any_mode(sim, &InsertInput::Key(key.action))?;
     }
 
-    commands::execute_command_any_mode(sim, CMD_ESCAPE)
+    commands::execute_insert_any_mode(sim, &InsertInput::Escape)
 }

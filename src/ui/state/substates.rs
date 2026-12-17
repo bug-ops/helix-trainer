@@ -182,9 +182,6 @@ pub struct ProgressState {
     /// Daily-quest template registry and its load state
     pub quest_registry: QuestRegistrySlot,
 
-    /// Scenarios completed today
-    pub scenarios_completed_today: usize,
-
     /// Commands used today (for exploration quests)
     pub commands_used_today: HashSet<NormalizedCommand>,
 
@@ -271,7 +268,6 @@ impl ProgressState {
             scheduler: Scheduler::with_clock(clock.clone()),
             storage,
             quest_registry: QuestRegistrySlot::default(),
-            scenarios_completed_today: 0,
             commands_used_today: HashSet::new(),
             time_remainder: std::time::Duration::ZERO,
             session_start_time: monotonic.now(),
@@ -334,8 +330,13 @@ impl ProgressState {
     }
 
     /// Get the current time from the injected clock
-    pub fn now(&self) -> chrono::DateTime<chrono::Utc> {
+    pub fn now(&self) -> crate::time::Timestamp {
         self.clock.now()
+    }
+
+    /// The injected monotonic clock, for sessions that time themselves.
+    pub(crate) fn monotonic_clock(&self) -> Arc<dyn MonotonicClock> {
+        self.monotonic.clone()
     }
 
     /// Get the current monotonic instant from the injected clock
@@ -354,7 +355,7 @@ impl ProgressState {
     }
 
     /// The player's local day at `instant`, from the injected clock
-    pub fn day_of(&self, instant: chrono::DateTime<chrono::Utc>) -> crate::time::PlayerDay {
+    pub fn day_of(&self, instant: crate::time::Timestamp) -> crate::time::PlayerDay {
         self.clock.day_of(instant)
     }
 
@@ -557,7 +558,6 @@ impl std::fmt::Debug for ProgressState {
         f.debug_struct("ProgressState")
             .field("profile", &self.profile)
             .field("performance_tracker", &"<PerformanceTracker>")
-            .field("scenarios_completed_today", &self.scenarios_completed_today)
             .field("commands_used_today", &self.commands_used_today.len())
             .finish_non_exhaustive()
     }

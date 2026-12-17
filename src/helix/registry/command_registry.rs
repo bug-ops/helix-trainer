@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::marker::PhantomData;
+use std::num::NonZeroUsize;
 
 use crate::helix::error::{SimulatorError, bound};
 use crate::helix::normal_command::RegisteredCommand;
@@ -21,16 +22,36 @@ fn is_modifier_key(key: &str) -> bool {
 /// Command handler function type
 pub type CommandHandler<M> = fn(&mut HelixSimulator<M>) -> Result<(), SimulatorError>;
 
+/// Handler of a command that receives the count prefix itself
+pub type CountedHandler<M> = fn(&mut HelixSimulator<M>, NonZeroUsize) -> Result<(), SimulatorError>;
+
+enum Handler<M: EditorMode> {
+    Plain(CommandHandler<M>),
+    Counted(CountedHandler<M>),
+}
+
 /// A registered command with metadata and handler
 pub struct Command<M: EditorMode> {
     metadata: CommandMetadata,
-    handler: CommandHandler<M>,
+    handler: Handler<M>,
 }
 
 impl<M: EditorMode> Command<M> {
     /// Create a new command
     pub fn new(metadata: CommandMetadata, handler: CommandHandler<M>) -> Self {
-        Self { metadata, handler }
+        Self {
+            metadata,
+            handler: Handler::Plain(handler),
+        }
+    }
+
+    /// Create a command whose handler applies the count itself
+    /// ([`CountBehavior::Native`]); without a prefix the count is one.
+    pub fn counted(metadata: CommandMetadata, handler: CountedHandler<M>) -> Self {
+        Self {
+            metadata: metadata.with_count_behavior(CountBehavior::Native),
+            handler: Handler::Counted(handler),
+        }
     }
 
     /// Command metadata for documentation
@@ -133,14 +154,38 @@ impl<M: EditorMode> CommandRegistry<M> {
         sim: &mut HelixSimulator<M>,
         key: &str,
     ) -> Result<Option<ModeTransition>, SimulatorError> {
-        if let Some(cmd) = self.commands.get(key) {
-            (cmd.handler)(sim)?;
-            Ok(cmd.metadata.mode_change())
-        } else {
-            Err(SimulatorError::UnknownCommand {
+        let cmd = self.command(key)?;
+        match cmd.handler {
+            Handler::Plain(run) => run(sim)?,
+            Handler::Counted(run) => run(sim, NonZeroUsize::MIN)?,
+        }
+        Ok(cmd.metadata.mode_change())
+    }
+
+    /// Execute a command that applies `count` itself.
+    ///
+    /// # Errors
+    ///
+    /// [`SimulatorError::CountNotAccepted`] if the command has no counted handler, else
+    /// as [`CommandRegistry::execute`].
+    pub(crate) fn execute_counted(
+        &self,
+        sim: &mut HelixSimulator<M>,
+        key: &str,
+        count: NonZeroUsize,
+    ) -> Result<(), SimulatorError> {
+        match self.command(key)?.handler {
+            Handler::Plain(_) => Err(SimulatorError::CountNotAccepted),
+            Handler::Counted(run) => run(sim, count),
+        }
+    }
+
+    fn command(&self, key: &str) -> Result<&Command<M>, SimulatorError> {
+        self.commands
+            .get(key)
+            .ok_or_else(|| SimulatorError::UnknownCommand {
                 command: bound(key),
             })
-        }
     }
 
     /// The registry's own copy of `key`, if a command is registered under it.

@@ -4,6 +4,7 @@
 //! the non-text keys ([`InsertAction`]). [`InsertInput`] names that split once,
 //! so callers that already know which they have need not re-parse a string.
 
+use super::normal_command::NormalCommand;
 use super::repeat::InsertAction;
 use crate::grammar::commands::CMD_ESCAPE;
 
@@ -38,6 +39,33 @@ impl InsertInput {
             Self::Key(action)
         } else {
             Self::Text(cmd.to_string())
+        }
+    }
+
+    /// What a Normal-mode command types when it reaches Insert mode.
+    ///
+    /// `Escape` leaves the mode, a command named like an Insert-mode key is
+    /// that key, and anything else is typed as it reads.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::helix::InsertInput;
+    /// use helix_trainer::helix::normal_command::NormalCommand;
+    ///
+    /// let delete = NormalCommand::parse("3d")?;
+    /// assert_eq!(InsertInput::from_command(&delete), InsertInput::Text("3d".to_string()));
+    /// # Ok::<(), helix_trainer::helix::error::SimulatorError>(())
+    /// ```
+    #[must_use]
+    pub fn from_command(command: &NormalCommand) -> Self {
+        match command {
+            NormalCommand::Escape => Self::Escape,
+            NormalCommand::Registered {
+                command,
+                count: None,
+            } => Self::parse(command.key()),
+            other => Self::Text(other.to_string()),
         }
     }
 
@@ -78,6 +106,21 @@ mod tests {
         for cmd in ["Escape", "Up", "Ctrl-u", "Tab", "x", "hello", " "] {
             let input = InsertInput::parse(cmd);
             assert_eq!(InsertInput::parse(input.command()), input, "{cmd}");
+        }
+    }
+
+    #[test]
+    fn a_command_types_what_its_string_would() {
+        for cmd in [
+            "Escape", "h", "3h", "d", "gg", "Alt-;", "Tab", "fa", "\"ay", ":goto 3", "2o",
+        ] {
+            if let Ok(command) = NormalCommand::parse(cmd) {
+                assert_eq!(
+                    InsertInput::from_command(&command),
+                    InsertInput::parse(&command.to_string()),
+                    "{cmd}"
+                );
+            }
         }
     }
 }

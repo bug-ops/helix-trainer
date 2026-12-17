@@ -1,11 +1,17 @@
 //! Integration tests for gamification system
 
 use helix_trainer::gamification::*;
-use helix_trainer::learning::PerformanceTracker;
+use helix_trainer::learning::{CompletionQuality, PerformanceTracker};
 use helix_trainer::ui::text;
 use std::assert_matches;
 use std::time::Duration;
 use tempfile::TempDir;
+
+/// `instant` in a fixed zero-offset zone, independent of the machine's `TZ`.
+fn moment(instant: helix_trainer::time::Timestamp) -> helix_trainer::time::Moment {
+    let zone = helix_trainer::time::Zone::UTC;
+    helix_trainer::time::Moment::new(instant, zone)
+}
 
 fn ncmd(raw: &str) -> helix_trainer::ids::NormalizedCommand {
     helix_trainer::ids::NormalizedCommand::from_raw(raw).expect("valid command fixture")
@@ -19,13 +25,19 @@ fn sid(raw: &str) -> helix_trainer::ids::ScenarioId {
     helix_trainer::ids::ScenarioId::parse(raw).expect("valid scenario id fixture")
 }
 
+/// A counted quest goal with `current` of `target` done.
+fn progress(target: u32, current: u32) -> Progress {
+    let mut progress = Progress::new(std::num::NonZeroU32::new(target).expect("non-zero target"));
+    progress.advance(current);
+    progress
+}
+
 /// Push a quest for today and mark it completed and rewarded.
 fn push_rewarded_quest(profile: &mut UserProfile, id: &str) {
     profile.push_daily_quest(Quest::new(
         qid(id),
         QuestType::ScenarioCompletion {
-            target: 1,
-            current: 1,
+            progress: progress(1, 1),
         },
         QuestDifficulty::Easy,
     ));
@@ -48,7 +60,7 @@ fn test_complete_user_flow() {
     let mut quests = QuestGenerator::generate_quests(
         &profile,
         &registry,
-        helix_trainer::time::Moment::local(chrono::Utc::now()).day(),
+        moment(helix_trainer::time::Timestamp::now()).day(),
     )
     .quests;
     assert_eq!(quests.len(), 3); // Beginner gets 3 quests
@@ -78,10 +90,8 @@ fn test_complete_user_flow() {
     }
 
     // Update streak
-    let change = StreakManager::update_streak(
-        &mut profile,
-        helix_trainer::time::Moment::local(chrono::Utc::now()),
-    );
+    let change =
+        StreakManager::update_streak(&mut profile, moment(helix_trainer::time::Timestamp::now()));
     assert_matches!(
         change,
         StreakChange::Continued | StreakChange::Incremented { .. }
@@ -125,7 +135,7 @@ fn test_quest_generation_adapts_to_level() {
     let quests = QuestGenerator::generate_quests(
         &profile,
         &registry,
-        helix_trainer::time::Moment::local(chrono::Utc::now()).day(),
+        moment(helix_trainer::time::Timestamp::now()).day(),
     )
     .quests;
     assert_eq!(quests.len(), 3);
@@ -133,7 +143,7 @@ fn test_quest_generation_adapts_to_level() {
     let quests = QuestGenerator::generate_quests(
         &profile,
         &registry,
-        helix_trainer::time::Moment::local(chrono::Utc::now()).day(),
+        moment(helix_trainer::time::Timestamp::now()).day(),
     )
     .quests;
     assert_eq!(quests.len(), 4);
@@ -141,7 +151,7 @@ fn test_quest_generation_adapts_to_level() {
     let quests = QuestGenerator::generate_quests(
         &profile,
         &registry,
-        helix_trainer::time::Moment::local(chrono::Utc::now()).day(),
+        moment(helix_trainer::time::Timestamp::now()).day(),
     )
     .quests;
     assert_eq!(quests.len(), 4); // 1 medium + 2 hard + 1 exploration
@@ -170,7 +180,7 @@ fn test_quest_type_variations() {
     let registry = test_registry();
 
     // Generate multiple times and check variety
-    let today = helix_trainer::time::Moment::local(chrono::Utc::now()).day();
+    let today = moment(helix_trainer::time::Timestamp::now()).day();
     let quests1 = QuestGenerator::generate_quests(&profile, &registry, today).quests;
     let quests2 = QuestGenerator::generate_quests(&profile, &registry, today).quests;
 
@@ -178,7 +188,7 @@ fn test_quest_type_variations() {
     assert_eq!(quests1.len(), quests2.len());
     for (q1, q2) in quests1.iter().zip(quests2.iter()) {
         assert_eq!(q1.id, q2.id);
-        assert_eq!(q1.quest_type, q2.quest_type);
+        assert_eq!(q1.quest_type(), q2.quest_type());
     }
 }
 
@@ -224,10 +234,7 @@ fn test_streak_freeze_mechanics() {
     // Simulate missing a day
     clock.advance_days(2);
 
-    let change = StreakManager::update_streak(
-        &mut profile,
-        helix_trainer::time::Moment::local(clock.now()),
-    );
+    let change = StreakManager::update_streak(&mut profile, moment(clock.now()));
     assert_eq!(change, StreakChange::Protected);
     assert_eq!(profile.current_streak(), 10); // Preserved
     assert!(!profile.streak_freeze_available()); // Used up
@@ -239,8 +246,7 @@ fn test_quest_progress_tracking() {
         qid("test"),
         QuestType::CommandPractice {
             command: ncmd("x"),
-            target: 5,
-            current: 0,
+            progress: progress(5, 0),
         },
         QuestDifficulty::Easy,
     )];
@@ -276,8 +282,7 @@ fn test_xp_calculator_formulas() {
     // Test quest XP rewards
     let easy_command = QuestType::CommandPractice {
         command: ncmd("x"),
-        target: 5,
-        current: 0,
+        progress: progress(5, 0),
     };
     assert_eq!(
         XPCalculator::quest_xp_reward(&easy_command, QuestDifficulty::Easy),
@@ -285,8 +290,7 @@ fn test_xp_calculator_formulas() {
     );
 
     let hard_scenario = QuestType::ScenarioCompletion {
-        target: 3,
-        current: 0,
+        progress: progress(3, 0),
     };
     assert_eq!(
         XPCalculator::quest_xp_reward(&hard_scenario, QuestDifficulty::Hard),
@@ -330,7 +334,7 @@ fn test_daily_quest_reset() {
     assert_eq!(profile.completed_quests_today().count(), 2);
 
     // Reset daily quests
-    profile.reset_daily_quests(chrono::Utc::now());
+    profile.reset_daily_quests(helix_trainer::time::Timestamp::now());
     assert_eq!(profile.completed_quests_today().count(), 0);
     assert_eq!(profile.daily_quests().len(), 0);
 }
@@ -340,7 +344,7 @@ fn test_exploration_quest_tracking() {
     let mut quests = vec![Quest::new(
         qid("exploration"),
         QuestType::Exploration {
-            target_commands: 5,
+            target_commands: std::num::NonZeroU32::new(5).unwrap(),
             commands_used: std::collections::HashSet::new(),
         },
         QuestDifficulty::Hard,
@@ -378,7 +382,7 @@ fn test_exploration_quest_tracking() {
         &mut quests,
         &ncmd("x"),
     ));
-    if let QuestType::Exploration { commands_used, .. } = &quests[0].quest_type {
+    if let QuestType::Exploration { commands_used, .. } = &quests[0].quest_type() {
         assert_eq!(commands_used.len(), 5);
     }
 }
@@ -416,8 +420,7 @@ fn test_time_invested_quest() {
     let mut quests = vec![Quest::new(
         qid("time"),
         QuestType::TimeInvested {
-            target_minutes: 10,
-            current_minutes: 0,
+            progress: progress(10, 0),
         },
         QuestDifficulty::Medium,
     )];
@@ -447,7 +450,14 @@ fn test_all_achievement_metadata() {
 
 #[test]
 fn test_training_base_xp_calculation() {
-    let base = |score| XPCalculator::training_xp_components(score, false, false).base_xp;
+    let base = |score| {
+        XPCalculator::training_xp_components(
+            score,
+            CompletionQuality::Imperfect,
+            FirstOfDay::Repeat,
+        )
+        .base_xp
+    };
     assert_eq!(base(100), 50);
     assert_eq!(base(85), 42);
     assert_eq!(base(50), 25);
@@ -467,8 +477,7 @@ fn test_freeze_eligibility() {
             qid(&format!("quest_{i}")),
             QuestType::CommandPractice {
                 command: ncmd("x"),
-                target: 1,
-                current: 0,
+                progress: progress(1, 0),
             },
             QuestDifficulty::Easy,
         ));
@@ -501,20 +510,14 @@ fn test_longest_streak_tracking() {
     // Increment streak
     push_rewarded_quest(&mut profile, "test");
     clock.advance_days(1);
-    StreakManager::update_streak(
-        &mut profile,
-        helix_trainer::time::Moment::local(clock.now()),
-    );
+    StreakManager::update_streak(&mut profile, moment(clock.now()));
 
     assert_eq!(profile.current_streak(), 6);
     assert_eq!(profile.longest_streak(), 6);
 
     // Break streak
     clock.advance_days(2);
-    StreakManager::update_streak(
-        &mut profile,
-        helix_trainer::time::Moment::local(clock.now()),
-    );
+    StreakManager::update_streak(&mut profile, moment(clock.now()));
 
     assert_eq!(profile.current_streak(), 0);
     assert_eq!(profile.longest_streak(), 6); // Preserved

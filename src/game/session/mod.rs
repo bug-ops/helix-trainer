@@ -32,10 +32,11 @@
 use crate::config::Scenario;
 use crate::game::GameError;
 use crate::game::{LiveScenario, PerformanceRating, Scorer, UserAction};
-use crate::helix::{EditorSnapshot, Mode};
+use crate::helix::{EditorSnapshot, Mode, sorted_ends};
 use crate::ids::ScenarioId;
 use crate::security::SecurityError;
 use crate::time::{MonotonicClock, SystemMonotonicClock};
+use helix_core::Rope;
 use std::cell::Cell;
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
@@ -325,7 +326,7 @@ impl<S: SessionState> GameSession<S> {
     /// The public `completion_progress()` method caches this result.
     fn calculate_progress(&self) -> u8 {
         let current_content = self.live.current_content();
-        let target_content = &self.live.target_snapshot().content;
+        let target_content = self.live.target_snapshot().content();
 
         let current_lines: Vec<&str> = current_content.lines().collect();
         let target_lines: Vec<&str> = target_content.lines().collect();
@@ -376,32 +377,33 @@ impl<S: SessionState> GameSession<S> {
 /// The maximum is always at least 1, so callers can divide by it.
 fn selection_distance(current: &EditorSnapshot, target: &EditorSnapshot) -> (usize, usize) {
     let doc_len = current
-        .content
+        .content()
         .chars()
         .count()
-        .max(target.content.chars().count())
+        .max(target.content().chars().count())
         .max(1);
 
-    let target_is_cursor_only = target.selections.len() <= 1
-        && target
-            .selections
-            .iter()
-            .all(crate::helix::simulator::SerializableRange::is_point);
-    if target_is_cursor_only {
-        let distance = current.cursor_offset().abs_diff(target.cursor_offset());
+    if target.is_cursor_target() && target.selections().len() == 1 {
+        let distance = current.block_cursor().abs_diff(target.block_cursor());
         return (distance.min(doc_len), doc_len);
     }
 
-    let normalized = |snapshot: &EditorSnapshot| {
-        let mut ranges: Vec<(usize, usize)> = snapshot
-            .selections
+    let target_ranges = sorted_ends(target.selections());
+    let current_ranges = if target.is_cursor_target() {
+        let rope = Rope::from(current.content());
+        let mut cursors: Vec<(usize, usize)> = current
+            .selections()
             .iter()
-            .map(|r| (r.anchor.min(r.head), r.anchor.max(r.head)))
+            .map(|r| {
+                let cursor = r.to_range().cursor(rope.slice(..));
+                (cursor, cursor)
+            })
             .collect();
-        ranges.sort_unstable();
-        ranges
+        cursors.sort_unstable();
+        cursors
+    } else {
+        sorted_ends(current.selections())
     };
-    let (current_ranges, target_ranges) = (normalized(current), normalized(target));
     let range_max = 2 * doc_len;
     let paired: usize = current_ranges
         .iter()
@@ -799,6 +801,10 @@ impl GameSession<Completed> {
     ///
     /// Panics if the session carries no completion time, which the typestate rules
     /// out for a completed session.
+    #[expect(
+        clippy::expect_used,
+        reason = "the Completed typestate is only built with a completion time"
+    )]
     pub fn feedback(&self) -> Feedback {
         let actions_taken = self.live.action_count();
         let optimal_actions = self.live.scenario().scoring.optimal_count.get();

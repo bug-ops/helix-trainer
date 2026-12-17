@@ -22,8 +22,8 @@ Stop learning commands in isolation. Train real development workflows with FSRS-
 
 - **FSRS Spaced Repetition** — 20-30% fewer reviews than traditional methods (research-proven)
 - **Interactive Review Sessions** — Practice due commands with instant feedback and XP rewards
-- **Scenario Mastery Tracking** — Three-tier progression (Learning → Proficient → Mastered) with graduated XP scaling
-- **Daily Quest System** — Duolingo-style challenges with streak tracking
+- **Scenario Mastery Tracking** — Three-tier progression (Learning → Proficient → Mastered) with graduated XP scaling; Training and Arcade completions count toward the same history
+- **Daily Quest System** — Duolingo-style challenges; your streak grows on each day you complete a quest
 - **Anti-Farming Protection** — Session penalties prevent XP exploitation
 - **Profile & Statistics** — Track your progress, view mastery levels, and see performance analytics
 
@@ -39,7 +39,7 @@ Three distinct game modes for varied training experiences:
 
 - **Arcade Mode** — 60-second timed sessions with 3 lives and streak multipliers up to 5x
 - **Survival Mode** — One life, escalating difficulty, endless challenge until you fail
-- **Daily Challenge** — Fixed daily scenarios with consistent difficulty for fair competition
+- **Daily Challenge** — Fixed daily scenarios with consistent difficulty for fair competition; the run ends after the last one
 
 All modes feature:
 
@@ -47,6 +47,7 @@ All modes feature:
 - **Audio Feedback** — Sound effects for correct/incorrect answers and game events (toggle with M key)
 - **Streak Multiplier** — Build combos for consecutive completions
 - **XP Integration** — Per-scenario XP awards with streak bonuses
+- **Shared Progress** — Arcade completions update scenario mastery and review schedules, so they also affect the XP you earn for the same scenario in Training
 - **Pause & Resume** — Access profile/stats mid-game
 
 ### Training Features
@@ -58,7 +59,7 @@ All modes feature:
 - **Syntax Highlighting** — Realistic Rust code snippets with proper highlighting
 - **Real Helix Accuracy** — Uses official `helix-core` library (v25.07.1)
 - **95+ Commands** — Movement, editing, clipboard, undo/redo, repeat, surround, text objects, multi-cursor, registers, macros
-- **160 Training Scenarios** — From basics to intermediate workflows with difficulty indicators
+- **186 Training Scenarios** — From basics to intermediate workflows with difficulty indicators
 - **70 Daily Quests** — Easy, medium, and hard challenges across all commands
 - **100% Offline** — No cloud, no tracking, all data stays local (OS config directory, `helix-trainer/` subfolder)
 - **Arrow Key Navigation** — Optional `enable_arrow_keys_in_normal_mode` configuration for cursor movement
@@ -150,6 +151,8 @@ cargo build --release
 helix-trainer
 ```
 
+On Linux and macOS, `SIGTERM` and `SIGHUP` (for example, from closing the terminal window) quit the trainer cleanly: the terminal is restored and your progress is saved.
+
 > [!TIP]
 > **First time?** Start with Daily Quests! The system intelligently selects scenarios based on your current skill level and schedules reviews using FSRS spaced repetition.
 
@@ -170,7 +173,7 @@ Mode Selection
 │  │  ├─ ✅ Practice: Complete 3 scenarios
 │  │  ├─ ⏳ Learning: Try 2 new scenarios
 │  │  └─ 🔄 Review: 5 cards due
-│  ├─ Scenario List (160 available)
+│  ├─ Scenario List (186 available)
 │  │  ├─ Basic Movement (Mastered - 20% XP)
 │  │  ├─ Word Navigation (Proficient - 50% XP)
 │  │  └─ Delete Line (Learning - 100% XP)
@@ -278,7 +281,7 @@ Prevents XP farming while ensuring genuine skill development:
 Duolingo-proven mechanics:
 
 - **Daily quests** with fresh challenges
-- **Streak tracking** with loss aversion
+- **Streak tracking** with loss aversion — only days with a completed quest count
 - **XP & levels** (exponential scaling)
 - **Achievements** for milestones
 
@@ -325,6 +328,16 @@ cargo nextest run
 cargo clippy --all-targets --all-features -- -D warnings
 cargo build --release
 ```
+
+Local builds deny compiler warnings, as CI does. While your work is in progress, downgrade them for one command:
+
+```bash
+cargo check --config 'build.warnings="warn"'
+```
+
+Clippy also flags `unwrap`/`expect` outside tests and any `#[allow]` attribute; suppress a lint with `#[expect(lint, reason = "...")]`.
+
+If you change simulator behavior, key input or scenarios, see [Compare with Helix](docs/SCENARIOS_AND_QUESTS.md#compare-with-helix).
 
 ## Documentation
 

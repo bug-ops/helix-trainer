@@ -12,6 +12,9 @@ pub(crate) const MAX_SCENARIOS_PER_FILE: usize = 100;
 /// Maximum length of scenario file content
 pub(crate) const MAX_FILE_CONTENT_LENGTH: usize = 100_000;
 
+/// Maximum length of a document while it is being edited, in characters.
+pub(crate) const MAX_LIVE_DOCUMENT_CHARS: usize = 10 * MAX_FILE_CONTENT_LENGTH;
+
 /// Maximum number of hints per scenario
 pub(crate) const MAX_HINTS: usize = 10;
 
@@ -87,9 +90,6 @@ pub(crate) const MAX_KEYMAP_BINDINGS: usize = 1000;
 /// leaves about 14x headroom for curriculum growth before it needs
 /// revisiting.
 pub(crate) const MAX_PROFILE_FILE_SIZE: u64 = 1024 * 1024;
-
-/// Maximum size of the `profile.json.lock` file: a decimal process id.
-pub(crate) const MAX_LOCK_FILE_SIZE: u64 = 64;
 
 /// Maximum size of `config.json` (1 MB). `AppConfig` today is a
 /// handful of booleans (well under 1 KB serialized), so this leaves

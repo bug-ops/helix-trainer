@@ -10,7 +10,7 @@ use crate::game::{LiveScenario, UserAction};
 use crate::learning::{AttemptOutcome, PerformanceTracker};
 use crate::minigame::{
     DifficultyController, DifficultyLevel, LevelChange, MiniGameMode, MiniGameState, MiniGameStats,
-    MultiplierChange, PerformancePoint, Ratio, ScoreBreakdown, ScoreCalculator,
+    MultiplierChange, PerformancePoint, Ratio, RunEnd, ScoreBreakdown, ScoreCalculator,
     select_challenge_scenarios,
 };
 use crate::time::{MonotonicClock, SystemMonotonicClock};
@@ -70,7 +70,7 @@ enum Phase {
     Playing,
     Paused,
     Transition { success: bool, started_at: Instant },
-    GameOver,
+    GameOver(RunEnd),
 }
 
 impl Phase {
@@ -80,7 +80,7 @@ impl Phase {
             Self::Playing => MiniGameState::Playing,
             Self::Paused => MiniGameState::Paused,
             Self::Transition { success, .. } => MiniGameState::Transition { success },
-            Self::GameOver => MiniGameState::GameOver,
+            Self::GameOver(_) => MiniGameState::GameOver,
         }
     }
 }
@@ -235,6 +235,9 @@ pub struct MiniGameSession<R: Rng = StdRng> {
     /// Current active scenario being played
     current: Option<ActiveMiniScenario>,
 
+    /// Scenario left unsolved when the run ended by time or lives
+    abandoned: Option<ActiveMiniScenario>,
+
     /// Queue of upcoming scenarios (2-3 visible)
     queue: VecDeque<Arc<Scenario>>,
 
@@ -349,11 +352,21 @@ impl MiniGameSession {
         tracker: Option<PerformanceTracker>,
         mode: MiniGameMode,
     ) -> Self {
+        Self::with_clock(scenarios, tracker, mode, Arc::new(SystemMonotonicClock))
+    }
+
+    /// Like [`MiniGameSession::with_mode`], timed by `clock` (the app's own).
+    pub(crate) fn with_clock(
+        scenarios: Arc<Vec<Scenario>>,
+        tracker: Option<PerformanceTracker>,
+        mode: MiniGameMode,
+        clock: Arc<dyn MonotonicClock>,
+    ) -> Self {
         Self::with_sources(
             scenarios,
             tracker,
             mode,
-            Arc::new(SystemMonotonicClock),
+            clock,
             StdRng::from_rng(&mut rand::rng()),
         )
     }
@@ -407,6 +420,7 @@ impl<R: Rng> MiniGameSession<R> {
 
         let mut session = Self {
             current: None,
+            abandoned: None,
             queue: VecDeque::with_capacity(QUEUE_SIZE),
             stats: MiniGameStats::new_with_lives(starting_lives),
             difficulty: DifficultyController::new(),
@@ -485,7 +499,7 @@ impl<R: Rng> MiniGameSession<R> {
                     .get_or_insert_with(|| PausableClock::start(self.clock.now()));
                 // Load first scenario if not already loaded
                 if self.current.is_none() {
-                    let _ = self.load_next_scenario();
+                    self.load_next_scenario();
                 }
             }
         }
@@ -666,17 +680,33 @@ impl<R: Rng> MiniGameSession<R> {
 
     /// Complete transition and load next scenario
     ///
-    /// Should be called after brief transition delay.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`GameError`] if scenario loading fails.
-    pub fn complete_transition(&mut self) -> Result<(), GameError> {
+    /// Should be called after brief transition delay. When the lineup has no
+    /// scenario left the run ends with [`RunEnd::LineupExhausted`].
+    pub fn complete_transition(&mut self) {
         if matches!(self.phase, Phase::Transition { .. }) {
             self.phase = Phase::Playing;
-            self.load_next_scenario()?;
+            self.load_next_scenario();
         }
-        Ok(())
+    }
+
+    /// Why the run ended, or `None` while it is still going.
+    pub fn run_end(&self) -> Option<RunEnd> {
+        match self.phase {
+            Phase::GameOver(end) => Some(end),
+            _ => None,
+        }
+    }
+
+    fn end_run(&mut self, end: RunEnd) {
+        // `current` is cleared, so nothing can play or solve it after the run; an unsolved one
+        // is kept for the failure record. An exhausted lineup left nothing unsolved.
+        let current = self.current.take();
+        if end != RunEnd::LineupExhausted
+            && !matches!(self.phase, Phase::Transition { success: true, .. })
+        {
+            self.abandoned = current;
+        }
+        self.phase = Phase::GameOver(end);
     }
 
     /// Check if transition delay has elapsed and should auto-advance
@@ -694,7 +724,8 @@ impl<R: Rng> MiniGameSession<R> {
     /// Handle timeout for current scenario
     ///
     /// Deducts a life, resets streak, and loads next scenario.
-    /// If no lives remain, transitions to `GameOver` state.
+    /// If no lives remain, transitions to `GameOver` state. Ignored once the
+    /// run has ended.
     ///
     /// # Examples
     ///
@@ -709,6 +740,10 @@ impl<R: Rng> MiniGameSession<R> {
     /// # Ok::<(), helix_trainer::error::UserError>(())
     /// ```
     pub fn handle_timeout(&mut self) {
+        if self.run_end().is_some() {
+            return;
+        }
+
         // Update multiplier state (handles grace mechanics) and failure counter
         self.stats.record_failure();
 
@@ -743,9 +778,7 @@ impl<R: Rng> MiniGameSession<R> {
                 started_at: self.clock.now(),
             };
         } else {
-            // Game over
-            self.phase = Phase::GameOver;
-            self.current = None;
+            self.end_run(RunEnd::OutOfLives);
         }
     }
 
@@ -819,8 +852,9 @@ impl<R: Rng> MiniGameSession<R> {
     /// Unlike [`Self::handle_timeout`], this does not consume a life: the
     /// session clock ran out, so the run ends regardless of lives remaining.
     pub fn end_session_on_timeout(&mut self) {
-        self.phase = Phase::GameOver;
-        self.current = None;
+        if self.run_end().is_none() {
+            self.end_run(RunEnd::SessionTimeUp);
+        }
     }
 
     /// Pause the game
@@ -1035,68 +1069,14 @@ impl<R: Rng> MiniGameSession<R> {
         self.stats.grace_remaining()
     }
 
-    /// Record commands from completed scenario for FSRS learning
+    /// The scenario in play, or left unsolved when the run ended
     ///
-    /// Records each command used with timing and success information.
-    /// This helps the FSRS system learn which commands need more practice.
-    ///
-    /// # Arguments
-    ///
-    /// * `tracker` - Performance tracker to record to
-    /// * `success` - Whether the scenario was completed successfully
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use helix_trainer::minigame::MiniGameSession;
-    /// use helix_trainer::learning::{AttemptOutcome, PerformanceTracker};
-    /// use helix_trainer::config::ScenarioLoader;
-    /// use std::sync::Arc;
-    ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
-    /// let mut session = MiniGameSession::new(scenarios, None);
-    /// let mut tracker = PerformanceTracker::new();
-    ///
-    /// // After scenario completion
-    /// session.record_to_fsrs(&mut tracker, AttemptOutcome::Succeeded);
-    /// # Ok::<(), helix_trainer::error::UserError>(())
-    /// ```
-    pub fn record_to_fsrs(
-        &self,
-        tracker: &mut crate::learning::PerformanceTracker,
-        outcome: AttemptOutcome,
-    ) {
-        if let Some(ref scenario) = self.current {
-            let elapsed = scenario.elapsed();
-            let actions = scenario.actions();
-            let action_count = actions.len();
-
-            if action_count == 0 {
-                return; // No actions to record
-            }
-
-            // Estimate time per command (divide total time by number of actions)
-            let time_per_command = elapsed / u32::try_from(action_count).unwrap_or(u32::MAX);
-
-            // Optimal time estimate: time_limit / action_count would be "perfect"
-            // We'll use optimal_count from scenario as reference
-            let optimal_count = scenario.scenario().scoring.optimal_count.get();
-            let optimal_time_per_command =
-                scenario.time_limit / u32::try_from(optimal_count).unwrap_or(u32::MAX);
-
-            // Same card ids as training mode, so arcade and training practice of one
-            // skill share a card; typed text and arguments never become cards.
-            let mut recorded_commands = std::collections::HashSet::new();
-            for command in actions.iter().filter_map(UserAction::command_id) {
-                if recorded_commands.insert(command) {
-                    tracker.record_attempt(
-                        command,
-                        time_per_command,
-                        outcome,
-                        optimal_time_per_command,
-                    );
-                }
-            }
+    /// This is what an ending or abandoned run counts as failed.
+    pub fn unfinished_scenario(&self) -> Option<&ActiveMiniScenario> {
+        match self.phase {
+            Phase::Transition { success: true, .. } => None,
+            Phase::GameOver(_) => self.abandoned.as_ref(),
+            _ => self.current.as_ref(),
         }
     }
 
@@ -1115,14 +1095,12 @@ impl<R: Rng> MiniGameSession<R> {
         }
     }
 
-    /// Load next scenario from queue
-    ///
-    /// # Errors
-    ///
-    /// Returns [`GameError`] if scenario initialization fails or queue is empty.
-    fn load_next_scenario(&mut self) -> Result<(), GameError> {
-        // Pop from queue
-        let scenario = self.queue.pop_front().ok_or(GameError::NoActiveScenario)?;
+    /// Load the next queued scenario, ending the run when none is left
+    fn load_next_scenario(&mut self) {
+        let Some(scenario) = self.queue.pop_front() else {
+            self.end_run(RunEnd::LineupExhausted);
+            return;
+        };
 
         // Get time limit based on mode
         let time_limit = self.get_scenario_time_limit(&scenario);
@@ -1136,8 +1114,6 @@ impl<R: Rng> MiniGameSession<R> {
 
         // Refill queue
         self.refill_queue();
-
-        Ok(())
     }
 
     /// Get time limit for a scenario based on current game mode
@@ -1199,37 +1175,6 @@ impl<R: Rng> MiniGameSession<R> {
         &self.mode
     }
 
-    /// Check if game should end based on mode
-    ///
-    /// - Arcade: Lives depleted (session timer handled externally)
-    /// - Survival: Single failure = game over (lives will be 0)
-    /// - Challenge: Lives depleted or all scenarios completed
-    pub fn check_game_over(&self) -> bool {
-        match &self.mode {
-            MiniGameMode::Arcade(_) | MiniGameMode::Survival(_) => {
-                // Lives depleted
-                self.stats.is_game_over()
-            }
-            MiniGameMode::Challenge(config) => {
-                // Lives depleted or all scenarios completed
-                self.stats.is_game_over() || self.challenge_target_met(config.scenario_count)
-            }
-        }
-    }
-
-    /// Check if Challenge mode is complete (all scenarios done)
-    pub fn is_challenge_complete(&self) -> bool {
-        if let MiniGameMode::Challenge(config) = &self.mode {
-            self.challenge_target_met(config.scenario_count)
-        } else {
-            false
-        }
-    }
-
-    fn challenge_target_met(&self, scenario_count: usize) -> bool {
-        u32::try_from(scenario_count).is_ok_and(|target| self.stats.scenarios_completed >= target)
-    }
-
     /// Get scenarios completed count for Challenge mode progress display
     pub fn challenge_scenarios_completed(&self) -> Option<(u32, usize)> {
         if let MiniGameMode::Challenge(config) = &self.mode {
@@ -1248,7 +1193,6 @@ mod tests {
     use crate::helix::Language;
     use crate::minigame::{ArcadeConfig, ChallengeConfig, SurvivalConfig};
     use crate::testing::ScenarioBuilder;
-    use crate::testing::cid;
     use crate::time::FakeMonotonicClock;
 
     fn seeded_session(
@@ -1318,11 +1262,34 @@ mod tests {
     }
 
     #[test]
+    fn test_exhausted_lineup_ends_run_without_losing_a_life() {
+        let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
+        let mode = MiniGameMode::Challenge(ChallengeConfig {
+            scenario_count: 1,
+            ..ChallengeConfig::for_date(crate::testing::today())
+        });
+        let mut session = seeded_session(scenarios, mode, Arc::new(FakeMonotonicClock::new()));
+        for _ in 0..3 {
+            session.tick_countdown();
+        }
+        session.advance_to_next();
+        session.complete_transition();
+
+        assert_eq!(session.run_end(), Some(RunEnd::LineupExhausted));
+        assert!(session.current_scenario().is_none());
+
+        session.handle_timeout();
+        session.end_session_on_timeout();
+        assert_eq!(session.run_end(), Some(RunEnd::LineupExhausted));
+        assert_eq!(session.stats().lives(), 3);
+    }
+
+    #[test]
     fn test_timeout_loses_life() {
         let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
         let mut session = MiniGameSession::new(scenarios, None);
         session.phase = Phase::Playing;
-        let _ = session.load_next_scenario();
+        session.load_next_scenario();
 
         assert_eq!(session.stats.lives(), 3);
 
@@ -1445,7 +1412,7 @@ mod tests {
         let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
         let mut session = seeded_session(scenarios, MiniGameMode::default(), clock.clone());
         session.phase = Phase::Playing;
-        let _ = session.load_next_scenario();
+        session.load_next_scenario();
 
         clock.advance(Duration::from_millis(5));
         session.pause();
@@ -1565,79 +1532,6 @@ mod tests {
             let row = scenario.current_cursor().row();
             assert_eq!(row, 2, "Cursor should be on last line (row 2)");
         }
-    }
-
-    /// Regression test: `record_to_fsrs` is the one normalization call site
-    /// the original plan missed (per the critic's M2/M3 finding). Without
-    /// normalizing before dedup+record, `"ay` and `"by` would mint two
-    /// separate FSRS cards instead of collapsing to one `"y` card.
-    #[test]
-    fn test_record_to_fsrs_normalizes_register_ops_to_one_card() {
-        let scenario = ScenarioBuilder::new()
-            .id("test_register_fsrs")
-            .setup_content("alpha beta")
-            .target_content("zzz")
-            .optimal_count(1)
-            .difficulty(Difficulty::Beginner)
-            .build();
-
-        let scenarios = Arc::new(vec![scenario]);
-        let mut session = MiniGameSession::new(scenarios, None);
-        session.start();
-        session.tick_countdown();
-        session.tick_countdown();
-        session.tick_countdown();
-        assert!(session.state().is_playing());
-
-        session.handle_command("\"ay").unwrap();
-        session.handle_command("\"by").unwrap();
-
-        let mut tracker = PerformanceTracker::new();
-        session.record_to_fsrs(&mut tracker, AttemptOutcome::Succeeded);
-
-        assert!(
-            tracker.performance(&cid("\"y")).is_some(),
-            "expected the normalized '\"y' card to exist"
-        );
-        assert_eq!(
-            tracker.all_commands().len(),
-            1,
-            "raw register ops must not become their own cards"
-        );
-    }
-
-    #[test]
-    fn test_record_to_fsrs_skips_counts_arguments_and_typed_text() {
-        let scenario = ScenarioBuilder::new()
-            .id("test_reviewable_fsrs")
-            .setup_content("alpha beta")
-            .target_content("zzz")
-            .optimal_count(1)
-            .difficulty(Difficulty::Beginner)
-            .build();
-
-        let scenarios = Arc::new(vec![scenario]);
-        let mut session = MiniGameSession::new(scenarios, None);
-        session.start();
-        session.tick_countdown();
-        session.tick_countdown();
-        session.tick_countdown();
-        assert!(session.state().is_playing());
-
-        for cmd in ["2l", "fb", "i", "!", "Escape"] {
-            session.handle_command(cmd).unwrap();
-        }
-
-        let mut tracker = PerformanceTracker::new();
-        session.record_to_fsrs(&mut tracker, AttemptOutcome::Succeeded);
-
-        let mut cards: Vec<&str> = tracker
-            .all_commands()
-            .into_iter()
-            .map(crate::ids::CommandId::as_str)
-            .collect();
-        cards.sort_unstable();
-        assert_eq!(cards, ["f", "i", "l"]);
     }
 
     #[test]
@@ -1879,43 +1773,6 @@ mod tests {
         assert!(!session.should_advance_to_next());
         clock.advance(Duration::from_millis(1));
         assert!(session.should_advance_to_next());
-    }
-
-    #[test]
-    fn test_check_game_over_arcade() {
-        let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
-        let mut session = MiniGameSession::new(scenarios, None);
-
-        // Not game over with lives
-        assert!(!session.check_game_over());
-
-        // Game over when lives depleted
-        while session.stats.lose_life() {}
-        assert!(session.check_game_over());
-    }
-
-    #[test]
-    fn test_check_game_over_challenge() {
-        let scenarios: Vec<Scenario> = (0..20)
-            .map(|i| create_test_scenario(&format!("s{i}"), Difficulty::Beginner))
-            .collect();
-
-        let mode = MiniGameMode::Challenge(ChallengeConfig::for_date(crate::testing::today()));
-        let mut session = MiniGameSession::with_mode(Arc::new(scenarios), None, mode);
-
-        // Not game over initially
-        assert!(!session.check_game_over());
-
-        // Game over when all scenarios completed
-        session.stats.scenarios_completed = 10;
-        assert!(session.check_game_over());
-        assert!(session.is_challenge_complete());
-
-        // Also game over when lives depleted
-        session.stats.scenarios_completed = 5;
-        while session.stats.lose_life() {}
-        assert!(session.check_game_over());
-        assert!(!session.is_challenge_complete());
     }
 
     // CR-012: Test Survival mode time limit integration

@@ -34,6 +34,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
+mod daily;
+pub use daily::run_daily_checkpoint;
+
 // Message handlers in separate modules
 mod handlers;
 
@@ -56,6 +59,7 @@ pub use substates::{
 
 // Type-safe screen variants with required data
 pub mod screen;
+pub mod timers;
 pub use screen::{
     AchievementsData, CategoryFiltersData, CategoryProgress, CompletedOrAbandoned, CompletedTask,
     EndGameSummaryData, HintPanel, InputStateAccess, KeyHistory, MasteryInfo, MenuData,
@@ -579,7 +583,7 @@ macro_rules! extract_screen {
     // Handler with context (immutable data)
     ($state:expr, $variant:ident, $data:ident, $ctx:ident => $handler:expr) => {
         if let TypedScreen::$variant(ref $data) = $state.screen {
-            let mut $ctx = HandlerContext::new(
+            let $ctx = &mut HandlerContext::new(
                 &mut $state.ui,
                 &mut $state.game,
                 &mut $state.progress,
@@ -595,11 +599,7 @@ macro_rules! extract_screen {
     // Handler with context (mutable data)
     ($state:expr, $variant:ident, mut $data:ident, $ctx:ident => $handler:expr) => {
         if let TypedScreen::$variant(ref mut $data) = $state.screen {
-            #[allow(
-                unused_mut,
-                reason = "handlers differ in whether they take the context by `&` or `&mut`"
-            )]
-            let mut $ctx = HandlerContext::new(
+            let $ctx = &mut HandlerContext::new(
                 &mut $state.ui,
                 &mut $state.game,
                 &mut $state.progress,
@@ -636,7 +636,13 @@ fn run_with_context<R: IntoHandlerResult>(
 /// If it's Stay, do nothing.
 fn apply_outcome(state: &mut AppState, outcome: HandlerOutcome) {
     if let HandlerOutcome::Transition(boxed_screen) = outcome {
+        let entered_mode_selection = matches!(*boxed_screen, TypedScreen::ModeSelection(_))
+            && !matches!(state.screen, TypedScreen::ModeSelection(_));
         state.screen = *boxed_screen;
+        if entered_mode_selection {
+            let now = state.progress.moment();
+            run_daily_checkpoint(state, now);
+        }
     }
 }
 
@@ -722,7 +728,7 @@ pub(crate) fn dispatch(state: &mut AppState, msg: Message) -> Result<(), UserErr
             extract_screen!(state, ModeSelection, data => handlers::handle_mode_selection_down(data))
         }
         Message::ModeSelectionSelect => {
-            extract_screen!(state, ModeSelection, mut data, ctx => handlers::handle_mode_selection_select(data, &mut ctx))
+            extract_screen!(state, ModeSelection, mut data, ctx => handlers::handle_mode_selection_select(data, ctx))
         }
         Message::ModeSelectionBack => {
             extract_screen!(state, ModeSelection, data => handlers::handle_mode_selection_back(data))
@@ -737,7 +743,7 @@ pub(crate) fn dispatch(state: &mut AppState, msg: Message) -> Result<(), UserErr
             extract_screen!(state, MiniGame, data => handlers::handle_resume_minigame(data))
         }
         Message::MiniGameTick => {
-            extract_screen!(state, MiniGame, mut data, ctx => handlers::handle_minigame_tick(data, &mut ctx))
+            extract_screen!(state, MiniGame, mut data, ctx => handlers::handle_minigame_tick(data, ctx))
         }
         Message::MiniGameCommand { keys, typed } => {
             handlers::handle_minigame_command(state, &keys, &typed)
@@ -766,25 +772,25 @@ pub(crate) fn dispatch(state: &mut AppState, msg: Message) -> Result<(), UserErr
             extract_screen!(state, Menu, data => handlers::handle_menu_up(data))
         }
         Message::MenuDown => {
-            extract_screen!(state, Menu, mut data, ctx => handlers::handle_menu_down(data, &ctx))
+            extract_screen!(state, Menu, mut data, ctx => handlers::handle_menu_down(data, ctx))
         }
         Message::MenuUpBy(count) => {
             extract_screen!(state, Menu, data => handlers::menu::handle_menu_up_by(data, count))
         }
         Message::MenuDownBy(count) => {
-            extract_screen!(state, Menu, mut data, ctx => handlers::menu::handle_menu_down_by(data, &ctx, count))
+            extract_screen!(state, Menu, mut data, ctx => handlers::menu::handle_menu_down_by(data, ctx, count))
         }
         Message::MenuJumpToFirst => {
             extract_screen!(state, Menu, data => handlers::menu::handle_menu_jump_to_first(data))
         }
         Message::MenuJumpToLast => {
-            extract_screen!(state, Menu, mut data, ctx => handlers::menu::handle_menu_jump_to_last(data, &ctx))
+            extract_screen!(state, Menu, mut data, ctx => handlers::menu::handle_menu_jump_to_last(data, ctx))
         }
         Message::MenuJumpTo(line) => {
-            extract_screen!(state, Menu, mut data, ctx => handlers::menu::handle_menu_jump_to(data, &ctx, line))
+            extract_screen!(state, Menu, mut data, ctx => handlers::menu::handle_menu_jump_to(data, ctx, line))
         }
         Message::MenuKey(key) => {
-            extract_screen!(state, Menu, mut data, ctx => handlers::menu::handle_menu_key(data, &ctx, key))
+            extract_screen!(state, Menu, mut data, ctx => handlers::menu::handle_menu_key(data, ctx, key))
         }
         Message::MenuSelect => {
             let TypedScreen::Menu(ref data) = state.screen else {
@@ -927,13 +933,13 @@ pub(crate) fn dispatch(state: &mut AppState, msg: Message) -> Result<(), UserErr
             Ok(())
         }
         Message::CategoryFilterUp => {
-            extract_screen!(state, CategoryFilters, mut data, ctx => handlers::handle_category_filter_up(data, &ctx))
+            extract_screen!(state, CategoryFilters, mut data, ctx => handlers::handle_category_filter_up(data, ctx))
         }
         Message::CategoryFilterDown => {
-            extract_screen!(state, CategoryFilters, mut data, ctx => handlers::handle_category_filter_down(data, &ctx))
+            extract_screen!(state, CategoryFilters, mut data, ctx => handlers::handle_category_filter_down(data, ctx))
         }
         Message::CategoryFilterToggle => {
-            extract_screen!(state, CategoryFilters, data, ctx => handlers::handle_category_filter_toggle(data, &mut ctx))
+            extract_screen!(state, CategoryFilters, data, ctx => handlers::handle_category_filter_toggle(data, ctx))
         }
         Message::CategoryFilterSelectAll => {
             run_with_context(state, handlers::handle_category_filter_select_all)

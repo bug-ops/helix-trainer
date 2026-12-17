@@ -44,6 +44,12 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo build --release
 ```
 
+Local builds deny compiler warnings, as CI does. While your work is in progress, downgrade them for one command:
+
+```bash
+cargo check --config 'build.warnings="warn"'
+```
+
 > [!TIP]
 > With sccache configured, rebuilds are 5x faster (~10s vs ~54s).
 

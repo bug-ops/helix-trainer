@@ -967,8 +967,8 @@ mod popup_tests {
             .ui
             .notifications
             .push(Notification::new(NotificationType::MasteryLevelUp {
-                command: "dd".to_string(),
-                new_level: "Intermediate".to_string(),
+                command: crate::testing::cid("x"),
+                new_level: crate::learning::MasteryLevel::Intermediate,
             }));
 
         terminal
@@ -1161,8 +1161,9 @@ mod results_tests {
             .record_completion(
                 &scenario.id,
                 100,
+                crate::learning::CompletionQuality::Perfect,
                 50,
-                crate::time::Moment::local(chrono::Utc::now()),
+                crate::testing::moment(crate::time::Timestamp::now()),
             );
 
         let results_data = create_abandoned_results_data(scenario);
@@ -1213,8 +1214,9 @@ mod results_tests {
             .record_completion(
                 &scenario1.id,
                 100,
+                crate::learning::CompletionQuality::Perfect,
                 50,
-                crate::time::Moment::local(chrono::Utc::now()),
+                crate::testing::moment(crate::time::Timestamp::now()),
             );
         state
             .progress
@@ -1223,8 +1225,9 @@ mod results_tests {
             .record_completion(
                 &scenario2.id,
                 100,
+                crate::learning::CompletionQuality::Perfect,
                 50,
-                crate::time::Moment::local(chrono::Utc::now()),
+                crate::testing::moment(crate::time::Timestamp::now()),
             );
 
         // scenario_index Some(0) out of 2 filtered scenarios - not the last one.
@@ -2710,8 +2713,7 @@ mod shared_definitions {
                     Quest::new(
                         qid(&format!("quest_{i}")),
                         QuestType::ScenarioCompletion {
-                            target: 5,
-                            current: 0,
+                            progress: crate::testing::progress(5, 0),
                         },
                         QuestDifficulty::Easy,
                     )

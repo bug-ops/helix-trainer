@@ -7,6 +7,7 @@
 //! These types exist to decouple serialization and UI concerns from the
 //! helix-core primitives used internally by `HelixSimulator`.
 
+use helix_core::graphemes::next_grapheme_boundary;
 use helix_core::{Range, Rope, Selection};
 use serde::{Deserialize, Serialize};
 
@@ -19,16 +20,70 @@ use crate::helix::{CursorRange, Pos};
 /// - Session state persistence (saves)
 /// - Test assertions
 ///
-/// A thin data container without validation logic.
-/// The actual editor state lives in `HelixSimulator` using helix-core primitives.
+/// There is always at least one selection, the primary index names one of them and
+/// every offset lies within the content; [`EditorSnapshot::new`] and
+/// deserialization reject anything else. The actual editor state lives in
+/// `HelixSimulator` using helix-core primitives.
+///
+/// # Examples
+///
+/// ```
+/// use helix_trainer::helix::{EditorSnapshot, SerializableRange, SnapshotError};
+///
+/// let snapshot = EditorSnapshot::new("ab".to_string(), vec![SerializableRange::new(0, 2)], 0)?;
+/// assert_eq!(snapshot.primary(), SerializableRange::new(0, 2));
+///
+/// let empty = EditorSnapshot::new("ab".to_string(), Vec::new(), 0);
+/// assert_eq!(empty, Err(SnapshotError::NoSelections));
+/// # Ok::<(), SnapshotError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "SnapshotWire")]
 pub struct EditorSnapshot {
-    /// Document content as string
-    pub content: String,
-    /// All selections in serializable format
-    pub selections: Vec<SerializableRange>,
-    /// Index of the primary selection
-    pub primary_idx: usize,
+    content: String,
+    selections: Vec<SerializableRange>,
+    primary_idx: usize,
+}
+
+/// Why an [`EditorSnapshot`] could not be built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SnapshotError {
+    /// A snapshot needs at least one selection.
+    #[error("a snapshot needs at least one selection")]
+    NoSelections,
+
+    /// The primary index names no selection.
+    #[error("primary selection {primary} is out of range for {len} selections")]
+    PrimaryOutOfRange {
+        /// The rejected index.
+        primary: usize,
+        /// The number of selections.
+        len: usize,
+    },
+
+    /// A selection end lies past the end of the content.
+    #[error("selection offset {offset} exceeds the content length {len}")]
+    OffsetOutOfBounds {
+        /// The rejected char offset.
+        offset: usize,
+        /// The content length in chars.
+        len: usize,
+    },
+}
+
+#[derive(Deserialize)]
+struct SnapshotWire {
+    content: String,
+    selections: Vec<SerializableRange>,
+    primary_idx: usize,
+}
+
+impl TryFrom<SnapshotWire> for EditorSnapshot {
+    type Error = SnapshotError;
+
+    fn try_from(wire: SnapshotWire) -> Result<Self, Self::Error> {
+        Self::new(wire.content, wire.selections, wire.primary_idx)
+    }
 }
 
 /// Serializable representation of a `helix_core::Range`.
@@ -82,25 +137,71 @@ impl SerializableRange {
 }
 
 impl EditorSnapshot {
-    /// Create a snapshot from content and a single cursor position (char offset).
-    pub fn with_cursor(content: String, cursor_offset: usize) -> Self {
-        Self {
-            content,
-            selections: vec![SerializableRange::point(cursor_offset)],
-            primary_idx: 0,
-        }
-    }
-
-    /// Create a snapshot from content and selections.
-    pub fn with_selections(
+    /// A snapshot of `content` with `selections`, of which `primary` is the primary one.
+    ///
+    /// # Errors
+    ///
+    /// [`SnapshotError`] if `selections` is empty, `primary` names none of them or an
+    /// offset exceeds the content length in chars.
+    pub fn new(
         content: String,
         selections: Vec<SerializableRange>,
-        primary_idx: usize,
-    ) -> Self {
-        Self {
+        primary: usize,
+    ) -> Result<Self, SnapshotError> {
+        if selections.is_empty() {
+            return Err(SnapshotError::NoSelections);
+        }
+        if primary >= selections.len() {
+            return Err(SnapshotError::PrimaryOutOfRange {
+                primary,
+                len: selections.len(),
+            });
+        }
+        let len = content.chars().count();
+        if let Some(offset) = selections
+            .iter()
+            .flat_map(|range| [range.anchor, range.head])
+            .find(|&offset| offset > len)
+        {
+            return Err(SnapshotError::OffsetOutOfBounds { offset, len });
+        }
+        Ok(Self {
             content,
             selections,
-            primary_idx,
+            primary_idx: primary,
+        })
+    }
+
+    /// The document text.
+    #[must_use]
+    pub fn content(&self) -> &str {
+        &self.content
+    }
+
+    /// All selections; never empty.
+    #[must_use]
+    pub fn selections(&self) -> &[SerializableRange] {
+        &self.selections
+    }
+
+    /// The index of the primary selection within [`Self::selections`].
+    #[must_use]
+    pub fn primary_idx(&self) -> usize {
+        self.primary_idx
+    }
+
+    /// The primary selection.
+    #[must_use]
+    pub fn primary(&self) -> SerializableRange {
+        self.selections[self.primary_idx]
+    }
+
+    /// A snapshot with one selection, whose offsets the caller derived from `content`.
+    fn single(content: String, range: SerializableRange) -> Self {
+        Self {
+            content,
+            selections: vec![range],
+            primary_idx: 0,
         }
     }
 
@@ -122,26 +223,26 @@ impl EditorSnapshot {
     }
 
     /// Convert selections to `helix_core::Selection`.
-    ///
-    /// # Panics
-    ///
-    /// Panics if selections is empty (Selection requires at least one range).
+    #[must_use]
     pub fn to_helix_selection(&self) -> Selection {
-        if self.selections.is_empty() {
-            return Selection::point(0);
-        }
-
         let ranges: Vec<Range> = self.selections.iter().map(|r| r.to_range()).collect();
-        Selection::new(
-            ranges.into(),
-            self.primary_idx.min(self.selections.len() - 1),
-        )
+        Selection::new(ranges.into(), self.primary_idx)
     }
 
-    /// Get primary cursor position (head of primary selection).
-    #[inline]
-    pub fn cursor_offset(&self) -> usize {
-        self.selections.get(self.primary_idx).map_or(0, |r| r.head)
+    /// The char offset of the block cursor of the primary selection.
+    ///
+    /// This is where Helix draws the cursor (`helix_core::Range::cursor`): the head of a
+    /// point or backward range, and the grapheme before the head of a forward one.
+    #[must_use]
+    pub fn block_cursor(&self) -> usize {
+        let rope = Rope::from(self.content.as_str());
+        self.primary().to_range().cursor(rope.slice(..))
+    }
+
+    /// Whether every selection is a point, so that as a target it names cursor positions.
+    #[must_use]
+    pub(crate) fn is_cursor_target(&self) -> bool {
+        self.selections.iter().all(SerializableRange::is_point)
     }
 
     /// Check if content matches another snapshot (ignoring cursor/selection).
@@ -150,41 +251,62 @@ impl EditorSnapshot {
         self.content == other.content
     }
 
-    /// Check if this snapshot matches another (content + selections).
+    /// Whether this state satisfies `target`: same content and matching selections.
     ///
-    /// Performs order-independent and direction-independent selection comparison.
-    /// This handles the case where helix-core might have (anchor=27, head=12) while
-    /// the TOML target specifies (anchor=12, head=27) - both represent the same range.
-    pub fn matches(&self, other: &EditorSnapshot) -> bool {
-        // Content must match
-        if self.content != other.content {
+    /// A target of points names block cursors: the block cursor of every compared range
+    /// must be on one and the range must cover at most one grapheme. A single point
+    /// compares the primary range only. Any other target compares all ranges as sets of
+    /// ends, ignoring order and direction, so (anchor=27, head=12) equals a target
+    /// written as (anchor=12, head=27).
+    #[must_use]
+    pub fn matches(&self, target: &EditorSnapshot) -> bool {
+        if self.content != target.content {
             return false;
         }
 
-        // If target has no selections or only point selections, just compare content
-        let other_has_real_selections = other.selections.iter().any(|s| !s.is_point());
-        if !other_has_real_selections && other.selections.len() <= 1 {
-            // Simple cursor comparison for single-cursor scenarios
-            return self.cursor_offset() == other.cursor_offset();
+        if target.is_cursor_target() {
+            return self.cursors_match(target);
         }
 
-        // Multi-selection comparison (order-independent and direction-independent)
-        if self.selections.len() != other.selections.len() {
-            return false;
-        }
-
-        // Normalize both sets to (min, max) tuples for comparison
-        // This ignores selection direction (anchor vs head)
-        let normalize = |r: &SerializableRange| (r.anchor.min(r.head), r.anchor.max(r.head));
-
-        let mut self_normalized: Vec<_> = self.selections.iter().map(normalize).collect();
-        let mut other_normalized: Vec<_> = other.selections.iter().map(normalize).collect();
-
-        self_normalized.sort_unstable();
-        other_normalized.sort_unstable();
-
-        self_normalized == other_normalized
+        sorted_ends(&self.selections) == sorted_ends(&target.selections)
     }
+
+    fn cursors_match(&self, target: &EditorSnapshot) -> bool {
+        let rope = Rope::from(self.content.as_str());
+        let text = rope.slice(..);
+        let block_cursor_of_one_grapheme = |range: &SerializableRange| {
+            let range = range.to_range();
+            (range.is_empty() || next_grapheme_boundary(text, range.from()) == range.to())
+                .then(|| range.cursor(text))
+        };
+
+        let compared = if target.selections.len() == 1 {
+            std::slice::from_ref(&self.selections[self.primary_idx])
+        } else {
+            &self.selections
+        };
+        let Some(mut cursors) = compared
+            .iter()
+            .map(block_cursor_of_one_grapheme)
+            .collect::<Option<Vec<_>>>()
+        else {
+            return false;
+        };
+        let mut targets: Vec<usize> = target.selections.iter().map(|r| r.head).collect();
+        cursors.sort_unstable();
+        targets.sort_unstable();
+        cursors == targets
+    }
+}
+
+/// The `(from, to)` ends of every range, sorted.
+pub(crate) fn sorted_ends(selections: &[SerializableRange]) -> Vec<(usize, usize)> {
+    let mut ends: Vec<_> = selections
+        .iter()
+        .map(|r| (r.anchor.min(r.head), r.anchor.max(r.head)))
+        .collect();
+    ends.sort_unstable();
+    ends
 }
 
 /// Normalized selection bounds for UI rendering.
@@ -208,21 +330,20 @@ pub struct SelectionBounds {
 }
 
 impl SelectionBounds {
-    /// Bounds from `start` to `end`, which must not precede `start`.
+    /// Bounds between `a` and `b`, ordered so that `start` never follows `end`.
     #[must_use]
-    pub const fn new(start: Pos, end: Pos) -> Self {
-        Self { start, end }
+    pub const fn new(a: Pos, b: Pos) -> Self {
+        if a.row() < b.row() || (a.row() == b.row() && a.col() <= b.col()) {
+            Self { start: a, end: b }
+        } else {
+            Self { start: b, end: a }
+        }
     }
 
     /// Bounds of `range` in document order, whichever end is the cursor.
     #[must_use]
     pub fn from_range(range: CursorRange) -> Self {
-        let (anchor, head) = (range.anchor(), range.head());
-        if anchor <= head {
-            Self::new(anchor, head)
-        } else {
-            Self::new(head, anchor)
-        }
+        Self::new(range.anchor(), range.head())
     }
 
     /// The first position of the selection.
@@ -327,8 +448,8 @@ impl EditorSnapshot {
     /// Converts the position to a char offset using the content.
     /// This is the entry point for loading scenarios into the helix-core representation.
     pub fn from_row_col(content: String, cursor: Pos) -> Self {
-        let char_offset = pos_to_char_offset(&content, cursor);
-        Self::with_cursor(content, char_offset)
+        let offset = pos_to_char_offset(&content, cursor);
+        Self::single(content, SerializableRange::point(offset))
     }
 
     /// Create a snapshot from scenario config with a selection.
@@ -336,13 +457,13 @@ impl EditorSnapshot {
     /// Converts the selection ends to char offsets.
     pub fn from_row_col_selection(content: String, sel: CursorRange) -> Self {
         let range = range_to_serializable(&content, sel);
-        Self::with_selections(content, vec![range], 0)
+        Self::single(content, range)
     }
 
     /// Create from scenario config with multiple cursors (point selections).
     pub fn from_multi_cursor(content: String, cursors: &[Pos]) -> Self {
         if cursors.is_empty() {
-            return Self::with_cursor(content, 0);
+            return Self::single(content, SerializableRange::point(0));
         }
 
         let selections: Vec<SerializableRange> = cursors
@@ -350,13 +471,17 @@ impl EditorSnapshot {
             .map(|&cursor| SerializableRange::point(pos_to_char_offset(&content, cursor)))
             .collect();
 
-        Self::with_selections(content, selections, 0)
+        Self {
+            content,
+            selections,
+            primary_idx: 0,
+        }
     }
 
     /// Create from scenario config with multiple selections.
     pub fn from_multi_selection(content: String, selections: &[CursorRange]) -> Self {
         if selections.is_empty() {
-            return Self::with_cursor(content, 0);
+            return Self::single(content, SerializableRange::point(0));
         }
 
         let ranges: Vec<SerializableRange> = selections
@@ -364,7 +489,11 @@ impl EditorSnapshot {
             .map(|&sel| range_to_serializable(&content, sel))
             .collect();
 
-        Self::with_selections(content, ranges, 0)
+        Self {
+            content,
+            selections: ranges,
+            primary_idx: 0,
+        }
     }
 }
 
@@ -398,6 +527,44 @@ fn pos_to_char_offset(content: &str, pos: Pos) -> usize {
 mod tests {
     use super::*;
 
+    fn point_at(content: &str, offset: usize) -> EditorSnapshot {
+        EditorSnapshot::new(
+            content.to_string(),
+            vec![SerializableRange::point(offset)],
+            0,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn new_rejects_states_the_simulator_cannot_hold() {
+        let snapshot =
+            |selections, primary| EditorSnapshot::new("\u{e9}b".to_string(), selections, primary);
+        let point = SerializableRange::point;
+
+        assert_eq!(snapshot(vec![], 0), Err(SnapshotError::NoSelections));
+        assert_eq!(
+            snapshot(vec![point(0)], 1),
+            Err(SnapshotError::PrimaryOutOfRange { primary: 1, len: 1 })
+        );
+        assert_eq!(
+            snapshot(vec![SerializableRange::new(0, 3)], 0),
+            Err(SnapshotError::OffsetOutOfBounds { offset: 3, len: 2 })
+        );
+        assert!(snapshot(vec![SerializableRange::new(2, 0)], 0).is_ok());
+    }
+
+    #[test]
+    fn selection_bounds_order_their_ends() {
+        let (first, last) = (Pos::new(0, 4), Pos::new(1, 0));
+
+        assert_eq!(
+            SelectionBounds::new(last, first),
+            SelectionBounds::new(first, last)
+        );
+        assert_eq!(SelectionBounds::new(last, first).start(), first);
+    }
+
     #[test]
     fn test_serializable_range_point() {
         let range = SerializableRange::point(5);
@@ -416,17 +583,17 @@ mod tests {
 
     #[test]
     fn test_snapshot_with_cursor() {
-        let snap = EditorSnapshot::with_cursor("hello".to_string(), 3);
+        let snap = point_at("hello", 3);
         assert_eq!(snap.content, "hello");
-        assert_eq!(snap.cursor_offset(), 3);
+        assert_eq!(snap.block_cursor(), 3);
         assert_eq!(snap.selections.len(), 1);
         assert!(snap.selections[0].is_point());
     }
 
     #[test]
     fn test_snapshot_matches_content_only() {
-        let snap1 = EditorSnapshot::with_cursor("hello".to_string(), 0);
-        let snap2 = EditorSnapshot::with_cursor("hello".to_string(), 3);
+        let snap1 = point_at("hello", 0);
+        let snap2 = point_at("hello", 3);
 
         // Different cursor positions but same content
         assert!(snap1.content_matches(&snap2));
@@ -434,33 +601,94 @@ mod tests {
 
     #[test]
     fn test_snapshot_matches_exact() {
-        let snap1 = EditorSnapshot::with_cursor("hello".to_string(), 3);
-        let snap2 = EditorSnapshot::with_cursor("hello".to_string(), 3);
+        let snap1 = point_at("hello", 3);
+        let snap2 = point_at("hello", 3);
 
         assert!(snap1.matches(&snap2));
     }
 
     #[test]
     fn test_snapshot_matches_different_cursor() {
-        let snap1 = EditorSnapshot::with_cursor("hello".to_string(), 0);
-        let snap2 = EditorSnapshot::with_cursor("hello".to_string(), 3);
+        let snap1 = point_at("hello", 0);
+        let snap2 = point_at("hello", 3);
 
         // Single-cursor scenarios: cursor must match
         assert!(!snap1.matches(&snap2));
     }
 
     #[test]
+    fn block_cursor_is_the_grapheme_the_cursor_covers() {
+        let snapshot = |anchor, head| {
+            EditorSnapshot::new(
+                "e\u{301}bc".to_string(),
+                vec![SerializableRange::new(anchor, head)],
+                0,
+            )
+            .unwrap()
+        };
+
+        assert_eq!(snapshot(2, 2).block_cursor(), 2);
+        assert_eq!(snapshot(0, 3).block_cursor(), 2);
+        assert_eq!(snapshot(0, 2).block_cursor(), 0);
+        assert_eq!(snapshot(3, 0).block_cursor(), 0);
+    }
+
+    #[test]
+    fn point_target_needs_a_range_of_at_most_one_grapheme() {
+        let current = |anchor, head| {
+            EditorSnapshot::new(
+                "e\u{301}bc".to_string(),
+                vec![SerializableRange::new(anchor, head)],
+                0,
+            )
+            .unwrap()
+        };
+        let target = |offset| current(offset, offset);
+
+        assert!(current(0, 2).matches(&target(0)), "one two-char grapheme");
+        assert!(current(2, 0).matches(&target(0)), "backward");
+        assert!(current(2, 3).matches(&target(2)));
+        assert!(!current(0, 3).matches(&target(2)), "two graphemes");
+        assert!(
+            !current(2, 3).matches(&target(3)),
+            "the head is not the cursor"
+        );
+    }
+
+    #[test]
+    fn points_target_applies_the_point_rule_to_every_range() {
+        let snapshot = |ranges: Vec<SerializableRange>| {
+            EditorSnapshot::new("abcdef".to_string(), ranges, 0).unwrap()
+        };
+        let point = SerializableRange::point;
+        let new = SerializableRange::new;
+        let target = snapshot(vec![point(0), point(3)]);
+
+        assert!(snapshot(vec![new(3, 4), point(0)]).matches(&target));
+        assert!(
+            !snapshot(vec![new(0, 2), point(3)]).matches(&target),
+            "wide range"
+        );
+        assert!(
+            !snapshot(vec![point(0)]).matches(&target),
+            "a cursor is missing"
+        );
+    }
+
+    #[test]
     fn test_snapshot_matches_multi_selection_order_independent() {
-        let snap1 = EditorSnapshot::with_selections(
+        let snap1 = EditorSnapshot::new(
             "hello world".to_string(),
             vec![SerializableRange::new(0, 5), SerializableRange::new(6, 11)],
             0,
-        );
-        let snap2 = EditorSnapshot::with_selections(
+        )
+        .unwrap();
+        let snap2 = EditorSnapshot::new(
             "hello world".to_string(),
             vec![SerializableRange::new(6, 11), SerializableRange::new(0, 5)],
             1,
-        );
+        )
+        .unwrap();
 
         // Order-independent comparison for multi-selection
         assert!(snap1.matches(&snap2));
@@ -536,11 +764,12 @@ mod tests {
 
     #[test]
     fn test_snapshot_to_helix_selection() {
-        let snap = EditorSnapshot::with_selections(
+        let snap = EditorSnapshot::new(
             "test".to_string(),
             vec![SerializableRange::new(0, 2), SerializableRange::new(2, 4)],
             1,
-        );
+        )
+        .unwrap();
 
         let selection = snap.to_helix_selection();
 
@@ -588,7 +817,7 @@ mod tests {
 
         assert_eq!(snap.content, "line 1\nline 2");
         // Line 1 starts at char 7, plus col 2 = char 9
-        assert_eq!(snap.cursor_offset(), 9);
+        assert_eq!(snap.block_cursor(), 9);
     }
 
     #[test]
@@ -676,11 +905,9 @@ mod tests {
 
         // Current: same selection (as if we executed 'x' on line 1)
         // Row 1 starts at char 12, Row 2 starts at char 27
-        let current = EditorSnapshot::with_selections(
-            content.to_string(),
-            vec![SerializableRange::new(12, 27)],
-            0,
-        );
+        let current =
+            EditorSnapshot::new(content.to_string(), vec![SerializableRange::new(12, 27)], 0)
+                .unwrap();
 
         assert!(current.matches(&target), "Same selection should match");
     }

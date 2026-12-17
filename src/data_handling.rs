@@ -3,27 +3,20 @@
 //! Processes messages from background data loaders and updates app state.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use helix_trainer::{
     async_state::DataLoadMessage,
     game::ScenarioCollection,
     gamification::{
-        AchievementEngine, LockStatus, QuarantineOutcome, QuestGenerator, QuestRegistrySlot,
-        StreakChange, StreakManager, UserProfile,
+        AchievementEngine, LockStatus, QuarantineOutcome, QuestRegistrySlot, UserProfile,
     },
     learning::PerformanceTracker,
     security::error_chain,
-    time::Moment,
-    ui::{AppState, Notification, NotificationType, ProfileBackup, state::Quarantine},
+    ui::{
+        AppState, Notification, NotificationType, ProfileBackup, WARNING_NOTIFICATION_DURATION,
+        state::{Quarantine, run_daily_checkpoint},
+    },
 };
-
-/// How long a data-loss-risk warning notification stays visible.
-///
-/// Longer than the default notification duration (3s) since these warn
-/// about possible silent data loss, not a routine gameplay event, and the
-/// user needs time to notice and act on it.
-const WARNING_NOTIFICATION_DURATION: Duration = Duration::from_secs(8);
 
 /// Short popup text for a failed profile load; the persistent banner (see
 /// `ui::render`) carries the backup location.
@@ -39,51 +32,6 @@ fn profile_backup(backup: &QuarantineOutcome) -> ProfileBackup {
 /// Carries no error detail: paths and OS messages go to the log, not the screen.
 fn save_failed_notification() -> Notification {
     Notification::with_duration(NotificationType::SaveFailed, WARNING_NOTIFICATION_DURATION)
-}
-
-/// Check if daily quests should be refreshed
-///
-/// Returns true if the player's current day is strictly after the day of the last quest
-/// refresh; a refresh stamped on a later day (a clock or zone moved backward) is still today.
-pub fn should_refresh_quests(profile: &UserProfile, now: &Moment) -> bool {
-    now.day() > now.day_of(profile.last_quest_refresh())
-}
-
-/// Regenerate the daily quests when a new day began or none exist.
-///
-/// Waits (does nothing) while the profile is not saveable or the quest
-/// registry is still loading; whichever of the profile and the registry
-/// arrives last triggers the refresh. A registry that is unavailable or lacks
-/// templates leaves quest slots empty and raises one warning, never a panic.
-fn refresh_daily_quests_if_due(state: &mut AppState) {
-    if !state.progress.persistence().is_writable() {
-        return;
-    }
-    let now = state.progress.moment();
-    if !should_refresh_quests(&state.progress.profile, &now)
-        && !state.progress.profile.daily_quests().is_empty()
-    {
-        return;
-    }
-    let Some(registry) = state.progress.quest_registry.resolved() else {
-        tracing::debug!("Daily quest refresh deferred until the quest registry loads");
-        return;
-    };
-
-    tracing::info!("Refreshing daily quests for new day");
-    state.progress.profile.reset_daily_quests(now.instant());
-    let generation = QuestGenerator::generate_quests(&state.progress.profile, &registry, now.day());
-    state.progress.profile.set_daily_quests(generation.quests);
-    if generation.unfilled_slots > 0 {
-        tracing::warn!(
-            unfilled = generation.unfilled_slots,
-            "Quest templates missing; daily quests incomplete"
-        );
-        state.ui.notifications.push(Notification::with_duration(
-            NotificationType::QuestTemplatesMissing,
-            WARNING_NOTIFICATION_DURATION,
-        ));
-    }
 }
 
 /// Installs a loaded profile as the session profile.
@@ -109,13 +57,10 @@ fn install_profile(state: &mut AppState, mut profile: UserProfile) {
 /// profile on the next save is exactly the scenario this warning exists
 /// to prevent.
 fn warn_if_other_instance_running(state: &mut AppState) {
-    if let LockStatus::OtherInstanceRunning(pid) = state.progress.storage.check_and_refresh_lock() {
-        tracing::warn!(
-            other_pid = pid,
-            "Another instance of helix-trainer appears to be running"
-        );
+    if state.progress.storage.acquire_instance_lock() == LockStatus::OtherInstanceRunning {
+        tracing::warn!("Another instance of helix-trainer appears to be running");
         state.ui.notifications.push(Notification::with_duration(
-            NotificationType::OtherInstanceRunning { pid },
+            NotificationType::OtherInstanceRunning,
             WARNING_NOTIFICATION_DURATION,
         ));
     }
@@ -159,10 +104,6 @@ fn warn_keymap_fingerprint_mismatch(state: &mut AppState) {
 ///
 /// Processes async loading results and updates app state accordingly.
 /// Handles scenarios, profiles, quest registry, and save confirmations.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one flat sequence of steps; splitting would only add indirection"
-)]
 pub fn handle_data_message(state: &mut AppState, msg: DataLoadMessage) {
     match msg {
         DataLoadMessage::ScenariosReady(scenarios) => {
@@ -176,38 +117,10 @@ pub fn handle_data_message(state: &mut AppState, msg: DataLoadMessage) {
         }
 
         DataLoadMessage::ProfileReady(profile) => {
-            // Single `now` read shared by every day-boundary decision below (streak,
-            // quest refresh, daily reset). Previously each check called Utc::now()
-            // independently, which could straddle a midnight boundary; this also fixes
-            // a latent race where the streak and quest-refresh checks could disagree
-            // about what day it is.
+            // One `now` for the load clamp and the day-boundary checkpoint
             let now = state.progress.moment();
-
-            // Update streak and refresh quests if needed
             let mut updated_profile = profile;
             updated_profile.clamp_future_days(&now);
-            let streak_change = StreakManager::update_streak(&mut updated_profile, now);
-            tracing::debug!("Streak status: {:?}", streak_change);
-            match streak_change {
-                StreakChange::Protected => {
-                    state
-                        .ui
-                        .notifications
-                        .push(Notification::new(NotificationType::StreakFreezeUsed));
-                }
-                StreakChange::Broken {
-                    was_streak,
-                    freeze_could_not_cover_gap,
-                } if was_streak > 0 => {
-                    state.ui.notifications.push(Notification::new(
-                        NotificationType::StreakBroken {
-                            was_streak,
-                            freeze_could_not_cover_gap,
-                        },
-                    ));
-                }
-                _ => {}
-            }
 
             state.progress.performance_tracker = PerformanceTracker::from_stats_with_clock(
                 updated_profile.performance_data().clone(),
@@ -216,7 +129,7 @@ pub fn handle_data_message(state: &mut AppState, msg: DataLoadMessage) {
             install_profile(state, updated_profile);
             state.progress.mark_profile_loaded();
 
-            refresh_daily_quests_if_due(state);
+            run_daily_checkpoint(state, now);
 
             warn_keymap_fingerprint_mismatch(state);
 
@@ -274,13 +187,15 @@ pub fn handle_data_message(state: &mut AppState, msg: DataLoadMessage) {
         DataLoadMessage::QuestRegistryReady(registry) => {
             tracing::debug!(templates = registry.len(), "Quest registry loaded");
             state.progress.quest_registry = QuestRegistrySlot::Ready(Arc::new(registry));
-            refresh_daily_quests_if_due(state);
+            let now = state.progress.moment();
+            run_daily_checkpoint(state, now);
         }
 
         DataLoadMessage::QuestRegistryError(err) => {
             tracing::error!(error = %error_chain(&err), "Failed to load quest registry");
             state.progress.quest_registry = QuestRegistrySlot::Unavailable;
-            refresh_daily_quests_if_due(state);
+            let now = state.progress.moment();
+            run_daily_checkpoint(state, now);
         }
 
         DataLoadMessage::ProfileSaved => {
@@ -303,7 +218,6 @@ pub fn handle_data_message(state: &mut AppState, msg: DataLoadMessage) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
     use helix_trainer::async_state::{LoaderError, SaveFailure};
     use helix_trainer::config::json_store::QuarantineError;
     use helix_trainer::config::json_store::{Document, StorageError};
@@ -311,6 +225,7 @@ mod tests {
     use helix_trainer::error::UserError;
     use helix_trainer::gamification::{PreviousCopy, Quest, QuestDifficulty, QuestType};
     use helix_trainer::ids::{QuestId, ScenarioId};
+    use helix_trainer::time::Timestamp;
     use helix_trainer::{
         config::{
             CursorSpec, Pos, Scenario, ScenarioMetadata, ScoringConfig, Setup, Solution,
@@ -340,6 +255,13 @@ mod tests {
         let dir = TEST_DIR.get_or_init(|| tempfile::TempDir::new().expect("create test temp dir"));
         let id = FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
         ProfileStorage::with_path(dir.path().join(format!("profile-{id}.json")))
+    }
+
+    fn progress(target: u32, current: u32) -> helix_trainer::gamification::Progress {
+        let target = std::num::NonZeroU32::new(target).expect("non-zero target");
+        let mut progress = helix_trainer::gamification::Progress::new(target);
+        progress.advance(current);
+        progress
     }
 
     fn corrupt_profile_error() -> StorageError {
@@ -387,35 +309,6 @@ mod tests {
             },
             metadata: ScenarioMetadata::default(),
         }
-    }
-
-    /// #660: quests refresh at the player's local midnight (UTC+9: not at 09:00 local).
-    #[test]
-    fn quests_refresh_at_local_midnight_east_of_utc() {
-        use helix_trainer::time::{Clock, FakeClock};
-
-        let clock = FakeClock::at_offset("2026-01-14T23:00:00Z", 9); // 08:00 local the 15th
-        let mut profile = UserProfile::new_at(clock.now());
-        profile.set_last_quest_refresh(clock.now());
-
-        clock.advance(chrono::Duration::minutes(90)); // 09:30 local, the next UTC date
-        assert!(!should_refresh_quests(&profile, &clock.moment()));
-
-        clock.advance(chrono::Duration::hours(15)); // 00:30 local the 16th
-        assert!(should_refresh_quests(&profile, &clock.moment()));
-    }
-
-    /// FR-007: east, west, east on one real day refreshes at most once.
-    #[test]
-    fn quests_do_not_refresh_again_when_the_zone_moves_west() {
-        use helix_trainer::time::{Clock, FakeClock};
-
-        let clock = FakeClock::at_offset("2026-01-15T20:00:00Z", 9); // the 16th, local
-        let mut profile = UserProfile::new_at(clock.now());
-        profile.set_last_quest_refresh(clock.now());
-        clock.set_utc_offset_hours(-8); // the 15th, local
-
-        assert!(!should_refresh_quests(&profile, &clock.moment()));
     }
 
     #[test]
@@ -473,8 +366,8 @@ mod tests {
         let mut state = empty_test_app_state();
         let mut profile = UserProfile::new();
         profile.set_current_streak(4);
-        profile.set_last_activity(Utc::now() + chrono::Duration::days(30));
-        profile.set_last_quest_refresh(Utc::now() + chrono::Duration::days(30));
+        profile.set_last_activity(Timestamp::now().plus_days(30));
+        profile.set_last_quest_refresh(Timestamp::now().plus_days(30));
 
         handle_data_message(&mut state, DataLoadMessage::ProfileReady(profile));
 
@@ -811,8 +704,7 @@ mod tests {
         profile.push_daily_quest(Quest::new(
             QuestId::parse("quest_0").unwrap(),
             QuestType::ScenarioCompletion {
-                target: 1,
-                current: 1,
+                progress: progress(1, 1),
             },
             QuestDifficulty::Easy,
         ));
@@ -838,21 +730,11 @@ mod tests {
     /// Regression test for #298: if another live process already holds the
     /// PID lock for this profile, loading the profile must warn the user
     /// instead of silently proceeding as if only one instance were running.
-    #[cfg(unix)]
     #[test]
     fn test_handle_profile_ready_warns_on_other_live_instance() {
         let storage = test_profile_storage();
-        let lock_path = storage.path().with_file_name(format!(
-            "{}.lock",
-            storage.path().file_name().unwrap().to_string_lossy()
-        ));
-
-        let mut child = std::process::Command::new("sleep")
-            .arg("5")
-            .spawn()
-            .unwrap();
-        let other_pid = child.id();
-        std::fs::write(&lock_path, other_pid.to_string()).unwrap();
+        let other = ProfileStorage::with_path(storage.path());
+        assert_eq!(other.acquire_instance_lock(), LockStatus::Acquired);
 
         let mut state = AppState::new(
             vec![],
@@ -866,14 +748,12 @@ mod tests {
             DataLoadMessage::ProfileReady(UserProfile::new()),
         );
 
-        let _ = child.kill();
-        let _ = child.wait();
-
         assert!(
-            state.ui.notifications.visible().any(|n| matches!(
-                &n.notification_type,
-                NotificationType::OtherInstanceRunning { pid } if *pid == other_pid
-            )),
+            state
+                .ui
+                .notifications
+                .visible()
+                .any(|n| matches!(&n.notification_type, NotificationType::OtherInstanceRunning)),
             "expected a notification warning about the other running instance"
         );
     }
@@ -889,7 +769,7 @@ mod tests {
         profile.set_current_streak(5);
         profile.set_streak_freeze_available(true);
         // Missed more than one day, so `update_streak` takes the "missed day(s)" branch.
-        profile.set_last_activity(Utc::now() - chrono::Duration::days(2));
+        profile.set_last_activity(Timestamp::now().plus_days(-2));
 
         handle_data_message(&mut state, DataLoadMessage::ProfileReady(profile));
 
@@ -913,7 +793,7 @@ mod tests {
         profile.set_streak_freeze_available(false);
         // Missed more than one day with no freeze available, so `update_streak` breaks
         // the streak instead of protecting it.
-        profile.set_last_activity(Utc::now() - chrono::Duration::days(2));
+        profile.set_last_activity(Timestamp::now().plus_days(-2));
 
         handle_data_message(&mut state, DataLoadMessage::ProfileReady(profile));
 
@@ -940,8 +820,7 @@ mod tests {
         profile.set_current_streak(5);
         profile.set_streak_freeze_available(true);
         // Gap exceeds the freeze coverage cap, so the freeze can't protect it.
-        profile
-            .set_last_activity(Utc::now() - chrono::Duration::days(STREAK_FREEZE_MAX_GAP_DAYS + 1));
+        profile.set_last_activity(Timestamp::now().plus_days(-(STREAK_FREEZE_MAX_GAP_DAYS + 1)));
 
         handle_data_message(&mut state, DataLoadMessage::ProfileReady(profile));
 
@@ -965,7 +844,7 @@ mod tests {
         let mut state = empty_test_app_state();
         let mut profile = UserProfile::new();
         // current_streak is already 0 - nothing to lose, so breaking it should stay silent.
-        profile.set_last_activity(Utc::now() - chrono::Duration::days(2));
+        profile.set_last_activity(Timestamp::now().plus_days(-2));
 
         handle_data_message(&mut state, DataLoadMessage::ProfileReady(profile));
 
@@ -989,7 +868,7 @@ mod tests {
         let mut profile = UserProfile::new();
         profile.set_streak_freeze_available(true);
         // current_streak is already 0 - nothing to protect.
-        profile.set_last_activity(Utc::now() - chrono::Duration::days(2));
+        profile.set_last_activity(Timestamp::now().plus_days(-2));
 
         handle_data_message(&mut state, DataLoadMessage::ProfileReady(profile));
 
@@ -1169,21 +1048,11 @@ mod tests {
     /// case (a fresh fallback profile can clobber another live instance's
     /// real profile on the next save), so it must warn too, not just the
     /// `ProfileReady` happy path.
-    #[cfg(unix)]
     #[test]
     fn test_handle_profile_error_warns_on_other_live_instance() {
         let storage = test_profile_storage();
-        let lock_path = storage.path().with_file_name(format!(
-            "{}.lock",
-            storage.path().file_name().unwrap().to_string_lossy()
-        ));
-
-        let mut child = std::process::Command::new("sleep")
-            .arg("5")
-            .spawn()
-            .unwrap();
-        let other_pid = child.id();
-        std::fs::write(&lock_path, other_pid.to_string()).unwrap();
+        let other = ProfileStorage::with_path(storage.path());
+        assert_eq!(other.acquire_instance_lock(), LockStatus::Acquired);
 
         let mut state = AppState::new(
             vec![],
@@ -1202,14 +1071,12 @@ mod tests {
             },
         );
 
-        let _ = child.kill();
-        let _ = child.wait();
-
         assert!(
-            state.ui.notifications.visible().any(|n| matches!(
-                &n.notification_type,
-                NotificationType::OtherInstanceRunning { pid } if *pid == other_pid
-            )),
+            state
+                .ui
+                .notifications
+                .visible()
+                .any(|n| matches!(&n.notification_type, NotificationType::OtherInstanceRunning)),
             "expected a notification warning about the other running instance"
         );
     }

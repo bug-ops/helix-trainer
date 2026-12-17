@@ -8,6 +8,7 @@
 use crate::config::{Difficulty, Scenario, ScenarioCategory, ScenarioMetadata, ScenarioTag};
 use crate::gamification::UserProfile;
 use crate::ids::NormalizedCommand;
+use crate::learning::ScenarioCompletion;
 use std::collections::HashSet;
 use std::hash::Hash;
 
@@ -331,7 +332,7 @@ impl ScenarioCollection {
                         self.scenarios
                             .get(idx)
                             .and_then(|s| prof.scenario_history().get(&s.id))
-                            .map_or(0, |completion| completion.attempts) // Never attempted = highest priority
+                            .map_or(0, ScenarioCompletion::attempts) // Never attempted = highest priority
                     });
                 }
                 // If no profile, don't change order
@@ -471,7 +472,7 @@ impl ScenarioCollection {
     /// # Examples
     ///
     /// ```
-    /// use chrono::Utc;
+    /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
     /// use helix_trainer::config::{
     ///     CursorSpec, Pos, Scenario, ScenarioMetadata, ScoringConfig, Setup, Solution,
     ///     TargetState,
@@ -503,7 +504,7 @@ impl ScenarioCollection {
     /// let mut profile = UserProfile::new();
     /// assert_eq!(collection.completed_count(&profile), 0);
     ///
-    /// profile.scenario_history_mut().record_completion(&ScenarioId::parse("s1").unwrap(), 100, 50, helix_trainer::time::Moment::local(Utc::now()));
+    /// profile.scenario_history_mut().record_completion(&ScenarioId::parse("s1").unwrap(), 100, helix_trainer::learning::CompletionQuality::Perfect, 50, now);
     /// assert_eq!(collection.completed_count(&profile), 1);
     /// ```
     pub fn completed_count(&self, profile: &UserProfile) -> usize {
@@ -521,7 +522,7 @@ impl ScenarioCollection {
     /// # Examples
     ///
     /// ```
-    /// use chrono::Utc;
+    /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
     /// use helix_trainer::config::{
     ///     CursorSpec, Pos, Scenario, ScenarioMetadata, ScoringConfig, Setup, Solution,
     ///     TargetState,
@@ -553,7 +554,7 @@ impl ScenarioCollection {
     /// let mut profile = UserProfile::new();
     /// assert!(!collection.is_curriculum_complete(&profile));
     ///
-    /// profile.scenario_history_mut().record_completion(&ScenarioId::parse("s1").unwrap(), 100, 50, helix_trainer::time::Moment::local(Utc::now()));
+    /// profile.scenario_history_mut().record_completion(&ScenarioId::parse("s1").unwrap(), 100, helix_trainer::learning::CompletionQuality::Perfect, 50, now);
     /// assert!(collection.is_curriculum_complete(&profile));
     ///
     /// // An empty collection is never complete, even with no scenarios to finish.
@@ -575,7 +576,7 @@ impl ScenarioCollection {
     /// # Examples
     ///
     /// ```
-    /// use chrono::Utc;
+    /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
     /// use helix_trainer::config::{
     ///     CursorSpec, Pos, Scenario, ScenarioCategory, ScenarioMetadata,
     ///     ScoringConfig, Setup, Solution, TargetState,
@@ -606,7 +607,7 @@ impl ScenarioCollection {
     ///
     /// let collection = ScenarioCollection::new(vec![scenario]);
     /// let mut profile = UserProfile::new();
-    /// profile.scenario_history_mut().record_completion(&ScenarioId::parse("s1").unwrap(), 100, 50, helix_trainer::time::Moment::local(Utc::now()));
+    /// profile.scenario_history_mut().record_completion(&ScenarioId::parse("s1").unwrap(), 100, helix_trainer::learning::CompletionQuality::Perfect, 50, now);
     ///
     /// let stats = collection.curriculum_stats(&profile);
     /// assert_eq!(stats.total, 1);
@@ -625,7 +626,7 @@ impl ScenarioCollection {
             let perfected = profile
                 .scenario_history()
                 .get(&scenario.id)
-                .is_some_and(|c| c.perfect_count > 0);
+                .is_some_and(|c| c.perfect_count() > 0);
 
             if completed {
                 stats.completed = stats.completed.saturating_add(1);

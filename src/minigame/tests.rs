@@ -89,7 +89,7 @@ fn test_difficulty_adapts_to_performance() {
     // Simulate multiple successes
     for _ in 0..10 {
         session.advance_to_next();
-        let _ = session.complete_transition();
+        session.complete_transition();
     }
 
     // Difficulty should increase
@@ -117,7 +117,7 @@ fn test_advance_to_next_drives_streak_and_multiplier() {
     // multiplier tier table to advance correctly.
     for _ in 0..6 {
         session.advance_to_next();
-        let _ = session.complete_transition();
+        session.complete_transition();
     }
 
     assert_eq!(session.stats().streak(), 6);
@@ -145,7 +145,7 @@ fn test_handle_timeout_after_real_streak_uses_grace() {
     // should protect the streak instead of resetting it.
     for _ in 0..10 {
         session.advance_to_next();
-        let _ = session.complete_transition();
+        session.complete_transition();
     }
     assert_eq!(session.stats().grace_remaining(), 1);
     let multiplier_before = session.stats().multiplier();
@@ -191,7 +191,7 @@ fn test_stats_track_completions_and_failures() {
     session.advance_to_next();
     assert_eq!(session.stats().scenarios_completed, 1);
 
-    let _ = session.complete_transition();
+    session.complete_transition();
     session.handle_timeout();
     assert_eq!(session.stats().scenarios_failed, 1);
 }

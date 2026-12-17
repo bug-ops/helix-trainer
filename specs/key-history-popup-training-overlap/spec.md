@@ -195,7 +195,23 @@ Merged in PR #372 (issue #364, commit `7f34268`); recorded in `CHANGELOG.md`.
 - **Remediation strategy?** Pass the Target panel `Rect` and clip to its inner area, with a skip guard for too-small areas.
 - **Is Target-only protection sufficient?** Yes. The popup is anchored inside the Target panel, so it cannot reach the Current panel.
 
-## 11. See Also
+## 11. Every Recorded Key Is Visible (#719, 2026-12-17)
+
+### FR-006
+
+EVERY recorded key SHALL be visible in the key-history popup. Big text is used only WHEN every character of the shown history has a glyph in the big-text font (printable ASCII) and it fits; otherwise the history is drawn as plain text. Recorded labels are unchanged, and FR-001 to FR-004 still bound the popup.
+
+**Priority**: must
+
+### Acceptance criteria
+
+```
+GIVEN arrow keys enabled in Normal mode
+WHEN Left is pressed, or Enter or Backspace in Insert mode
+THEN the popup shows the key as plain text
+```
+
+## 12. See Also
 
 - [[constitution]] — project principles
 - [[MOC-specs]] — all specifications

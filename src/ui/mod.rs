@@ -43,7 +43,8 @@ pub mod text;
 pub use key_dispatch::handle_key_event;
 pub use layout::Viewport;
 pub use notification::{
-    Notification, NotificationQueue, NotificationType, ProfileBackup, keymap_status_notification,
+    Notification, NotificationQueue, NotificationType, ProfileBackup,
+    WARNING_NOTIFICATION_DURATION, keymap_status_notification,
 };
 pub use render::render;
 pub use state::{AppState, Message, NavTarget, update};

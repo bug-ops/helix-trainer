@@ -13,6 +13,8 @@ env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
   CARGO_INCREMENTAL: 0
+  # A new nightly lint must not fail the UB check
+  CARGO_BUILD_WARNINGS: warn
 
 jobs:
   miri:
@@ -48,13 +50,14 @@ jobs:
             ${{ runner.os }}-cargo-miri-
             ${{ runner.os }}-cargo-
 
+      # Audio is FFI that Miri cannot run, and alsa-sys needs system headers to build.
       - name: Run tests with Miri (nextest for parallel execution)
-        run: cargo miri nextest run --lib -j6 --no-fail-fast
+        run: cargo miri nextest run --lib --no-default-features -j6 --no-fail-fast
         env:
           MIRIFLAGS: "-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-disable-isolation"
 
       - name: Run doc tests with Miri
-        run: cargo miri test --doc
+        run: cargo miri test --doc --no-default-features
         env:
           MIRIFLAGS: "-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-disable-isolation"
         continue-on-error: true

@@ -1,0 +1,3 @@
+# Test code may panic on a broken expectation.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

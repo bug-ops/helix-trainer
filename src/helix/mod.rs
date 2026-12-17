@@ -25,6 +25,7 @@ pub mod macro_recorder;
 mod newline_indent;
 pub mod normal_command;
 mod position;
+mod recorded_action;
 pub mod register;
 pub mod registry;
 pub mod repeat;
@@ -34,11 +35,13 @@ pub use indent::{IndentUnit, TabWidth};
 pub use insert_input::InsertInput;
 pub use language::{Language, LanguageRules, SmartTab};
 pub use position::{CursorRange, Pos};
+pub use recorded_action::RecordedAction;
 pub use register::{NamedRegister, ReadOnlyRegister, Register};
 pub use repeat::{InsertAction, InsertKey, Movement, RecordedInsert, RepeatBuffer};
+pub(crate) use simulator::sorted_ends;
 pub use simulator::{
     AnyModeSimulator, EditorDisplay, EditorMode, EditorSnapshot, HelixSimulator, InsertMode, Mode,
-    ModeKind, NormalMode, SelectionBounds, SerializableRange,
+    ModeKind, NormalMode, SelectionBounds, SerializableRange, SnapshotError,
 };
 
 /// Get the open/close pair for a bracket or quote character

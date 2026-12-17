@@ -8,14 +8,18 @@ pub mod select_mode;
 pub mod selection;
 pub mod view;
 
+use std::num::NonZeroUsize;
+
 use super::{AnyModeSimulator, HelixSimulator, InsertEntryCommand, InsertMode, NormalMode};
 use crate::grammar::commands::CMD_COMMAND_LINE;
 use crate::grammar::find::{FindDirection, FindKind};
 use crate::helix::InsertInput;
+use crate::helix::RecordedAction;
 use crate::helix::error::SimulatorError;
 use crate::helix::normal_command::{
     MacroOp, NormalCommand, PromptKind, RegisterOp, SurroundOp, TextObjectScope,
 };
+use crate::helix::register::Register;
 use crate::helix::registry::{CountBehavior, normal_registry};
 use crate::helix::repeat::{InsertAction, Movement};
 
@@ -90,7 +94,10 @@ pub(super) fn execute_normal_mode_command(
             command,
             count: None,
         } => normal_registry().execute(sim, command.key()).map(drop),
-        NormalCommand::Registered { count: Some(_), .. } => Err(SimulatorError::CountNotAccepted),
+        NormalCommand::Registered {
+            command,
+            count: Some(count),
+        } => normal_registry().execute_counted(sim, command.key(), *count),
         NormalCommand::InsertEntry(InsertEntryCommand::Change { register }) => {
             sim.change_selection_from_register(*register)
         }
@@ -98,9 +105,9 @@ pub(super) fn execute_normal_mode_command(
             .execute(sim, &entry.uncounted().command())
             .map(drop),
         NormalCommand::Macro(op) => normal_registry().execute(sim, op.key()).map(drop),
-        NormalCommand::Repeat | NormalCommand::Escape => Ok(()),
+        NormalCommand::Repeat { .. } | NormalCommand::Escape => Ok(()),
         NormalCommand::Find { motion, ch, count } => {
-            let count = count.map_or(1, std::num::NonZeroUsize::get);
+            let count = count.map_or(1, NonZeroUsize::get);
             match (motion.kind(), motion.direction()) {
                 (FindKind::Find, FindDirection::Forward) => {
                     movement::find_next_char(sim, *ch, count)
@@ -164,12 +171,17 @@ pub(super) fn execute_normal_mode_command(
 }
 
 /// Start the Insert recording that `Escape` finishes and `.` replays.
-/// Nothing is recorded while a `.` replay is running.
+/// Nothing is recorded while a `.` replay is running. A change is replayed into
+/// the unnamed register, as hx replays with no register selected.
 pub(super) fn record_insert_entry(sim: &mut HelixSimulator<NormalMode>, entry: InsertEntryCommand) {
+    let entry = match entry {
+        InsertEntryCommand::Change { .. } => InsertEntryCommand::Change {
+            register: Register::Unnamed,
+        },
+        other => other,
+    };
     if !sim.is_repeating {
-        sim.repeat_buffer
-            .insert_recorder_mut()
-            .start(Some(entry.command()));
+        sim.repeat_buffer.insert_recorder_mut().start(Some(entry));
     }
 }
 
@@ -230,6 +242,14 @@ fn run_input(
     })
 }
 
+/// Run `run` once per count, once without a prefix.
+fn repeat_times(
+    count: Option<NonZeroUsize>,
+    mut run: impl FnMut() -> Result<(), SimulatorError>,
+) -> Result<(), SimulatorError> {
+    (0..count.map_or(1, NonZeroUsize::get)).try_for_each(|_| run())
+}
+
 /// Run a parsed Normal-mode command, handling counts, `.`, macros and the
 /// transition into Insert mode.
 ///
@@ -242,7 +262,7 @@ pub(super) fn execute_normal_any_mode(
     transition(sim, |sim| match sim {
         AnyModeSimulator::Normal(normal_sim) => run_normal(normal_sim, command),
         AnyModeSimulator::Insert(insert_sim) => {
-            run_insert(insert_sim, &InsertInput::parse(&command.to_string()))
+            run_insert(insert_sim, &InsertInput::from_command(command))
         }
     })
 }
@@ -252,12 +272,16 @@ fn run_normal(
     command: &NormalCommand,
 ) -> (Result<(), SimulatorError>, AnyModeSimulator) {
     match command {
-        NormalCommand::Repeat => return on_any_mode(normal_sim, AnyModeSimulator::execute_repeat),
+        NormalCommand::Repeat { count } => {
+            return on_any_mode(normal_sim, |sim| {
+                repeat_times(*count, || sim.execute_repeat())
+            });
+        }
         NormalCommand::Macro(MacroOp::ToggleRecording) => {
             normal_sim.toggle_macro_recording();
             return (Ok(()), AnyModeSimulator::Normal(normal_sim));
         }
-        NormalCommand::Macro(MacroOp::Replay) => {
+        NormalCommand::Macro(MacroOp::Replay { count }) => {
             // `q` while recording is a no-op, not a replay: the recording tap
             // below is skipped while `execute_macro_replay` sets
             // `is_replaying`, so replayed effects would apply to the document
@@ -269,7 +293,7 @@ fn run_normal(
                 if sim.is_recording_macro() {
                     return Ok(());
                 }
-                sim.execute_macro_replay()
+                repeat_times(*count, || sim.execute_macro_replay())
             });
         }
         NormalCommand::Registered {
@@ -277,9 +301,9 @@ fn run_normal(
             count: Some(count),
         } => {
             let uncounted = command.uncounted();
-            return on_any_mode(normal_sim, |sim| {
-                match normal_registry().count_behavior(*registered) {
-                    CountBehavior::Repeat => {
+            match normal_registry().count_behavior(*registered) {
+                CountBehavior::Repeat => {
+                    return on_any_mode(normal_sim, |sim| {
                         for _ in 0..count.get() {
                             execute_normal_any_mode(sim, &uncounted)?;
                             // A command that entered Insert mode must not run again as typed text.
@@ -288,11 +312,14 @@ fn run_normal(
                             }
                         }
                         Ok(())
-                    }
-                    CountBehavior::Ignore => execute_normal_any_mode(sim, &uncounted),
-                    CountBehavior::Native => Err(SimulatorError::CountNotAccepted),
+                    });
                 }
-            });
+                CountBehavior::Ignore => {
+                    return on_any_mode(normal_sim, |sim| execute_normal_any_mode(sim, &uncounted));
+                }
+                // The handler takes the count, on the common path below
+                CountBehavior::Native => {}
+            }
         }
         _ => {}
     }
@@ -312,10 +339,10 @@ fn run_normal(
 
     // Only successful commands are recorded - a macro is a record of what
     // actually happened, and replaying a command that failed would reproduce
-    // the failure at best. `record_macro_command` is itself a no-op unless
+    // the failure at best. `record_macro_action` is itself a no-op unless
     // recording is active and this isn't itself part of a replay.
     if result.is_ok() {
-        new_sim.record_macro_command(&command.to_string());
+        new_sim.record_macro_action(|| RecordedAction::Command(command.clone()));
     }
     (result, new_sim)
 }
@@ -354,7 +381,7 @@ pub(super) fn run_insert(
     };
 
     if result.is_ok() {
-        new_sim.record_macro_command(cmd);
+        new_sim.record_macro_action(|| RecordedAction::Insert(input.clone()));
     }
     (result, new_sim)
 }

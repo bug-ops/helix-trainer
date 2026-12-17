@@ -199,7 +199,7 @@ pub(super) enum InsertEntry {
 ///
 /// Opaque: it exists so the typestate can carry the session; it is created by
 /// `begin_insert` or `enter_insert_mode` and closed by `exit_insert_mode`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct InsertSession {
     history_len: usize,
     saved_redo: Vec<HistoryEntry>,

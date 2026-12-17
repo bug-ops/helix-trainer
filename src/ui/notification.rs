@@ -14,13 +14,21 @@ use crate::constants::{
 use crate::error::UserErrorKind;
 use crate::game::services::CompletionEvent;
 use crate::gamification::AchievementId;
+use crate::ids::CommandId;
 use crate::input::keymap::{KeymapStatus, StartupKeymap};
+use crate::learning::MasteryLevel;
 use crate::time::{MonotonicClock, SystemMonotonicClock};
 use crate::ui::text;
 use rust_i18n::t;
 use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+/// How long a data-loss-risk or setup warning stays visible.
+///
+/// Longer than the default: these report possible silent data loss or missing content,
+/// and the user needs time to notice and act.
+pub const WARNING_NOTIFICATION_DURATION: Duration = Duration::from_secs(8);
 
 /// The startup notification for how the keymap resolved, or `None` when the keymap
 /// is disabled and there is nothing to tell.
@@ -57,7 +65,7 @@ pub enum ProfileBackup {
 }
 
 /// Type of notification to display
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum NotificationType {
     /// User leveled up
     LevelUp {
@@ -113,10 +121,7 @@ pub enum NotificationType {
     QuestTemplatesMissing,
 
     /// Another instance appears to be running and may overwrite saved progress.
-    OtherInstanceRunning {
-        /// The other instance's process id.
-        pid: u32,
-    },
+    OtherInstanceRunning,
 
     /// Review history was recorded under a different keymap.
     KeymapFingerprintMismatch,
@@ -166,9 +171,9 @@ pub enum NotificationType {
     /// Command mastery level increased
     MasteryLevelUp {
         /// Command that advanced.
-        command: String,
-        /// Display name of the new level.
-        new_level: String,
+        command: CommandId,
+        /// Tier the command reached.
+        new_level: MasteryLevel,
     },
 }
 
@@ -191,7 +196,7 @@ impl From<CompletionEvent> for Notification {
 ///
 /// It carries no timestamp: the [`NotificationQueue`] stamps it when it is pushed and decides
 /// when it expires.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Notification {
     /// Type of notification
     pub notification_type: NotificationType,
@@ -263,7 +268,7 @@ impl Notification {
             NotificationType::Error(_)
             | NotificationType::SaveFailed
             | NotificationType::QuestTemplatesMissing
-            | NotificationType::OtherInstanceRunning { .. }
+            | NotificationType::OtherInstanceRunning
             | NotificationType::KeymapFingerprintMismatch
             | NotificationType::ProfileLoadFailed(_)
             | NotificationType::ConfigLoadFailed
@@ -327,8 +332,8 @@ impl Notification {
             NotificationType::QuestTemplatesMissing => {
                 t!("notification.quest_templates_missing").to_string()
             }
-            NotificationType::OtherInstanceRunning { pid } => {
-                t!("notification.other_instance_running", pid = pid).to_string()
+            NotificationType::OtherInstanceRunning => {
+                t!("notification.other_instance_running").to_string()
             }
             NotificationType::KeymapFingerprintMismatch => {
                 t!("keymap.fingerprint_mismatch").to_string()
@@ -367,9 +372,11 @@ impl Notification {
                 xp = xp_earned
             )
             .to_string(),
-            NotificationType::MasteryLevelUp { new_level, .. } => {
-                t!("notification.mastery_message", level = new_level).to_string()
-            }
+            NotificationType::MasteryLevelUp { new_level, .. } => t!(
+                "notification.mastery_message",
+                level = text::mastery_level(*new_level)
+            )
+            .to_string(),
         }
     }
 
@@ -391,7 +398,7 @@ impl Notification {
             NotificationType::Error(_)
             | NotificationType::SaveFailed
             | NotificationType::QuestTemplatesMissing
-            | NotificationType::OtherInstanceRunning { .. }
+            | NotificationType::OtherInstanceRunning
             | NotificationType::KeymapFingerprintMismatch
             | NotificationType::ProfileLoadFailed(_)
             | NotificationType::ConfigLoadFailed
@@ -779,10 +786,10 @@ mod tests {
         assert_eq!(review_complete.message(), "4/5 correct (+60 XP)");
 
         let mastery_up = Notification::new(NotificationType::MasteryLevelUp {
-            command: "dd".to_string(),
-            new_level: "Intermediate".to_string(),
+            command: crate::testing::cid("x"),
+            new_level: MasteryLevel::Intermediate,
         });
-        assert_eq!(mastery_up.title(), "Mastery Up: dd");
+        assert_eq!(mastery_up.title(), "Mastery Up: x");
         assert_eq!(mastery_up.message(), "Reached Intermediate level!");
     }
 
@@ -819,8 +826,8 @@ mod tests {
         assert_eq!(review_complete.color(), Color::Green);
 
         let mastery_up = Notification::new(NotificationType::MasteryLevelUp {
-            command: "w".to_string(),
-            new_level: "Advanced".to_string(),
+            command: crate::testing::cid("w"),
+            new_level: MasteryLevel::Advanced,
         });
         assert_eq!(mastery_up.color(), Color::Yellow);
     }

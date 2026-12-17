@@ -111,7 +111,7 @@ mod tests {
         // Verify simulator has initial content
         assert_eq!(state.simulator.display().content(), "hello");
         // Verify target snapshot has target content
-        assert_eq!(state.target_snapshot.content, "world");
+        assert_eq!(state.target_snapshot.content(), "world");
     }
 
     #[test]
@@ -175,22 +175,22 @@ mod tests {
         let content = "hello world\nsecond";
 
         let at = snapshot_of(content.to_string(), &point(0, 2));
-        assert_eq!(at.selections.len(), 1);
-        assert_eq!(at.cursor_offset(), 2);
+        assert_eq!(at.selections().len(), 1);
+        assert_eq!(at.block_cursor(), 2);
 
         let range = snapshot_of(
             content.to_string(),
             &selection(Pos::new(0, 0), Pos::new(0, 5)),
         );
         assert_eq!(
-            (range.selections[0].anchor, range.selections[0].head),
+            (range.selections()[0].anchor, range.selections()[0].head),
             (0, 5)
         );
 
         let points = CursorSpec::Points(vec![pos(0, 1), pos(1, 1)].try_into().unwrap());
         let snap = snapshot_of(content.to_string(), &points);
-        assert_eq!(snap.selections.len(), 2);
-        assert_eq!(snap.selections[1].head, 13);
+        assert_eq!(snap.selections().len(), 2);
+        assert_eq!(snap.selections()[1].head, 13);
 
         let ranges = CursorSpec::Ranges(
             vec![
@@ -201,9 +201,9 @@ mod tests {
             .unwrap(),
         );
         let snap = snapshot_of(content.to_string(), &ranges);
-        assert_eq!(snap.selections.len(), 2);
+        assert_eq!(snap.selections().len(), 2);
         assert_eq!(
-            (snap.selections[1].anchor, snap.selections[1].head),
+            (snap.selections()[1].anchor, snap.selections()[1].head),
             (6, 11)
         );
     }

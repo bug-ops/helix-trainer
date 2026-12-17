@@ -100,6 +100,8 @@ fn pending_action(input: &InputState) -> CtrlC {
         | InputState::MatchPending
         | InputState::UnmatchedPrevPending
         | InputState::UnmatchedNextPending
+        | InputState::CountedUnmatchedPrevPending { .. }
+        | InputState::CountedUnmatchedNextPending { .. }
         | InputState::CommandLinePending { .. }
         | InputState::RegexPromptPending { .. } => CtrlC::CancelPending,
     }

@@ -62,7 +62,10 @@ pub enum MacroOp {
     /// `Q`: start or stop recording.
     ToggleRecording,
     /// `q`: replay the recorded macro.
-    Replay,
+    Replay {
+        /// How many times to replay it.
+        count: Option<NonZeroUsize>,
+    },
 }
 
 impl MacroOp {
@@ -71,7 +74,7 @@ impl MacroOp {
     pub fn key(self) -> &'static str {
         match self {
             Self::ToggleRecording => CMD_TOGGLE_MACRO_RECORDING,
-            Self::Replay => CMD_REPLAY_MACRO,
+            Self::Replay { .. } => CMD_REPLAY_MACRO,
         }
     }
 }
@@ -255,7 +258,10 @@ pub enum NormalCommand {
     /// A command that enters Insert mode.
     InsertEntry(InsertEntryCommand),
     /// `.`: repeat the last Insert session.
-    Repeat,
+    Repeat {
+        /// How many times to repeat it.
+        count: Option<NonZeroUsize>,
+    },
     /// `Q` or `q`.
     Macro(MacroOp),
     /// `f`, `F`, `t` or `T` with its character.
@@ -309,8 +315,7 @@ impl NormalCommand {
     /// # Errors
     ///
     /// [`SimulatorError::UnknownCommand`] for a string that names no command,
-    /// [`SimulatorError::CountNotAccepted`] for a count on a command that has
-    /// none, [`SimulatorError::UnknownRegisterOp`] for a register prefix
+    /// [`SimulatorError::UnknownRegisterOp`] for a register prefix
     /// followed by an operation that does not use registers, and the
     /// [`CommandLineError`](crate::helix::error::CommandLineError) of a bad
     /// `:` command.
@@ -325,40 +330,61 @@ impl NormalCommand {
     }
 
     fn parse_counted(count: NonZeroUsize, base: &str) -> Result<Self, SimulatorError> {
-        if base == CMD_GOTO_FILE_START {
-            return Ok(Self::GotoLine { count: Some(count) });
-        }
-        match Self::parse_uncounted(base)? {
-            Self::Registered { command, .. } => Ok(Self::Registered {
-                command,
-                count: Some(count),
-            }),
-            Self::Find { motion, ch, .. } => Ok(Self::Find {
-                motion,
-                ch,
-                count: Some(count),
-            }),
-            Self::GotoLine { .. } => Ok(Self::GotoLine { count: Some(count) }),
-            // Helix ignores the count of these
-            command @ (Self::InsertEntry(_) | Self::Macro(_) | Self::Register { .. }) => {
-                Ok(command)
+        Ok(Self::parse_uncounted(base)?.with_count(count))
+    }
+
+    /// The command as typed after the count prefix `count`.
+    ///
+    /// A command that has no use for a count is returned unchanged, as Helix ignores it:
+    /// a count never rejects a command.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::helix::normal_command::NormalCommand;
+    /// use std::num::NonZeroUsize;
+    ///
+    /// let three = NonZeroUsize::new(3).unwrap();
+    /// assert_eq!(NormalCommand::parse("gg")?.with_count(three).to_string(), "3G");
+    /// assert_eq!(NormalCommand::parse("rx")?.with_count(three).to_string(), "rx");
+    /// # Ok::<(), helix_trainer::helix::error::SimulatorError>(())
+    /// ```
+    #[must_use]
+    pub fn with_count(self, count: NonZeroUsize) -> Self {
+        let count = Some(count);
+        match self {
+            Self::Registered { command, .. } if command.key() == CMD_GOTO_FILE_START => {
+                Self::GotoLine { count }
             }
-            Self::Repeat
+            Self::Registered { command, .. } => Self::Registered { command, count },
+            Self::Find { motion, ch, .. } => Self::Find { motion, ch, count },
+            Self::GotoLine { .. } => Self::GotoLine { count },
+            Self::Repeat { .. } => Self::Repeat { count },
+            Self::Macro(MacroOp::Replay { .. }) => Self::Macro(MacroOp::Replay { count }),
+            Self::InsertEntry(InsertEntryCommand::OpenBelow { .. }) if let Some(count) = count => {
+                Self::InsertEntry(InsertEntryCommand::OpenBelow { count })
+            }
+            Self::InsertEntry(InsertEntryCommand::OpenAbove { .. }) if let Some(count) = count => {
+                Self::InsertEntry(InsertEntryCommand::OpenAbove { count })
+            }
+            other @ (Self::InsertEntry(_)
+            | Self::Macro(MacroOp::ToggleRecording)
             | Self::Replace(_)
             | Self::Surround(_)
             | Self::TextObject { .. }
+            | Self::Register { .. }
             | Self::Prompt { .. }
             | Self::CommandLine(_)
-            | Self::Escape => Err(SimulatorError::CountNotAccepted),
+            | Self::Escape) => other,
         }
     }
 
     fn parse_uncounted(cmd: &str) -> Result<Self, SimulatorError> {
         match cmd {
-            CMD_REPEAT => return Ok(Self::Repeat),
+            CMD_REPEAT => return Ok(Self::Repeat { count: None }),
             CMD_ESCAPE => return Ok(Self::Escape),
             CMD_TOGGLE_MACRO_RECORDING => return Ok(Self::Macro(MacroOp::ToggleRecording)),
-            CMD_REPLAY_MACRO => return Ok(Self::Macro(MacroOp::Replay)),
+            CMD_REPLAY_MACRO => return Ok(Self::Macro(MacroOp::Replay { count: None })),
             CMD_GOTO_LINE => return Ok(Self::GotoLine { count: None }),
             _ => {}
         }
@@ -432,13 +458,14 @@ impl NormalCommand {
         match self {
             Self::Registered { count, .. }
             | Self::Find { count, .. }
-            | Self::GotoLine { count } => *count,
+            | Self::GotoLine { count }
+            | Self::Repeat { count }
+            | Self::Macro(MacroOp::Replay { count }) => *count,
             Self::InsertEntry(
                 InsertEntryCommand::OpenBelow { count } | InsertEntryCommand::OpenAbove { count },
             ) => Some(*count),
             Self::InsertEntry(_)
-            | Self::Repeat
-            | Self::Macro(_)
+            | Self::Macro(MacroOp::ToggleRecording)
             | Self::Replace(_)
             | Self::Surround(_)
             | Self::TextObject { .. }
@@ -464,6 +491,8 @@ impl NormalCommand {
             },
             Self::GotoLine { .. } => Self::GotoLine { count: None },
             Self::InsertEntry(entry) => Self::InsertEntry(entry.uncounted()),
+            Self::Repeat { .. } => Self::Repeat { count: None },
+            Self::Macro(MacroOp::Replay { .. }) => Self::Macro(MacroOp::Replay { count: None }),
             other => other.clone(),
         }
     }
@@ -491,7 +520,7 @@ impl NormalCommand {
         match self {
             Self::Registered { command, .. } => CommandId::from_action(command.key()),
             Self::InsertEntry(entry) => CommandId::from_action(&entry.uncounted().command()),
-            Self::Repeat => CommandId::from_action(CMD_REPEAT),
+            Self::Repeat { .. } => CommandId::from_action(CMD_REPEAT),
             Self::Macro(op) => CommandId::from_action(op.key()),
             Self::Find { motion, .. } => CommandId::from_action(&motion.key().to_string()),
             Self::GotoLine { .. } => CommandId::from_action(CMD_GOTO_LINE),
@@ -537,8 +566,10 @@ impl NormalCommand {
                 count: None,
             } => registered_keys(command.key()),
             Self::InsertEntry(entry) => insert_entry_keys(*entry),
-            Self::Repeat => typed(CMD_REPEAT),
-            Self::Macro(op) => typed(op.key()),
+            Self::Repeat { count: None } => typed(CMD_REPEAT),
+            Self::Macro(op @ (MacroOp::ToggleRecording | MacroOp::Replay { count: None })) => {
+                typed(op.key())
+            }
             Self::Escape => vec![KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)],
             Self::Find {
                 motion,
@@ -559,6 +590,8 @@ impl NormalCommand {
                 vec![plain('"'), plain(register.name()), plain(op.key())]
             }
             Self::Registered { count: Some(_), .. }
+            | Self::Repeat { count: Some(_) }
+            | Self::Macro(MacroOp::Replay { count: Some(_) })
             | Self::Find { count: Some(_), .. }
             | Self::GotoLine { count: Some(_) }
             | Self::Prompt { .. }
@@ -613,8 +646,16 @@ impl fmt::Display for NormalCommand {
                 f.write_str(command.key())
             }
             Self::InsertEntry(entry) => f.write_str(&entry.command()),
-            Self::Repeat => f.write_str(CMD_REPEAT),
-            Self::Macro(op) => f.write_str(op.key()),
+            Self::Repeat { count } => {
+                write_count(f, *count)?;
+                f.write_str(CMD_REPEAT)
+            }
+            Self::Macro(op) => {
+                if let MacroOp::Replay { count } = op {
+                    write_count(f, *count)?;
+                }
+                f.write_str(op.key())
+            }
             Self::Find { motion, ch, count } => {
                 write_count(f, *count)?;
                 write!(f, "{}{ch}", motion.key())
@@ -667,7 +708,7 @@ mod tests {
         for cmd in [
             "h", "3h", "gg", "3G", "G", "fa", "3fa", "Tz", "rx", "r\n", "msx", "mdx", "mr()",
             "maw", "mi(", "\"ay", "\"_d", "s foo", "/ a b", "Alt-K x", ":goto 3", "Escape", ".",
-            "q", "Q", "o", "2o", "3O", "\"ac", "Alt-d", "Ctrl-r", "i", "A",
+            "q", "Q", "3.", "2q", "o", "2o", "3O", "\"ac", "Alt-d", "Ctrl-r", "i", "A",
         ] {
             let command = NormalCommand::parse(cmd).unwrap_or_else(|e| panic!("{cmd}: {e}"));
             assert_eq!(command.to_string(), cmd, "{cmd}");
@@ -683,6 +724,21 @@ mod tests {
     }
 
     #[test]
+    fn a_count_never_rejects_a_command() {
+        for (typed, canonical) in [
+            ("3rx", "rx"),
+            ("3msx", "msx"),
+            ("2miw", "miw"),
+            ("2Q", "Q"),
+            ("2Escape", "Escape"),
+            ("2s foo", "s foo"),
+            ("2:goto 3", ":goto 3"),
+        ] {
+            assert_eq!(NormalCommand::parse(typed).unwrap().to_string(), canonical);
+        }
+    }
+
+    #[test]
     fn parse_rejects_what_the_simulator_rejected() {
         assert_matches!(
             NormalCommand::parse("no-such"),
@@ -691,10 +747,6 @@ mod tests {
         assert_matches!(
             NormalCommand::parse("\"az"),
             Err(SimulatorError::UnknownRegisterOp { op: 'z' })
-        );
-        assert_matches!(
-            NormalCommand::parse("3rx"),
-            Err(SimulatorError::CountNotAccepted)
         );
         assert!(NormalCommand::parse("\u{e9}").is_err());
         assert!(NormalCommand::parse("\"").is_err());
@@ -828,10 +880,10 @@ mod tests {
     /// matter to the id grammar.
     fn exhaustive_commands() -> Vec<NormalCommand> {
         let mut all = vec![
-            NormalCommand::Repeat,
+            NormalCommand::Repeat { count: None },
             NormalCommand::Escape,
             NormalCommand::Macro(MacroOp::ToggleRecording),
-            NormalCommand::Macro(MacroOp::Replay),
+            NormalCommand::Macro(MacroOp::Replay { count: None }),
         ];
         for count in oracle_counts() {
             all.extend(

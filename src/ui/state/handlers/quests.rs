@@ -2,11 +2,12 @@
 //!
 //! Handles quest progress updates and tracking
 
-use crate::gamification::{QuestStatus, QuestTracker, QuestType, StreakManager};
+use crate::gamification::{AchievementEngine, QuestStatus, QuestTracker, QuestType, StreakManager};
 use crate::helix::normal_command::NormalCommand;
 use crate::ids::{NormalizedCommand, QuestId, ScenarioId};
 use crate::ui::notification::{Notification, NotificationType};
 use crate::ui::state::QuestBonus;
+use crate::ui::state::run_daily_checkpoint;
 use crate::ui::state::{AppState, QuestEvent, QuestProgressChange};
 use crate::ui::text;
 use std::collections::HashMap;
@@ -179,17 +180,11 @@ pub(crate) fn award_quest_completion_xp(
 }
 
 /// Get current progress value from quest type
-#[expect(
-    clippy::match_same_arms,
-    reason = "arms stay apart to document each case"
-)]
 fn get_quest_current_progress(quest_type: &QuestType) -> u32 {
     match quest_type {
-        QuestType::CommandPractice { current, .. } => *current,
-        QuestType::ScenarioCompletion { current, .. } => *current,
-        QuestType::TimeInvested {
-            current_minutes, ..
-        } => *current_minutes,
+        QuestType::CommandPractice { progress, .. }
+        | QuestType::ScenarioCompletion { progress }
+        | QuestType::TimeInvested { progress } => progress.current(),
         QuestType::Exploration { commands_used, .. } => {
             u32::try_from(commands_used.len()).unwrap_or(u32::MAX)
         }
@@ -217,6 +212,12 @@ pub(crate) fn handle_update_quest_progress(state: &mut AppState, event: QuestEve
 /// Update quest progress for one event and return what changed so callers can hand it
 /// on by value.
 pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> QuestUpdate {
+    // A session left open over days settles the gap and takes the new quests first
+    let now = state.progress.moment();
+    if now.day() > now.day_of(state.progress.profile.last_activity()) {
+        run_daily_checkpoint(state, now);
+    }
+
     let mut changes = Vec::new();
 
     // Snapshot progress BEFORE updates
@@ -225,7 +226,7 @@ pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> Ques
         profile
             .daily_quests()
             .iter()
-            .map(|q| (q.id.clone(), get_quest_current_progress(&q.quest_type)))
+            .map(|q| (q.id.clone(), get_quest_current_progress(q.quest_type())))
             .collect()
     };
 
@@ -243,15 +244,30 @@ pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> Ques
         let profile = &state.progress.profile;
         for quest in profile.daily_quests() {
             let old = progress_before.get(&quest.id).copied().unwrap_or(0);
-            let new = get_quest_current_progress(&quest.quest_type);
+            let new = get_quest_current_progress(quest.quest_type());
 
             if new > old {
                 changes.push(QuestProgressChange {
-                    quest_description: super::format_quest_description(&quest.quest_type),
+                    quest_description: super::format_quest_description(quest.quest_type()),
                     old_progress: old,
                     new_progress: new,
                 });
             }
+        }
+    }
+
+    if !completed.is_empty()
+        && StreakManager::record_quest_day(&mut state.progress.profile, now.day()).is_some()
+    {
+        // A streak achievement unlocks with the day that earned it
+        for id in AchievementEngine::check_and_unlock(
+            &mut state.progress.profile,
+            &state.progress.performance_tracker,
+        ) {
+            state
+                .ui
+                .notifications
+                .push(Notification::new(NotificationType::Achievement(id)));
         }
     }
 
@@ -265,12 +281,14 @@ pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> Ques
 /// Format quest type as readable description
 pub(crate) fn format_quest_description(quest_type: &QuestType) -> String {
     match quest_type {
-        QuestType::CommandPractice {
-            command, target, ..
-        } => format!("Use '{command}' {target} times"),
-        QuestType::ScenarioCompletion { target, .. } => format!("Complete {target} scenarios"),
+        QuestType::CommandPractice { command, progress } => {
+            format!("Use '{command}' {} times", progress.target())
+        }
+        QuestType::ScenarioCompletion { progress } => {
+            format!("Complete {} scenarios", progress.target())
+        }
         QuestType::SpeedRun { scenario_id, .. } => format!("Speed run: {scenario_id}"),
-        QuestType::TimeInvested { target_minutes, .. } => format!("Practice {target_minutes} min"),
+        QuestType::TimeInvested { progress } => format!("Practice {} min", progress.target()),
         QuestType::Exploration {
             target_commands, ..
         } => format!("Try {target_commands} commands"),

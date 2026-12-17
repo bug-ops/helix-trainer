@@ -1,6 +1,6 @@
 //! Streak tracking and management
 
-use chrono::{DateTime, Utc};
+use crate::time::Timestamp;
 
 use super::{GamificationError, Result, UserProfile};
 use crate::constants::{
@@ -8,14 +8,14 @@ use crate::constants::{
     STREAK_FREEZE_MAX_GAP_DAYS, STREAK_MILESTONE_MONTH, STREAK_MILESTONE_QUARTER,
     STREAK_MILESTONE_WEEK, STREAK_MILESTONE_YEAR,
 };
-use crate::time::Moment;
+use crate::time::{Moment, PlayerDay};
 
 /// Streak change event
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StreakChange {
     /// Streak continued (same day activity)
     Continued,
-    /// Streak incremented (new day)
+    /// A completed quest day was counted
     Incremented {
         /// Streak length after the increment.
         new_streak: u32,
@@ -42,11 +42,40 @@ pub enum StreakChange {
 pub struct StreakManager;
 
 impl StreakManager {
-    /// Update streak based on current activity
+    /// Count `day` into the streak; a day counts once, and only forward.
     ///
-    /// Checks if user has been active since last recorded activity:
-    /// - Same day: No change
-    /// - Next day (completed quest): Increment streak
+    /// Call it when a quest completes: a day without a completed quest never counts.
+    /// Returns the new streak length, or `None` when the day was already counted.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::gamification::{StreakManager, UserProfile};
+    /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
+    ///
+    /// let mut profile = UserProfile::new();
+    /// assert_eq!(StreakManager::record_quest_day(&mut profile, now.day()), Some(1));
+    /// assert_eq!(StreakManager::record_quest_day(&mut profile, now.day()), None);
+    /// ```
+    pub fn record_quest_day(profile: &mut UserProfile, day: PlayerDay) -> Option<u32> {
+        if profile
+            .last_streak_day
+            .is_some_and(|counted| counted >= day)
+        {
+            return None;
+        }
+        profile.last_streak_day = Some(day);
+        profile.current_streak = profile.current_streak.saturating_add(1);
+        profile.longest_streak = profile.longest_streak.max(profile.current_streak);
+        Some(profile.current_streak)
+    }
+
+    /// Evaluate the gap since the last activity, and move the last activity to `now`
+    ///
+    /// The streak never grows by a launch alone: the only growth here is counting the day of
+    /// completed quests that [`Self::record_quest_day`] has not seen yet (profiles written by
+    /// earlier versions), before the gap is evaluated and before a refresh clears them.
+    /// - Same or next day: the streak is kept
     /// - Missed day(s) within [`STREAK_FREEZE_MAX_GAP_DAYS`]: Break streak, or use
     ///   freeze if available and the prior streak was non-zero
     /// - Missed day(s) beyond [`STREAK_FREEZE_MAX_GAP_DAYS`]: Break streak, even if
@@ -56,65 +85,45 @@ impl StreakManager {
     /// # Examples
     ///
     /// ```
-    /// use helix_trainer::gamification::{
-    ///     Quest, QuestDifficulty, QuestType, StreakChange, StreakManager, UserProfile,
-    /// };
-    /// use helix_trainer::ids::QuestId;
-    /// use chrono::{DateTime, Duration, Utc};
+    /// use helix_trainer::gamification::{StreakChange, StreakManager, UserProfile};
+    /// use helix_trainer::time::Timestamp;
     ///
-    /// let today: DateTime<Utc> = "2026-01-15T12:00:00Z".parse().unwrap();
+    /// let today: Timestamp = "2026-01-15T12:00:00Z".parse().unwrap();
     /// let mut profile = UserProfile::new_at(today);
     /// profile.set_current_streak(5);
-    /// profile.set_daily_quests(vec![Quest::new(
-    ///     QuestId::parse("test_quest").unwrap(),
-    ///     QuestType::ScenarioCompletion { target: 1, current: 0 },
-    ///     QuestDifficulty::Easy,
-    /// )]);
-    /// profile.complete_quest(&QuestId::parse("test_quest").unwrap());
     ///
-    /// // Simulate next day activity
-    /// let tomorrow = today + Duration::days(1);
-    ///
-    /// let change = StreakManager::update_streak(&mut profile, helix_trainer::time::Moment::local(tomorrow));
-    /// assert_eq!(change, StreakChange::Incremented { new_streak: 6 });
-    /// assert_eq!(profile.current_streak(), 6);
+    /// let tomorrow = helix_trainer::time::Moment::new(today.plus_days(1), helix_trainer::time::Zone::UTC);
+    /// assert_eq!(StreakManager::update_streak(&mut profile, tomorrow), StreakChange::Continued);
+    /// assert_eq!(profile.current_streak(), 5);
     /// ```
     pub fn update_streak(profile: &mut UserProfile, now: Moment) -> StreakChange {
+        let counted = if profile.completed_quests_today().next().is_some() {
+            let quest_day = now.day_of(profile.last_quest_refresh);
+            Self::record_quest_day(profile, quest_day)
+        } else {
+            None
+        };
+        let kept = counted.map_or(StreakChange::Continued, |new_streak| {
+            StreakChange::Incremented { new_streak }
+        });
         let days_since_active = Self::days_between(&now, profile.last_activity);
 
-        let change = match days_since_active {
-            ..=0 => {
-                // Same local day, or a clock/zone moved backward - no change
-                StreakChange::Continued
-            }
-            1 => {
-                // Next day - increment if completed any quest today
-                if profile.completed_quests_today().next().is_none() {
-                    // Activity but no quest completion - don't increment
-                    StreakChange::Continued
-                } else {
-                    profile.current_streak = profile.current_streak.saturating_add(1);
-                    profile.longest_streak = profile.longest_streak.max(profile.current_streak);
-                    StreakChange::Incremented {
-                        new_streak: profile.current_streak,
-                    }
-                }
-            }
-            _ => {
-                // Missed day(s)
-                let was_streak = profile.current_streak;
-                let freeze_available_before = profile.streak_freeze_available;
+        // A gap of at most one day, or a clock/zone moved backward, keeps the streak
+        let change = if days_since_active <= 1 {
+            kept
+        } else {
+            let was_streak = profile.current_streak;
+            let freeze_available_before = profile.streak_freeze_available;
 
-                if Self::try_consume_freeze(profile, days_since_active) {
-                    StreakChange::Protected
-                } else {
-                    // Break streak (no-op if already 0 - nothing was there to protect)
-                    profile.current_streak = 0;
-                    StreakChange::Broken {
-                        was_streak,
-                        freeze_could_not_cover_gap: freeze_available_before
-                            && days_since_active > STREAK_FREEZE_MAX_GAP_DAYS,
-                    }
+            if Self::try_consume_freeze(profile, days_since_active) {
+                StreakChange::Protected
+            } else {
+                // Break streak (no-op if already 0 - nothing was there to protect)
+                profile.current_streak = 0;
+                StreakChange::Broken {
+                    was_streak,
+                    freeze_could_not_cover_gap: freeze_available_before
+                        && days_since_active > STREAK_FREEZE_MAX_GAP_DAYS,
                 }
             }
         };
@@ -208,7 +217,7 @@ impl StreakManager {
     }
 
     /// Local player days from the day of `start` to `now`
-    fn days_between(now: &Moment, start: DateTime<Utc>) -> i64 {
+    fn days_between(now: &Moment, start: Timestamp) -> i64 {
         now.day().days_since(now.day_of(start))
     }
 
@@ -240,7 +249,6 @@ mod tests {
     use super::*;
     use crate::testing::{ncmd, qid};
     use crate::time::{Clock, FakeClock};
-    use chrono::Duration;
     use std::assert_matches;
 
     #[test]
@@ -264,11 +272,15 @@ mod tests {
             .daily_quests
             .push(crate::testing::rewarded_quest("done"));
 
-        clock.advance(Duration::hours(1)); // 16:30 local, next UTC date
+        clock.advance(std::time::Duration::from_hours(1)); // 16:30 local, next UTC date
         let change = StreakManager::update_streak(&mut profile, clock.moment());
 
-        assert_eq!(change, StreakChange::Continued);
-        assert_eq!(profile.current_streak, 2);
+        assert_eq!(change, StreakChange::Incremented { new_streak: 3 });
+        clock.advance(std::time::Duration::from_mins(1));
+        assert_eq!(
+            StreakManager::update_streak(&mut profile, clock.moment()),
+            StreakChange::Continued
+        );
     }
 
     #[test]
@@ -280,7 +292,7 @@ mod tests {
             .daily_quests
             .push(crate::testing::rewarded_quest("done"));
 
-        clock.advance(Duration::hours(10)); // 09:00 local the 16th
+        clock.advance(std::time::Duration::from_hours(10)); // 09:00 local the 16th
         let change = StreakManager::update_streak(&mut profile, clock.moment());
 
         assert_eq!(change, StreakChange::Incremented { new_streak: 3 });
@@ -342,6 +354,44 @@ mod tests {
         let change = StreakManager::update_streak(&mut profile, clock.moment());
         assert_eq!(change, StreakChange::Continued);
         assert_eq!(profile.current_streak, 5);
+    }
+
+    #[test]
+    fn a_quest_day_counts_once_and_only_forward() {
+        let clock = FakeClock::at("2026-01-15T12:00:00Z");
+        let mut profile = UserProfile::new_at(clock.now());
+        let first = clock.player_day();
+        clock.advance_days(1);
+        let second = clock.player_day();
+
+        assert_eq!(
+            StreakManager::record_quest_day(&mut profile, second),
+            Some(1)
+        );
+        assert_eq!(StreakManager::record_quest_day(&mut profile, second), None);
+        assert_eq!(StreakManager::record_quest_day(&mut profile, first), None);
+        assert_eq!(profile.current_streak, 1);
+    }
+
+    #[test]
+    fn an_uncounted_quest_day_is_counted_before_a_long_gap_breaks_the_streak() {
+        let clock = FakeClock::at("2026-01-15T12:00:00Z");
+        let mut profile = UserProfile::new_at(clock.now());
+        profile.current_streak = 5;
+        profile
+            .daily_quests
+            .push(crate::testing::rewarded_quest("done"));
+        clock.advance_days(10);
+
+        let change = StreakManager::update_streak(&mut profile, clock.moment());
+
+        assert_eq!(
+            change,
+            StreakChange::Broken {
+                was_streak: 6,
+                freeze_could_not_cover_gap: false
+            }
+        );
     }
 
     #[test]
@@ -482,7 +532,7 @@ mod tests {
         profile.current_streak = 10;
         profile.streak_freeze_available = true;
         // Simulate a backwards clock: last_activity is after `now`.
-        let last_activity = clock.now() + Duration::days(1);
+        let last_activity = clock.now().plus_days(1);
         profile.last_activity = last_activity;
 
         let change = StreakManager::update_streak(&mut profile, clock.moment());
@@ -631,8 +681,7 @@ mod tests {
                 qid(&format!("quest_{i}")),
                 QuestType::CommandPractice {
                     command: ncmd("x"),
-                    target: 1,
-                    current: 0,
+                    progress: crate::testing::progress(1, 0),
                 },
                 QuestDifficulty::Easy,
             ));
@@ -675,8 +724,8 @@ mod tests {
     fn test_days_between() {
         let clock = FakeClock::at_offset("2026-03-29T12:00:00Z", 0);
         let now = clock.now();
-        let yesterday = now - Duration::days(1);
-        let week_ago = now - Duration::days(7);
+        let yesterday = now.plus_days(-1);
+        let week_ago = now.plus_days(-7);
 
         let moment = clock.moment();
         assert_eq!(StreakManager::days_between(&moment, now), 0);

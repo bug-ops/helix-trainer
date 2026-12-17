@@ -4,16 +4,17 @@
 [advisories]
 # Deny crates with security vulnerabilities
 version = 2
+# A withdrawn release or an unsound transitive crate must fail the gate, not warn
+yanked = "deny"
+unsound = "all"
 ignore = [
     # bincode is unmaintained but it's a transitive dependency of syntect
     # (bincode -> syntect -> helix-trainer); syntect is actively maintained
     # and will update when it moves off bincode
     "RUSTSEC-2025-0141",
-    # smartstring is unmaintained but it's a transitive dependency pinned by
-    # helix-core (smartstring -> helix-core -> helix-trainer); helix-core is
-    # vendored at upstream tag 25.07.1 and has no safe upgrade path off it
-    "RUSTSEC-2026-0249",
-    "RUSTSEC-2026-0543"
+    # chrono is unmaintained; helix-core 25.07.1 depends on it, so it stays in
+    # the tree while the trainer is on that tag (#692)
+    "RUSTSEC-2026-0543",
 ]
 
 [licenses]
@@ -88,7 +89,7 @@ skip = [
     # syn: 2.0.119 is used by the vast majority of the proc-macro ecosystem
     # still in-tree (darling_core, rust-i18n-macro, ratatui-macros,
     # thiserror-impl, tokio-macros, etc.); 3.0.3 is pulled solely by
-    # serde_derive 1.0.229, which has already moved to syn 3. Not
+    # serde_derive 1.0.230, which has already moved to syn 3. Not
     # collapsible until the rest of the proc-macro ecosystem follows.
     { name = "syn" },
     # thiserror/thiserror-impl: 1.0.69 via cpal's Android-only jni/ndk

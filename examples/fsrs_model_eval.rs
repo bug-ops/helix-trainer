@@ -155,6 +155,10 @@ struct Report {
     total: usize,
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "developer tool over constant inputs; a broken one must abort the run"
+)]
 fn replay(candidate: &Candidate, cards: &[Vec<Event>]) -> Report {
     let mut report = Report::default();
     for events in cards {
@@ -235,6 +239,10 @@ fn verdict(fsrs6: &Report, fsrs7: &Report) -> Verdict {
     }
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "developer tool over constant inputs; a broken one must abort the run"
+)]
 fn candidates() -> [Candidate; 3] {
     [
         Candidate {

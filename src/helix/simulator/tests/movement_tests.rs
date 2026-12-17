@@ -217,8 +217,11 @@ fn run(sim: &mut AnyModeSimulator, cmds: &[&str]) {
 fn text_and_ranges(sim: &AnyModeSimulator) -> (String, Vec<(usize, usize)>) {
     let snap = sim.to_snapshot();
     (
-        snap.content,
-        snap.selections.iter().map(|r| (r.anchor, r.head)).collect(),
+        snap.content().to_string(),
+        snap.selections()
+            .iter()
+            .map(|r| (r.anchor, r.head))
+            .collect(),
     )
 }
 
@@ -345,7 +348,7 @@ fn test_count_behavior_metadata() {
             "{cmd}"
         );
     }
-    for cmd in ["3q", "3\"ad"] {
+    for cmd in ["3Q", "3\"ad"] {
         assert_eq!(
             crate::helix::normal_command::NormalCommand::parse(cmd)
                 .unwrap()
@@ -561,7 +564,6 @@ fn test_count_behavior_ignore_set() {
         CMD_SWITCH_TO_UPPERCASE,
         CMD_FLIP_SELECTIONS,
         CMD_SELECT_MODE,
-        CMD_REPEAT,
         CMD_JOIN_LINES,
         CMD_JOIN_SELECTIONS_SPACE,
     ] {

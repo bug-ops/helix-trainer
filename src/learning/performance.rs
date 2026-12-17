@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use crate::time::Timestamp;
 use fsrs::{FSRS, MemoryState};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -323,8 +323,8 @@ pub struct CommandPerformance {
     attempts: u32,
     successes: u32,
     total_time: Duration,
-    last_review: DateTime<Utc>,
-    due: DateTime<Utc>,
+    last_review: Timestamp,
+    due: Timestamp,
     scheduled_days: u32,
 }
 
@@ -342,8 +342,8 @@ struct CardRecord {
     successes: u32,
     #[serde(with = "duration_serde")]
     total_time: Duration,
-    last_review: DateTime<Utc>,
-    due: DateTime<Utc>,
+    last_review: Timestamp,
+    due: Timestamp,
     scheduled_days: u32,
 }
 
@@ -422,7 +422,7 @@ impl super::traits::ProgressionTier for MasteryLevel {
 
 impl CommandPerformance {
     /// Creates a record for a command seen for the first time at `now`.
-    pub fn new(now: DateTime<Utc>) -> Self {
+    pub fn new(now: Timestamp) -> Self {
         Self {
             stability: Stability(0.0),
             difficulty: Difficulty::DEFAULT,
@@ -518,13 +518,13 @@ impl CommandPerformance {
 
     /// Timestamp of the last review.
     #[must_use]
-    pub fn last_review(&self) -> DateTime<Utc> {
+    pub fn last_review(&self) -> Timestamp {
         self.last_review
     }
 
     /// Timestamp when the command is next due.
     #[must_use]
-    pub fn due(&self) -> DateTime<Utc> {
+    pub fn due(&self) -> Timestamp {
         self.due
     }
 
@@ -556,17 +556,14 @@ impl CommandPerformance {
         clippy::cast_precision_loss,
         reason = "integer counters and scores stay far below 2^52, so the f64 value is exact"
     )]
-    pub fn retrievability(&self, now: DateTime<Utc>) -> f32 {
+    pub fn retrievability(&self, now: Timestamp) -> f32 {
         let Some(memory) = self.memory_state() else {
             return 1.0;
         };
         if memory.stability <= 0.0 {
             return 0.0;
         }
-        let elapsed_days = now
-            .signed_duration_since(self.last_review)
-            .num_days()
-            .max(0) as f32;
+        let elapsed_days = now.days_since(self.last_review).max(0) as f32;
         MODEL.current_retrievability(memory, elapsed_days)
     }
 
@@ -584,7 +581,7 @@ impl CommandPerformance {
 
     /// Test-only: overwrite the due timestamp to stage a scheduling scenario.
     #[cfg(test)]
-    pub(crate) fn set_due(&mut self, due: DateTime<Utc>) {
+    pub(crate) fn set_due(&mut self, due: Timestamp) {
         self.due = due;
     }
 
@@ -621,7 +618,7 @@ impl CommandPerformance {
         memory: MemoryState,
         interval: f32,
         rating: Rating,
-        now: DateTime<Utc>,
+        now: Timestamp,
     ) -> Result<(), LearningError> {
         let stability = Stability::new(memory.stability)?;
         let difficulty = Difficulty::new(memory.difficulty)?;
@@ -664,10 +661,7 @@ impl CommandPerformance {
         if self.reps == 0 {
             self.due = self.last_review; // Immediately due
         } else {
-            self.due = self
-                .last_review
-                .checked_add_signed(chrono::Duration::days(i64::from(self.scheduled_days)))
-                .unwrap_or(DateTime::<Utc>::MAX_UTC);
+            self.due = self.last_review.plus_days(i64::from(self.scheduled_days));
         }
 
         self.reps = self.reps.saturating_add(1);
@@ -825,16 +819,11 @@ impl PerformanceTracker {
         })
     }
 
-    fn elapsed_days_since_review(perf: &CommandPerformance, now: DateTime<Utc>) -> u32 {
+    fn elapsed_days_since_review(perf: &CommandPerformance, now: Timestamp) -> u32 {
         if perf.reps == 0 {
             0
         } else {
-            u32::try_from(
-                now.signed_duration_since(perf.last_review)
-                    .num_days()
-                    .max(0),
-            )
-            .unwrap_or(u32::MAX)
+            u32::try_from(now.days_since(perf.last_review).max(0)).unwrap_or(u32::MAX)
         }
     }
 
@@ -962,7 +951,7 @@ mod tests {
 
     #[test]
     fn test_new_command_defaults() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let perf = CommandPerformance::new(now);
         assert_eq!(perf.stability(), 0.0);
         assert_eq!(perf.difficulty(), DEFAULT_DIFFICULTY);
@@ -1071,7 +1060,7 @@ mod tests {
 
     #[test]
     fn due_date_saturates_instead_of_overflowing() {
-        let mut card = CommandPerformance::new(Utc::now());
+        let mut card = CommandPerformance::new(Timestamp::now());
         card.reps = 1;
         let memory = MemoryState {
             stability: 5.0,
@@ -1079,10 +1068,10 @@ mod tests {
             stability_fast: 5.0,
         };
 
-        card.update_from_next_state(memory, 36_500.0, Rating::Good, DateTime::<Utc>::MAX_UTC)
+        card.update_from_next_state(memory, 36_500.0, Rating::Good, Timestamp::MAX)
             .unwrap();
 
-        assert_eq!(card.due(), DateTime::<Utc>::MAX_UTC);
+        assert_eq!(card.due(), Timestamp::MAX);
         assert_eq!(card.reps(), 2);
     }
 
@@ -1113,20 +1102,20 @@ mod tests {
 
     #[test]
     fn mastery_avg_time_and_retrievability_are_derived_on_read() {
-        let now: DateTime<Utc> = "2026-01-15T12:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-01-15T12:00:00Z".parse().unwrap();
         let data = load(&[("h", card_json("40.0", "4.0", 4, 4))]);
         let perf = data.get(&cid("h")).unwrap();
 
         assert_eq!(perf.avg_time(), Duration::from_millis(750));
         assert_eq!(perf.mastery_level(), MasteryLevel::Master);
         assert!((perf.retrievability(now) - 1.0).abs() < 1e-6);
-        let later = perf.retrievability(now + chrono::Duration::days(100));
+        let later = perf.retrievability(now.plus_days(100));
         assert!((0.0..1.0).contains(&later));
     }
 
     #[test]
     fn failed_fsrs_update_counts_the_attempt_and_keeps_the_schedule() {
-        let mut broken = CommandPerformance::new(Utc::now());
+        let mut broken = CommandPerformance::new(Timestamp::now());
         broken.reps = 2;
         broken.state = CardState::Review;
         broken.stability = Stability(f32::NAN);
@@ -1155,7 +1144,7 @@ mod tests {
 
     #[test]
     fn out_of_domain_memory_leaves_the_card_unchanged() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut perf = CommandPerformance::new(now);
         let memory = MemoryState {
             stability: f32::INFINITY,
@@ -1353,7 +1342,7 @@ mod tests {
 
     #[test]
     fn test_memory_state_conversion() {
-        let mut perf = CommandPerformance::new(Utc::now());
+        let mut perf = CommandPerformance::new(Timestamp::now());
         assert!(perf.memory_state().is_none());
 
         perf.stability = Stability(5.0);
@@ -1368,7 +1357,7 @@ mod tests {
 
     #[test]
     fn test_mastery_level_progression() {
-        let mut perf = CommandPerformance::new(Utc::now());
+        let mut perf = CommandPerformance::new(Timestamp::now());
         assert_eq!(perf.mastery_level(), MasteryLevel::Beginner);
 
         // Simulate progression through states
@@ -1437,7 +1426,7 @@ mod tests {
         let second_last_review = tracker.performance(&cid("x")).unwrap().last_review;
         assert_eq!(second_last_review, clock.now());
         assert_eq!(
-            (second_last_review - first_last_review).num_days(),
+            second_last_review.days_since(first_last_review),
             3,
             "elapsed_days_since_review must reflect the fake clock, not wall time"
         );
@@ -1474,7 +1463,7 @@ mod tests {
     }
 
     fn solid_card() -> CommandPerformance {
-        let mut card = CommandPerformance::new(Utc::now());
+        let mut card = CommandPerformance::new(Timestamp::now());
         card.state = CardState::Review;
         card.stability = Stability(40.0);
         card.difficulty = Difficulty(4.0);
@@ -1620,7 +1609,7 @@ mod tests {
 
     #[test]
     fn again_counts_a_lapse_and_picks_learning_or_relearning() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut fresh = CommandPerformance::new(now);
         fresh
             .update_from_next_state(memory(), 1.0, Rating::Again, now)
@@ -1639,7 +1628,7 @@ mod tests {
 
     #[test]
     fn good_review_needs_a_day_of_interval_to_leave_learning() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         let mut short = CommandPerformance::new(now);
         short
             .update_from_next_state(memory(), 0.5, Rating::Good, now)
@@ -1654,7 +1643,7 @@ mod tests {
 
     #[test]
     fn hard_keeps_the_current_state_family() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         for (from, to) in [
             (CardState::New, CardState::Learning),
             (CardState::Learning, CardState::Learning),
@@ -1671,7 +1660,7 @@ mod tests {
 
     #[test]
     fn update_schedules_the_due_date_from_the_interval() {
-        let now: DateTime<Utc> = "2026-01-15T12:00:00Z".parse().unwrap();
+        let now: Timestamp = "2026-01-15T12:00:00Z".parse().unwrap();
         let mut first = CommandPerformance::new(now);
         first
             .update_from_next_state(memory(), 4.0, Rating::Good, now)
@@ -1684,7 +1673,7 @@ mod tests {
             .update_from_next_state(memory(), 4.4, Rating::Good, now)
             .unwrap();
         assert_eq!(again.scheduled_days(), 4);
-        assert_eq!(again.due(), now + chrono::Duration::days(4));
+        assert_eq!(again.due(), now.plus_days(4));
         assert_eq!(again.last_review(), now);
 
         let mut tiny = solid_card();
@@ -1695,14 +1684,14 @@ mod tests {
 
     #[test]
     fn elapsed_days_counts_whole_days_only_after_the_first_review() {
-        let now: DateTime<Utc> = "2026-01-15T12:00:00Z".parse().unwrap();
-        let mut card = CommandPerformance::new(now - chrono::Duration::days(3));
+        let now: Timestamp = "2026-01-15T12:00:00Z".parse().unwrap();
+        let mut card = CommandPerformance::new(now.plus_days(-3));
         assert_eq!(PerformanceTracker::elapsed_days_since_review(&card, now), 0);
 
         card.reps = 1;
         assert_eq!(PerformanceTracker::elapsed_days_since_review(&card, now), 3);
         assert_eq!(
-            PerformanceTracker::elapsed_days_since_review(&card, now - chrono::Duration::days(10)),
+            PerformanceTracker::elapsed_days_since_review(&card, now.plus_days(-10)),
             0
         );
     }
@@ -1853,9 +1842,9 @@ mod tests {
                     perf.stability()
                 );
                 prop_assert!(
-                    (0.0..=1.0).contains(&perf.retrievability(clock.now() + chrono::Duration::days(elapsed_days))),
+                    (0.0..=1.0).contains(&perf.retrievability(clock.now().plus_days(elapsed_days))),
                     "retrievability {} outside the documented [0, 1] probability range",
-                    perf.retrievability(clock.now() + chrono::Duration::days(elapsed_days))
+                    perf.retrievability(clock.now().plus_days(elapsed_days))
                 );
             }
         }
@@ -1863,7 +1852,7 @@ mod tests {
 
     #[test]
     fn test_record_attempt_with_saturated_counters_does_not_panic() {
-        let mut perf = CommandPerformance::new(Utc::now());
+        let mut perf = CommandPerformance::new(Timestamp::now());
         perf.attempts = u32::MAX;
         perf.successes = u32::MAX;
         perf.reps = u32::MAX;

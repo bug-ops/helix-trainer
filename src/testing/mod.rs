@@ -23,8 +23,11 @@
 //! ```
 
 pub mod app_state;
+pub mod driver;
 pub mod log_capture;
 pub mod scenario;
+
+mod play_through;
 
 // Re-export commonly used items
 pub use app_state::{
@@ -32,6 +35,7 @@ pub use app_state::{
     run_queued_effects, start_scenario_from_menu, started_minigame_data,
     test_app_state_with_scenarios, update_executing_effects,
 };
+pub use driver::AppDriver;
 pub use scenario::{
     ScenarioBuilder, default_test_scenario, test_scenario_with_difficulty, test_scenario_with_id,
 };
@@ -40,7 +44,20 @@ use crate::config::json_store::QuarantineError;
 use crate::config::{CursorRange, CursorSpec, Pos};
 use crate::gamification::{PreviousCopy, QuarantineOutcome};
 use crate::ids::{CommandId, NormalizedCommand, QuestId, ScenarioId};
+use crate::time::{Moment, Zone};
 use crate::ui::state::Quarantine;
+
+/// A counted quest goal with `current` of `target` done.
+///
+/// # Panics
+///
+/// Panics if `target` is zero.
+pub fn progress(target: u32, current: u32) -> crate::gamification::Progress {
+    let target = std::num::NonZeroU32::new(target).expect("non-zero target");
+    let mut progress = crate::gamification::Progress::new(target);
+    progress.advance(current);
+    progress
+}
 
 /// A single-cursor [`CursorSpec`] at `(row, col)`, panicking on an out-of-range fixture.
 ///
@@ -62,10 +79,16 @@ fn pos(row: usize, col: usize) -> Pos {
     Pos::try_from([row, col]).expect("valid position fixture")
 }
 
-/// The player's current day in the system's local zone.
+/// `instant` in a fixed zero-offset zone, so tests do not depend on the machine's `TZ`.
+#[must_use]
+pub fn moment(instant: crate::time::Timestamp) -> Moment {
+    Moment::new(instant, Zone::UTC)
+}
+
+/// The current day in the fixed zone of [`moment`].
 #[must_use]
 pub fn today() -> crate::time::PlayerDay {
-    crate::time::Moment::local(chrono::Utc::now()).day()
+    moment(crate::time::Timestamp::now()).day()
 }
 
 /// An easy quest with an explicit XP reward, for tests that assert exact XP.
@@ -87,8 +110,7 @@ pub fn rewarded_quest(id: &str) -> crate::gamification::Quest {
     let mut quest = quest(
         qid(id),
         crate::gamification::QuestType::ScenarioCompletion {
-            target: 1,
-            current: 1,
+            progress: crate::testing::progress(1, 1),
         },
         25,
     );

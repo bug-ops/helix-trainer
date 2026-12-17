@@ -157,7 +157,7 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         editing::switch_to_uppercase,
     ));
 
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("replace_with_yanked")),
             CMD_REPLACE_WITH_YANKED,
@@ -298,8 +298,7 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
     registry.register(Command::new(
         CommandMetadata::new(Binding::TrainerAlias, CMD_REPEAT, Category::Editing)
             .with_summary("Repeat last insert")
-            .with_help("Repeat the last Insert session.")
-            .with_count_behavior(CountBehavior::Ignore),
+            .with_help("Repeat the last Insert session."),
         |_sim| Ok(()), // Handled specially by execute_command_any_mode
     ));
 

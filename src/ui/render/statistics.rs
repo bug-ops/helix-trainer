@@ -3,6 +3,7 @@
 use crate::constants::PROGRESS_BAR_WIDTH;
 use crate::learning::{Analytics, MasteryLevel, MasterySummary, ScenarioMastery};
 use crate::ui::state::AppState;
+use crate::ui::text;
 use ratatui::{
     Frame,
     layout::{Alignment, Constraint, Direction, Layout},
@@ -131,7 +132,7 @@ fn render_command_mastery_section(lines: &mut Vec<Line<'static>>, state: &AppSta
     ] {
         render_mastery_bar(
             lines,
-            &mastery_level_label(level),
+            &text::mastery_level(level),
             mastery_level_count(&summary, level),
             total,
             color,
@@ -530,16 +531,6 @@ fn render_arcade_statistics(lines: &mut Vec<Line<'static>>, state: &AppState) {
     ]));
 }
 
-fn mastery_level_label(level: MasteryLevel) -> String {
-    match level {
-        MasteryLevel::Master => t!("mastery.master"),
-        MasteryLevel::Advanced => t!("mastery.advanced"),
-        MasteryLevel::Intermediate => t!("mastery.intermediate"),
-        MasteryLevel::Beginner => t!("mastery.beginner"),
-    }
-    .to_string()
-}
-
 fn mastery_level_count(summary: &MasterySummary, level: MasteryLevel) -> usize {
     match level {
         MasteryLevel::Master => summary.master,
@@ -600,7 +591,7 @@ mod tests {
             MasteryLevel::Intermediate,
             MasteryLevel::Beginner,
         ] {
-            assert_eq!(mastery_level_label(level), level.name());
+            assert_eq!(text::mastery_level(level), level.name());
         }
         for level in [
             ScenarioMastery::Mastered,

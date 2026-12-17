@@ -1,4 +1,5 @@
-//! The golden table: cases recorded from a real `hx` and replayed here.
+//! The golden table and the known divergences: what the differential runs against
+//! a real `hx` compare with.
 //!
 //! One TOML table holds every recorded case. The library differential test
 //! replays them in the simulator, and `examples/hx_differential.rs` replays
@@ -7,6 +8,7 @@
 
 use super::{AnyModeSimulator, Language, error::SimulatorError};
 use crate::grammar::commands::{CMD_CHANGE, CMD_DELETE_SELECTION, CMD_ESCAPE};
+use crate::ids::ScenarioId;
 use serde::{Deserialize, Serialize};
 
 /// What is typed after a case's keys to make their effect visible.
@@ -99,9 +101,129 @@ impl GoldenTable {
     }
 }
 
+/// One scenario whose solution is allowed to end differently in `hx`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnownDivergence {
+    /// The scenario that diverges.
+    pub id: ScenarioId,
+    /// What differs and why it is accepted.
+    pub reason: String,
+    /// The issue that tracks removing the divergence.
+    pub issue: String,
+}
+
+/// The allowlist of `hx_known_divergences.toml`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnownDivergences {
+    #[serde(default, rename = "divergence")]
+    entries: Vec<KnownDivergence>,
+}
+
+/// What one replayed scenario means for the run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict<'a> {
+    /// `hx` and the simulator agree and nothing says otherwise.
+    Agrees,
+    /// They differ as the allowlist says.
+    Known(&'a KnownDivergence),
+    /// They differ and no entry explains it.
+    Unexplained,
+    /// They agree, so the entry has to go.
+    Stale(&'a KnownDivergence),
+}
+
+impl Verdict<'_> {
+    /// Whether this verdict fails the run.
+    #[must_use]
+    pub fn is_failure(self) -> bool {
+        matches!(self, Self::Unexplained | Self::Stale(_))
+    }
+}
+
+impl KnownDivergences {
+    /// Parse the allowlist from its TOML text.
+    ///
+    /// # Errors
+    ///
+    /// Returns the TOML error when the text is not a valid allowlist.
+    pub fn parse(source: &str) -> Result<Self, toml::de::Error> {
+        toml::from_str(source)
+    }
+
+    /// Judge the scenario `id`, whose two results were equal or not.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::helix::goldens::{KnownDivergences, Verdict};
+    /// use helix_trainer::ids::ScenarioId;
+    ///
+    /// let known = KnownDivergences::default();
+    /// let id = ScenarioId::parse("delete_line_001")?;
+    /// assert_eq!(known.judge(&id, false), Verdict::Unexplained);
+    /// # Ok::<(), helix_trainer::ids::IdError>(())
+    /// ```
+    #[must_use]
+    pub fn judge(&self, id: &ScenarioId, agrees: bool) -> Verdict<'_> {
+        match (self.entries.iter().find(|entry| &entry.id == id), agrees) {
+            (None, true) => Verdict::Agrees,
+            (None, false) => Verdict::Unexplained,
+            (Some(entry), true) => Verdict::Stale(entry),
+            (Some(entry), false) => Verdict::Known(entry),
+        }
+    }
+
+    /// Entries naming none of the `replayed` scenarios; each is stale.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::helix::goldens::KnownDivergences;
+    ///
+    /// let known = KnownDivergences::parse(
+    ///     "[[divergence]]\nid = \"gone\"\nreason = \"r\"\nissue = \"#1\"\n",
+    /// )?;
+    /// assert_eq!(known.unmatched(&[]).count(), 1);
+    /// # Ok::<(), toml::de::Error>(())
+    /// ```
+    pub fn unmatched<'a>(
+        &'a self,
+        replayed: &'a [ScenarioId],
+    ) -> impl Iterator<Item = &'a KnownDivergence> {
+        self.entries
+            .iter()
+            .filter(|entry| !replayed.contains(&entry.id))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_allowlist_explains_only_a_difference_of_a_listed_scenario() {
+        let known =
+            KnownDivergences::parse("[[divergence]]\nid = \"a\"\nreason = \"r\"\nissue = \"#1\"\n")
+                .unwrap();
+        let (listed, other) = (
+            ScenarioId::parse("a").unwrap(),
+            ScenarioId::parse("b").unwrap(),
+        );
+        assert_eq!(known.judge(&other, true), Verdict::Agrees);
+        assert_eq!(known.judge(&other, false), Verdict::Unexplained);
+        std::assert_matches!(known.judge(&listed, false), Verdict::Known(_));
+        assert!(known.judge(&listed, true).is_failure());
+        assert_eq!(known.unmatched(std::slice::from_ref(&other)).count(), 1);
+        assert_eq!(known.unmatched(std::slice::from_ref(&listed)).count(), 0);
+    }
+
+    #[test]
+    fn the_committed_allowlist_parses() {
+        let source = include_str!("simulator/tests/hx_known_divergences.toml");
+        KnownDivergences::parse(source).unwrap();
+    }
 
     #[test]
     fn a_table_round_trips_through_toml() {

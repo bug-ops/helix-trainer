@@ -6,10 +6,14 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 use crate::grammar::commands::{CMD_GOTO_NEXT_PARAGRAPH, CMD_GOTO_PREV_PARAGRAPH};
 
+use super::count::apply_count;
 use super::{InputHandler, KeyHandler, execute_registered};
 use crate::input::typestate::{
     handler_result::HandlerResult,
-    state_types::{UnmatchedNextPending, UnmatchedPrevPending},
+    state_types::{
+        CountedUnmatchedNextPending, CountedUnmatchedPrevPending, UnmatchedNextPending,
+        UnmatchedPrevPending,
+    },
 };
 
 // ============================================================================
@@ -51,5 +55,23 @@ impl InputHandler<UnmatchedNextPending> for KeyHandler {
             // Other keys - cancel (not recognized)
             _ => HandlerResult::Cancel,
         }
+    }
+}
+
+impl InputHandler<CountedUnmatchedPrevPending> for KeyHandler {
+    fn handle_key(state: &CountedUnmatchedPrevPending, key: KeyEvent) -> HandlerResult {
+        apply_count(
+            state.count,
+            KeyHandler::handle_key(&UnmatchedPrevPending, key),
+        )
+    }
+}
+
+impl InputHandler<CountedUnmatchedNextPending> for KeyHandler {
+    fn handle_key(state: &CountedUnmatchedNextPending, key: KeyEvent) -> HandlerResult {
+        apply_count(
+            state.count,
+            KeyHandler::handle_key(&UnmatchedNextPending, key),
+        )
     }
 }

@@ -10,7 +10,7 @@
 
 use helix_core::ChangeSet;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Segment {
     rank: u32,
     changes: ChangeSet,
@@ -21,7 +21,7 @@ struct Segment {
 ///
 /// The result is the same as composing the changes one after the other: each
 /// change applies to the document the previous one produced.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct ComposedChanges {
     segments: Vec<Segment>,
 }

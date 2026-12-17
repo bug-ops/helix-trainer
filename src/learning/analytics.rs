@@ -1,5 +1,5 @@
 use super::performance::{MasteryLevel, PerformanceTracker};
-use chrono::{DateTime, Utc};
+use crate::time::Timestamp;
 
 /// Summary of mastery distribution across all commands
 #[derive(Debug, Clone)]
@@ -116,8 +116,8 @@ impl Analytics {
     pub fn get_progress_over_time(
         tracker: &PerformanceTracker,
         days: u32,
-        now: DateTime<Utc>,
-    ) -> Vec<(DateTime<Utc>, f64)> {
+        now: Timestamp,
+    ) -> Vec<(Timestamp, f64)> {
         if days == 0 {
             return Vec::new();
         }
@@ -131,9 +131,7 @@ impl Analytics {
 
         (0..=days)
             .map(|day| {
-                let timestamp = now
-                    .checked_sub_signed(chrono::Duration::days(i64::from(days.saturating_sub(day))))
-                    .unwrap_or(DateTime::<Utc>::MIN_UTC);
+                let timestamp = now.plus_days(i64::from(day).saturating_sub(i64::from(days)));
                 let avg_stability = step * f64::from(day);
                 (timestamp, avg_stability)
             })
@@ -297,7 +295,7 @@ mod tests {
     fn test_progress_over_time_zero_days() {
         let tracker = setup_tracker_with_varied_mastery();
 
-        let progress = Analytics::get_progress_over_time(&tracker, 0, Utc::now());
+        let progress = Analytics::get_progress_over_time(&tracker, 0, Timestamp::now());
         assert!(progress.is_empty());
     }
 
@@ -306,7 +304,7 @@ mod tests {
         let tracker = setup_tracker_with_varied_mastery();
 
         let days = 7;
-        let progress = Analytics::get_progress_over_time(&tracker, days, Utc::now());
+        let progress = Analytics::get_progress_over_time(&tracker, days, Timestamp::now());
 
         // Should have days+1 points (including day 0)
         assert_eq!(progress.len(), (days + 1) as usize);
@@ -326,7 +324,7 @@ mod tests {
     fn test_progress_over_time_growth() {
         let tracker = setup_tracker_with_varied_mastery();
 
-        let progress = Analytics::get_progress_over_time(&tracker, 5, Utc::now());
+        let progress = Analytics::get_progress_over_time(&tracker, 5, Timestamp::now());
 
         // First point should be 0 (simulated start)
         assert_eq!(progress[0].1, 0.0);

@@ -10,10 +10,11 @@ use super::handlers::{InputHandler, KeyHandler};
 use super::input_state::InputState;
 use super::state_types::{
     BaseState, CommandLinePending, CountPending, CountedFindCharPending, CountedGotoPending,
-    FindCharPending, GotoPending, MatchPending, RegexPromptPending, RegisterOpPending,
-    RegisterPending, ReplaceCharPending, SurroundAddPending, SurroundDeletePending,
-    SurroundReplaceFromPending, SurroundReplaceToPending, TextObjectAroundPending,
-    TextObjectInsidePending, UnmatchedNextPending, UnmatchedPrevPending, ViewPending,
+    CountedUnmatchedNextPending, CountedUnmatchedPrevPending, FindCharPending, GotoPending,
+    MatchPending, RegexPromptPending, RegisterOpPending, RegisterPending, ReplaceCharPending,
+    SurroundAddPending, SurroundDeletePending, SurroundReplaceFromPending,
+    SurroundReplaceToPending, TextObjectAroundPending, TextObjectInsidePending,
+    UnmatchedNextPending, UnmatchedPrevPending, ViewPending,
 };
 use crate::helix::normal_command::NormalCommand;
 use crate::helix::register::Register;
@@ -112,6 +113,12 @@ impl InputStateMachine {
             }
             InputState::UnmatchedPrevPending => KeyHandler::handle_key(&UnmatchedPrevPending, key),
             InputState::UnmatchedNextPending => KeyHandler::handle_key(&UnmatchedNextPending, key),
+            InputState::CountedUnmatchedPrevPending { count } => {
+                KeyHandler::handle_key(&CountedUnmatchedPrevPending { count: *count }, key)
+            }
+            InputState::CountedUnmatchedNextPending { count } => {
+                KeyHandler::handle_key(&CountedUnmatchedNextPending { count: *count }, key)
+            }
         };
 
         // Update state based on result - move values instead of cloning

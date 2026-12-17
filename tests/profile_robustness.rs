@@ -1,10 +1,9 @@
 //! Property test over mutated profile documents (specs/data-and-runtime-hardening, FR-131).
 //!
 //! A valid profile JSON gets integer leaves replaced by extreme values, date leaves replaced by
-//! the chrono limits and unknown fields added. Whenever the result still loads, every
+//! the limits of the earlier date library and unknown fields added. Whenever the result still loads, every
 //! consumer of loaded data runs on it; none may panic.
 
-use chrono::{DateTime, Utc};
 use helix_trainer::gamification::{
     AchievementEngine, AchievementId, ProfileStorage, QuestGenerator, QuestTemplateRegistry,
     StreakManager, UserProfile,
@@ -12,16 +11,23 @@ use helix_trainer::gamification::{
 use helix_trainer::ids::{CommandId, ScenarioId};
 use helix_trainer::learning::AttemptOutcome;
 use helix_trainer::learning::PerformanceTracker;
+use helix_trainer::time::Timestamp;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::time::Duration;
 
+/// `instant` in a fixed zero-offset zone, independent of the machine's `TZ`.
+fn moment(instant: helix_trainer::time::Timestamp) -> helix_trainer::time::Moment {
+    let zone = helix_trainer::time::Zone::UTC;
+    helix_trainer::time::Moment::new(instant, zone)
+}
+
 const PERFORMANCE_FIXTURE: &str = include_str!("fixtures/fsrs6_profile_performance.json");
 
 fn base_profile() -> UserProfile {
     let mut profile = UserProfile::new();
-    let now = Utc::now();
+    let now = Timestamp::now();
     profile.add_xp(1_500);
     profile.set_scenarios_completed(7);
     profile.set_current_streak(3);
@@ -29,19 +35,15 @@ fn base_profile() -> UserProfile {
     profile.scenario_history_mut().record_completion(
         &ScenarioId::parse("delete_line_001").unwrap(),
         100,
+        helix_trainer::learning::CompletionQuality::Perfect,
         50,
-        helix_trainer::time::Moment::local(now),
+        moment(now),
     );
     profile.unlock_achievement(AchievementId::FirstPerfect);
     profile.set_performance_data(serde_json::from_str(PERFORMANCE_FIXTURE).unwrap());
     let registry = QuestTemplateRegistry::from_embedded("en").unwrap();
     profile.set_daily_quests(
-        QuestGenerator::generate_quests(
-            &profile,
-            &registry,
-            helix_trainer::time::Moment::local(now).day(),
-        )
-        .quests,
+        QuestGenerator::generate_quests(&profile, &registry, moment(now).day()).quests,
     );
     profile
 }
@@ -51,7 +53,7 @@ fn leaf_pointers(value: &Value) -> Vec<(String, bool)> {
     fn walk(value: &Value, pointer: &mut String, out: &mut Vec<(String, bool)>) {
         match value {
             Value::Number(n) if n.is_u64() || n.is_i64() => out.push((pointer.clone(), false)),
-            Value::String(s) if s.parse::<DateTime<Utc>>().is_ok() => {
+            Value::String(s) if s.parse::<Timestamp>().is_ok() => {
                 out.push((pointer.clone(), true));
             }
             Value::Array(items) => {
@@ -90,13 +92,13 @@ fn extreme_number(selector: usize) -> Value {
     }
 }
 
+/// The ends of the range an earlier build could write; both lie beyond this build's.
 fn extreme_date(selector: usize) -> Value {
-    let date = if selector.is_multiple_of(2) {
-        DateTime::<Utc>::MIN_UTC
+    if selector.is_multiple_of(2) {
+        json!("-262143-01-01T00:00:00Z")
     } else {
-        DateTime::<Utc>::MAX_UTC
-    };
-    serde_json::to_value(date).unwrap()
+        json!("+262142-12-31T23:59:59.999999999Z")
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -129,9 +131,9 @@ fn mutate(document: &mut Value, mutations: &[Mutation], unknown_fields: usize) {
 fn exercise_consumers(mut profile: UserProfile, clock_selector: usize) {
     let level_before = profile.level();
     let now = match clock_selector % 3 {
-        0 => Utc::now(),
-        1 => DateTime::<Utc>::MIN_UTC,
-        _ => DateTime::<Utc>::MAX_UTC,
+        0 => Timestamp::now(),
+        1 => Timestamp::MIN,
+        _ => Timestamp::MAX,
     };
     let registry = QuestTemplateRegistry::from_embedded("en").unwrap();
     let mut tracker = PerformanceTracker::from_stats(profile.performance_data().clone());
@@ -154,22 +156,24 @@ fn exercise_consumers(mut profile: UserProfile, clock_selector: usize) {
     profile.scenario_history_mut().record_completion(
         &id,
         u32::MAX,
+        helix_trainer::learning::CompletionQuality::from_score(u32::MAX, 100),
         u64::MAX,
-        helix_trainer::time::Moment::local(now),
+        moment(now),
     );
     profile.scenario_history_mut().record_completion(
         &id,
         100,
+        helix_trainer::learning::CompletionQuality::Perfect,
         u64::MAX,
-        helix_trainer::time::Moment::local(now),
+        moment(now),
     );
 
-    StreakManager::update_streak(&mut profile, helix_trainer::time::Moment::local(now));
+    StreakManager::update_streak(&mut profile, moment(now));
     AchievementEngine::check_and_unlock(&mut profile, &tracker);
     let generated = QuestGenerator::generate_quests(
         &profile,
         &registry,
-        helix_trainer::time::Moment::local(chrono::Utc::now()).day(),
+        moment(helix_trainer::time::Timestamp::now()).day(),
     );
     assert!(!generated.quests.is_empty());
     assert_eq!(

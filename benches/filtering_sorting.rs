@@ -19,11 +19,20 @@ use helix_trainer::ids::{NormalizedCommand, ScenarioId};
 use std::collections::HashSet;
 use std::hint::black_box;
 
+#[expect(
+    clippy::expect_used,
+    reason = "benchmark fixtures are constants; a broken one must abort the run"
+)]
 fn cursor_at(row: usize, col: usize) -> CursorSpec {
     CursorSpec::Point(Pos::try_from([row, col]).expect("valid position fixture"))
 }
 
 // Helper: Create a test scenario
+#[expect(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "benchmark fixtures are constants; a broken one must abort the run"
+)]
 fn create_scenario(
     id: &str,
     name: &str,
@@ -107,8 +116,12 @@ fn create_profile_with_completions(scenario_ids: &[ScenarioId]) -> UserProfile {
             profile.scenario_history_mut().record_completion(
                 scenario_id,
                 100,
+                helix_trainer::learning::CompletionQuality::Perfect,
                 50,
-                helix_trainer::time::Moment::local(chrono::Utc::now()),
+                helix_trainer::time::Moment::new(
+                    helix_trainer::time::Timestamp::UNIX_EPOCH,
+                    helix_trainer::time::Zone::UTC,
+                ),
             );
         }
     }
@@ -140,6 +153,10 @@ fn bench_collection_creation(c: &mut Criterion) {
 // Benchmark: Filtering Operations
 // =============================================================================
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "benchmark fixtures are constants; a broken one must abort the run"
+)]
 fn bench_filter_by_category(c: &mut Criterion) {
     let mut group = c.benchmark_group("filter_by_category");
 
@@ -175,6 +192,10 @@ fn bench_filter_by_category(c: &mut Criterion) {
     group.finish();
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "benchmark fixtures are constants; a broken one must abort the run"
+)]
 fn bench_filter_by_difficulty(c: &mut Criterion) {
     let mut group = c.benchmark_group("filter_by_difficulty");
 
@@ -242,6 +263,10 @@ fn bench_filter_by_completion(c: &mut Criterion) {
     group.finish();
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "benchmark fixtures are constants; a broken one must abort the run"
+)]
 fn bench_filter_multi_criteria(c: &mut Criterion) {
     let mut group = c.benchmark_group("filter_multi_criteria");
 
@@ -460,6 +485,11 @@ fn bench_sort_reverse_sorted(c: &mut Criterion) {
     });
 }
 
+#[expect(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "benchmark fixtures are constants; a broken one must abort the run"
+)]
 fn bench_filter_no_matches(c: &mut Criterion) {
     c.bench_function("filter_no_matches", |b| {
         b.iter_batched(
@@ -613,6 +643,10 @@ fn bench_menu_render_simulation(c: &mut Criterion) {
 // Benchmark: Complete Workflows
 // =============================================================================
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "benchmark fixtures are constants; a broken one must abort the run"
+)]
 fn bench_filter_sort_access_workflow(c: &mut Criterion) {
     c.bench_function("filter_sort_access_workflow", |b| {
         b.iter_batched(
@@ -657,6 +691,10 @@ fn bench_filter_sort_access_workflow(c: &mut Criterion) {
     });
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "benchmark fixtures are constants; a broken one must abort the run"
+)]
 fn bench_repeated_filter_changes(c: &mut Criterion) {
     c.bench_function("repeated_filter_changes", |b| {
         b.iter_batched(

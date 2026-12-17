@@ -619,3 +619,123 @@ fn test_ctrl_c_toggle_comments_on_task_screen_keeps_the_selection_valid() {
     };
     assert_eq!(task_data.session.playable().current_content(), "a\n");
 }
+
+/// #717: `m i m` and `m a m` select the closest surrounding pair from the keyboard
+#[test]
+fn test_match_closest_pair_is_reachable_from_the_keyboard() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use helix_trainer::ui::handle_key_event;
+
+    for (keys, expected) in [("lllmimd", "f()"), ("lllmamd", "f")] {
+        let scenario = create_test_scenario(
+            "test_closest_pair",
+            "f(abcd)",
+            Pos::new(0, 0),
+            "unreachable",
+            Pos::new(0, 0),
+        );
+        let mut state = create_test_app_state(vec![scenario]);
+        start_scenario_from_menu(&mut state, 0).unwrap();
+
+        for key in keys.chars() {
+            let event = KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE);
+            if let Some(message) = handle_key_event(event, &state) {
+                update(&mut state, message).unwrap();
+            }
+        }
+
+        let TypedScreen::Task(task_data) = &state.screen else {
+            panic!("expected the task screen");
+        };
+        assert_eq!(
+            task_data.session.playable().current_content(),
+            expected,
+            "{keys}"
+        );
+    }
+}
+
+/// #716: a count reaches `p` and `R` inside one edit, so one `u` removes all of it
+#[test]
+fn test_counted_paste_and_replace_apply_the_count_in_one_edit() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use helix_trainer::ui::handle_key_event;
+
+    for (keys, expected) in [
+        ("ey2R", "abab cd"),
+        ("ey2p", "ababab cd"),
+        ("ey2pu", "ab cd"),
+    ] {
+        let scenario = create_test_scenario(
+            "test_counted_paste",
+            "ab cd",
+            Pos::new(0, 0),
+            "unreachable",
+            Pos::new(0, 0),
+        );
+        let mut state = create_test_app_state(vec![scenario]);
+        start_scenario_from_menu(&mut state, 0).unwrap();
+
+        for key in keys.chars() {
+            let event = KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE);
+            if let Some(message) = handle_key_event(event, &state) {
+                update(&mut state, message).unwrap();
+            }
+        }
+
+        let TypedScreen::Task(task_data) = &state.screen else {
+            panic!("expected the task screen");
+        };
+        assert_eq!(
+            task_data.session.playable().current_content(),
+            expected,
+            "{keys}"
+        );
+    }
+}
+
+/// #716: a counted command either repeats or ignores the count, as in Helix; never cancels.
+#[test]
+fn test_counted_commands_from_the_keyboard() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use helix_trainer::ui::handle_key_event;
+
+    let paragraphs = "a\n\nb\n\nc";
+    for (setup, cursor, keys, expected) in [
+        ("ab cd", Pos::new(0, 0), "ey2P", "ababab cd"),
+        ("ab cd", Pos::new(0, 0), "w2;d", "abcd"),
+        ("ab cd", Pos::new(0, 0), "2%d", ""),
+        ("ab cd", Pos::new(0, 0), "w2_d", " cd"),
+        ("(ab)", Pos::new(0, 0), "2mmd", "(ab"),
+        ("aa\nbb\ncc", Pos::new(0, 0), "2ged", "aa\nbb\nc"),
+        // hx 25.07.1 leaves the last paragraph; `[pd` without a count leaves "a\n\nc"
+        (paragraphs, Pos::new(4, 0), "2[pd", "c"),
+        ("ab cd", Pos::new(0, 0), "w2ms(", "(ab )cd"),
+    ] {
+        let scenario = create_test_scenario(
+            "test_counted_commands",
+            setup,
+            cursor,
+            "unreachable",
+            Pos::new(0, 0),
+        );
+        let mut state = create_test_app_state(vec![scenario]);
+        start_scenario_from_menu(&mut state, 0).unwrap();
+
+        for key in keys.chars() {
+            let event = KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE);
+            if let Some(message) = handle_key_event(event, &state) {
+                update(&mut state, message).unwrap();
+            }
+        }
+
+        let TypedScreen::Task(task_data) = &state.screen else {
+            panic!("expected the task screen");
+        };
+        assert_eq!(
+            task_data.session.playable().current_content(),
+            expected,
+            "{keys}"
+        );
+    }
+}

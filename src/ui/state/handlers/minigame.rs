@@ -5,18 +5,21 @@ use std::sync::Arc;
 use super::SessionInput;
 use super::apply_quest_event;
 use super::key_history;
+use super::notify_progress;
 use super::quests::{QuestXpAward, quest_command};
 use crate::config::Scenario;
 use crate::error::UserError;
-use crate::game::services::ScenarioCompletionService;
+use crate::game::services::{CompletionRecord, CompletionXp, ScenarioCompletionService};
 use crate::gamification::XPCalculator;
 use crate::helix::ModeKind;
 use crate::input::resolve::{Resolution, resolve_keys};
-use crate::learning::{AttemptOutcome, PerformanceTracker};
-use crate::minigame::MiniGameSession;
+use crate::learning::PerformanceTracker;
+use crate::minigame::{MiniGameMode, MiniGameSession};
 use crate::sound::SoundEffect;
+use crate::time::MonotonicClock;
 use crate::ui::notification::{Notification, NotificationType};
 use crate::ui::state::Effect;
+use crate::ui::state::run_daily_checkpoint;
 use crate::ui::state::{
     AppState, GameState, HandlerContext, HandlerOutcome, InputStateAccess, MiniGameData,
     ModeSelectionData, QuestEvent, TypedScreen,
@@ -33,12 +36,15 @@ use crate::ui::state::{
 /// * `tracker` - Optional reference to performance tracker for FSRS weighting.
 ///   If provided, a clone is taken for the session's internal use.
 ///
+/// * `clock` - The app's monotonic clock, which times the run
+///
 /// # Returns
 ///
 /// The started session, or `None` if no scenarios are available.
 pub(in crate::ui::state) fn create_minigame_session(
     game: &GameState,
     tracker: Option<&PerformanceTracker>,
+    clock: Arc<dyn MonotonicClock>,
 ) -> Option<MiniGameSession> {
     let scenarios: Vec<Scenario> = game
         .scenario_collection
@@ -51,7 +57,12 @@ pub(in crate::ui::state) fn create_minigame_session(
         return None;
     }
 
-    let mut session = MiniGameSession::new(Arc::new(scenarios), tracker.cloned());
+    let mut session = MiniGameSession::with_clock(
+        Arc::new(scenarios),
+        tracker.cloned(),
+        MiniGameMode::default(),
+        clock,
+    );
     session.start(); // Begin countdown
     Some(session)
 }
@@ -99,14 +110,6 @@ fn execute_minigame_command(
         SessionInput::Insert(input) => session.apply_insert(input)?,
     }
 
-    // Only a typed Normal-mode command counts as command practice; Insert-mode text does not.
-    let mut quest_award = QuestXpAward::default();
-    if let SessionInput::Command(command) = input
-        && let Some(normalized) = quest_command(command)
-    {
-        quest_award.absorb(apply_quest_event(state, QuestEvent::CommandExecuted(normalized)).award);
-    }
-
     // Re-borrow session after state modification
     let Some(session) = state
         .screen
@@ -119,80 +122,60 @@ fn execute_minigame_command(
     // Check for completion
     let mut scenario_xp = 0u64;
     let mut scenario_leveled_up = false;
-    if session.check_completion() {
+    let solved = session
+        .check_completion()
+        .then(|| session.current_scenario())
+        .flatten()
+        .map(|scenario| {
+            let record =
+                CompletionRecord::new(scenario.scenario(), scenario.actions(), scenario.elapsed());
+            (record, session.stats().streak())
+        });
+    // A solved scenario starts a new day before any of its quest events
+    if solved.is_some() {
+        let now = state.progress.moment();
+        run_daily_checkpoint(state, now);
+    }
+
+    // Only a typed Normal-mode command counts as command practice; Insert-mode text does not.
+    let mut quest_award = QuestXpAward::default();
+    if let SessionInput::Command(command) = input
+        && let Some(normalized) = quest_command(command)
+    {
+        quest_award.absorb(apply_quest_event(state, QuestEvent::CommandExecuted(normalized)).award);
+    }
+
+    if let Some((record, current_streak)) = solved {
         // Play success sound
         state
             .ui
             .effects
             .push(Effect::Play(SoundEffect::ScenarioComplete));
 
-        // Get current streak before advancing
-        let current_streak = session.stats().streak();
+        quest_award.absorb(
+            apply_quest_event(
+                state,
+                QuestEvent::ScenarioCompleted {
+                    id: record.scenario_id().clone(),
+                    duration: record.duration(),
+                },
+            )
+            .award,
+        );
 
-        // Record to FSRS before advancing (only if we have actions)
-        if let Some(scenario) = session.current_scenario() {
-            if !scenario.actions().is_empty() {
-                let tracker = &mut state.progress.performance_tracker;
-                session.record_to_fsrs(tracker, AttemptOutcome::Succeeded);
-            }
-
-            // Update quest progress for scenario completion (shared function)
-            let duration = scenario.elapsed();
-            let scenario_id = scenario.scenario().id.clone();
-            let scenario_difficulty = scenario.scenario().metadata.difficulty;
-            let optimal_count = scenario.scenario().scoring.optimal_count.get();
-            let actual_count = scenario.action_count().max(1);
-            // Efficiency-only, matching Training's `is_perfect` definition. This is
-            // deliberately looser than `PerformanceTier::Perfect` (efficiency AND
-            // time_ratio < 0.5) used for the in-round combo badge, so a completion
-            // the arcade UI only ever badges "Excellent" can still unlock
-            // FirstPerfect/Perfect10.
-            let is_perfect = actual_count <= optimal_count;
-
-            quest_award.absorb(
-                apply_quest_event(
-                    state,
-                    QuestEvent::ScenarioCompleted {
-                        id: scenario_id,
-                        duration,
-                    },
-                )
-                .award,
-            );
-
-            // Update mastery/perfect/completion counters the same way the training-mode
-            // completion path (`record_scenario_completion`) does, so
-            // Perfect10/Perfect100/Centurion/Veteran/Legend are reachable from arcade too.
-            ScenarioCompletionService::update_profile_counters(
-                &mut state.progress.profile,
-                is_perfect,
-            );
-
-            // Track exploration/speed signals for achievements (SpeedDemon, Speedrunner,
-            // Flash, Polyglot). Base per-difficulty budget, not the level-scaled arcade
-            // time_limit - see `speed_time_ratio`'s doc comment for why the two modes
-            // share one definition of "speed" instead of computing it independently.
-            ScenarioCompletionService::track_speed_and_difficulty(
-                &mut state.progress.profile,
-                duration,
-                scenario_difficulty,
-            );
-        }
-
-        // Check and unlock any achievements newly satisfied by this completion
-        // (mastery/exploration/speed counters all just changed above)
-        for event in ScenarioCompletionService::check_and_notify_achievements(
-            &mut state.progress.profile,
-            &state.progress.performance_tracker,
-        ) {
-            state.ui.notifications.push(event.into());
-        }
-
-        // Award XP for scenario completion in arcade mode
         // Base XP per scenario + bonus per streak level (encourages maintaining streaks)
         scenario_xp = XPCalculator::arcade_scenario_xp(current_streak);
-        let profile = &mut state.progress.profile;
-        scenario_leveled_up = profile.add_xp(scenario_xp);
+        let now = state.progress.moment();
+        let outcome = ScenarioCompletionService::record(
+            &mut state.progress.profile,
+            &state.progress.scheduler,
+            &mut state.progress.performance_tracker,
+            &record,
+            CompletionXp::Fixed(scenario_xp),
+            now,
+        );
+        scenario_leveled_up = outcome.leveled_up;
+        notify_progress(&mut state.ui, outcome.mastery_changes, outcome.achievements);
 
         // Re-borrow session after state modification
         if let Some(session) = state
@@ -219,7 +202,7 @@ fn execute_minigame_command(
 
     // Each `add_xp` call only reports whether *that* call crossed a level boundary, so
     // OR the scenario-completion and quest-completion outcomes together (mirrors the
-    // training-mode path in `record_scenario_completion`). Unlike that training-mode
+    // training-mode path in `finish_completion`). Unlike that training-mode
     // path, this doesn't pair the notification with `save_immediate()` - arcade only
     // persists at game over, so a mid-session level-up is not durable until then.
     let leveled_up = scenario_leveled_up || quest_award.leveled_up;
@@ -318,10 +301,14 @@ pub(in crate::ui::state) fn handle_minigame_session_timeout(state: &mut AppState
 
 /// Handle advancing to next scenario (after transition delay)
 pub(in crate::ui::state) fn handle_minigame_next_scenario(state: &mut AppState) -> HandlerOutcome {
-    if let Some(session) = state.minigame_session_mut()
-        && let Err(e) = session.complete_transition()
-    {
-        tracing::warn!("Failed to load next mini-game scenario: {:?}", e);
+    let run_just_ended = state.minigame_session_mut().is_some_and(|session| {
+        let was_running = session.run_end().is_none();
+        session.complete_transition();
+        was_running && session.run_end().is_some()
+    });
+    if run_just_ended {
+        state.ui.effects.push(Effect::Play(SoundEffect::GameOver));
+        handle_minigame_game_over(state);
     }
     // Hide the key history popup and clear its buffered keys so the previous
     // scenario's keys don't leak into the new scenario's display
@@ -338,7 +325,7 @@ pub(in crate::ui::state) fn handle_minigame_next_scenario(state: &mut AppState) 
 /// Handle game over - calculate XP, update profile, save progress
 ///
 /// Called whenever a mini-game session ends or is abandoned: out-of-lives
-/// timeout, session-level time limit, or a mid-session quit. Idempotent per
+/// timeout, session-level time limit, exhausted lineup, or a mid-session quit. Idempotent per
 /// session via [`MiniGameSession::try_begin_game_over`] - callers may invoke
 /// this unconditionally whenever a session exists, without checking
 /// [`MiniGameState::GameOver`](crate::minigame::MiniGameState::GameOver)
@@ -365,9 +352,17 @@ pub(in crate::ui::state) fn handle_minigame_game_over(state: &mut AppState) {
     if let Some(session) = state.screen.minigame_data().map(|data| &*data.session) {
         let stats = session.stats();
 
-        // 1. Record final scenario to FSRS (if applicable)
-        let tracker = &mut state.progress.performance_tracker;
-        session.record_to_fsrs(tracker, AttemptOutcome::Failed); // Game over = failure on current scenario
+        // 1. A scenario left unsolved counts as failed practice
+        if let Some(scenario) = session.unfinished_scenario() {
+            let record =
+                CompletionRecord::new(scenario.scenario(), scenario.actions(), scenario.elapsed());
+            let changes = ScenarioCompletionService::record_failure(
+                &state.progress.scheduler,
+                &mut state.progress.performance_tracker,
+                &record,
+            );
+            notify_progress(&mut state.ui, changes, Vec::new());
+        }
 
         // 2. Calculate XP earned
         let xp = XPCalculator::minigame_xp(stats.score, stats.level(), stats.best_streak());
@@ -432,9 +427,10 @@ mod tests {
     use super::*;
     use crate::config::{Difficulty, Scenario};
     use crate::gamification::{ProfileStorage, UserProfile};
-    use crate::learning::PerformanceTracker;
+    use crate::learning::{AttemptOutcome, PerformanceTracker};
     use crate::testing::ScenarioBuilder;
     use crate::testing::{cid, ncmd, qid};
+    use crate::ui::state::Message;
     use crate::ui::state::handlers::mode_selection::handle_select_arcade_mode;
     use crate::ui::state::{ConfigState, GameState, MiniGameData, ProgressState, UIState};
     use std::assert_matches;
@@ -586,8 +582,7 @@ mod tests {
                 qid("cmd_h_easy"),
                 QuestType::CommandPractice {
                     command: ncmd("h"),
-                    target: 1,
-                    current: 0,
+                    progress: crate::testing::progress(1, 0),
                 },
                 50,
             )]);
@@ -650,8 +645,7 @@ mod tests {
                 qid("cmd_h_easy"),
                 QuestType::CommandPractice {
                     command: ncmd("h"),
-                    target: 1,
-                    current: 0,
+                    progress: crate::testing::progress(1, 0),
                 },
                 1,
             )]);
@@ -1051,8 +1045,7 @@ mod tests {
                 qid("cmd_practice"),
                 QuestType::CommandPractice {
                     command: ncmd("j"),
-                    target: 5,
-                    current: 0,
+                    progress: crate::testing::progress(5, 0),
                 },
                 100,
             )]);
@@ -1061,10 +1054,10 @@ mod tests {
         // Check initial quest progress
         let initial_cmd_progress = {
             let profile = &state.progress.profile;
-            if let QuestType::CommandPractice { current, .. } =
-                &profile.daily_quests()[0].quest_type
+            if let QuestType::CommandPractice { progress, .. } =
+                profile.daily_quests()[0].quest_type()
             {
-                *current
+                progress.current()
             } else {
                 0
             }
@@ -1083,10 +1076,10 @@ mod tests {
         // Check that command quest was updated
         let cmd_progress_after = {
             let profile = &state.progress.profile;
-            if let QuestType::CommandPractice { current, .. } =
-                &profile.daily_quests()[0].quest_type
+            if let QuestType::CommandPractice { progress, .. } =
+                profile.daily_quests()[0].quest_type()
             {
-                *current
+                progress.current()
             } else {
                 0
             }
@@ -1120,8 +1113,7 @@ mod tests {
                 qid(id),
                 QuestType::CommandPractice {
                     command: ncmd(key),
-                    target: 5,
-                    current: 0,
+                    progress: crate::testing::progress(5, 0),
                 },
                 100,
             )
@@ -1145,13 +1137,13 @@ mod tests {
         )
         .unwrap();
 
-        let progress = |index: usize| match &state.progress.profile.daily_quests()[index].quest_type
+        let current = |index: usize| match state.progress.profile.daily_quests()[index].quest_type()
         {
-            QuestType::CommandPractice { current, .. } => *current,
+            QuestType::CommandPractice { progress, .. } => progress.current(),
             other => panic!("unexpected quest {other:?}"),
         };
-        assert_eq!(progress(0), 1, "the Insert entry command counts");
-        assert_eq!(progress(1), 0, "typed text does not count");
+        assert_eq!(current(0), 1, "the Insert entry command counts");
+        assert_eq!(current(1), 0, "typed text does not count");
         assert!(!state.progress.commands_used_today.contains("j"));
     }
 
@@ -1423,7 +1415,8 @@ mod tests {
     fn test_create_minigame_session_with_scenarios() {
         let state = create_test_state();
         // Test without tracker (backward compatibility)
-        let session = create_minigame_session(&state.game, None).unwrap();
+        let session =
+            create_minigame_session(&state.game, None, state.progress.monotonic_clock()).unwrap();
 
         assert!(session.state().is_countdown());
     }
@@ -1432,9 +1425,12 @@ mod tests {
     fn test_create_minigame_session_with_tracker() {
         let state = create_test_state();
         // Test with tracker for FSRS-weighted selection
-        let session =
-            create_minigame_session(&state.game, Some(&state.progress.performance_tracker))
-                .unwrap();
+        let session = create_minigame_session(
+            &state.game,
+            Some(&state.progress.performance_tracker),
+            state.progress.monotonic_clock(),
+        )
+        .unwrap();
 
         assert!(session.state().is_countdown());
     }
@@ -1444,7 +1440,9 @@ mod tests {
         let mut state = create_test_state();
         state.game.scenario_collection = crate::game::ScenarioCollection::new(vec![]);
 
-        assert!(create_minigame_session(&state.game, None).is_none());
+        assert!(
+            create_minigame_session(&state.game, None, state.progress.monotonic_clock()).is_none()
+        );
     }
 
     #[test]
@@ -1773,7 +1771,7 @@ mod tests {
 
     /// Regression test for #358: arcade completion must NOT persist mid-session even
     /// when it unlocks achievements and bumps speed counters - unlike Training's
-    /// `record_scenario_completion`, `execute_minigame_command`'s completion block
+    /// `ScenarioCompletionService::record`, `execute_minigame_command`'s completion block
     /// (via the shared `ScenarioCompletionService` methods) never calls
     /// `save_immediate`/`save_debounced`; only `handle_minigame_game_over` persists.
     #[test]
@@ -1876,7 +1874,7 @@ mod tests {
     }
 
     /// Regression test for S3 (#291 follow-up): arcade completion must feed
-    /// `ScenarioCompletionService::update_profile_counters` the same way Training mode
+    /// `ScenarioCompletionService::record` the same way Training mode
     /// does, so `scenarios_completed`/`perfect_scenarios` (and therefore
     /// FirstPerfect/Perfect10/.../Centurion) are reachable from arcade play. Previously
     /// the arcade path never called this at all despite a comment claiming it did.
@@ -2265,5 +2263,101 @@ mod tests {
         );
         assert!(state.minigame_session().is_none());
         assert_matches!(state.screen, TypedScreen::ModeSelection(_));
+    }
+
+    /// A one-line-delete run in play, on the fake clock-independent completable scenario.
+    fn playing_completable_run() -> AppState {
+        let scenario = create_completable_scenario_with_difficulty("s1", Difficulty::Beginner);
+        let mut state = create_single_scenario_state(scenario);
+        start_minigame(&mut state);
+        for _ in 0..3 {
+            apply(&mut state, Message::MiniGameTick);
+        }
+        state
+    }
+
+    fn apply(state: &mut AppState, msg: Message) {
+        crate::testing::update_executing_effects(state, msg).unwrap();
+    }
+
+    fn press(state: &mut AppState, key: &str) {
+        execute_minigame_command(state, SessionInput::Command(&crate::testing::normal(key)))
+            .unwrap();
+    }
+
+    fn rated(state: &AppState, command: &str) -> (u32, u32) {
+        let card = state
+            .progress
+            .performance_tracker
+            .performance(&cid(command))
+            .expect("rated command");
+        (card.attempts(), card.successes())
+    }
+
+    /// FSRS delta FR-005: the session clock running out fails the scenario in play.
+    #[test]
+    fn a_session_timeout_records_the_unfinished_scenario_as_failed() {
+        let mut state = playing_completable_run();
+        press(&mut state, "x");
+
+        apply(&mut state, Message::MiniGameSessionTimeout);
+        apply(&mut state, Message::MiniGameBackToMenu);
+
+        assert_eq!(rated(&state, "x"), (1, 0));
+    }
+
+    /// FSRS delta FR-005: so does the timeout that takes the last life, once.
+    #[test]
+    fn losing_the_last_life_records_the_unfinished_scenario_as_failed() {
+        let mut state = playing_completable_run();
+        // The single scenario is the whole queue, so reload it between timeouts
+        for _ in 0..2 {
+            apply(&mut state, Message::MiniGameTimeout);
+            state
+                .minigame_session_mut()
+                .expect("session")
+                .advance_to_next();
+            apply(&mut state, Message::MiniGameNextScenario);
+        }
+        press(&mut state, "x");
+
+        apply(&mut state, Message::MiniGameTimeout);
+        apply(&mut state, Message::MiniGameBackToMenu);
+
+        assert_eq!(rated(&state, "x"), (1, 0));
+    }
+
+    /// A solved scenario is rated once, as a success, however the run then ends.
+    #[test]
+    fn ending_a_run_on_the_success_transition_records_no_failure() {
+        for end in [Message::MiniGameBackToMenu, Message::MiniGameSessionTimeout] {
+            let mut state = playing_completable_run();
+            press(&mut state, "x");
+            press(&mut state, "d");
+
+            apply(&mut state, end);
+
+            assert_eq!(rated(&state, "x"), (1, 1));
+            assert_eq!(rated(&state, "d"), (1, 1));
+        }
+    }
+
+    #[test]
+    fn an_arcade_completion_announces_mastery_changes() {
+        let mut state = playing_completable_run();
+        // Only the newest notifications are visible, so keep achievement popups out of the way
+        for id in crate::gamification::AchievementId::ALL {
+            state.progress.profile.unlock_achievement(id);
+        }
+        press(&mut state, "x");
+        press(&mut state, "d");
+
+        assert!(
+            state
+                .ui
+                .notifications
+                .visible()
+                .any(|n| matches!(n.notification_type, NotificationType::MasteryLevelUp { .. }))
+        );
     }
 }

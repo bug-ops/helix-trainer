@@ -3,8 +3,8 @@ use super::performance::{
 };
 use super::urgency::{Urgency, command_urgency};
 use crate::ids::CommandId;
+use crate::time::Timestamp;
 use crate::time::{Clock, SystemClock};
-use chrono::{DateTime, Utc};
 use std::collections::{BinaryHeap, HashSet};
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ pub struct ReviewItem {
     /// Command id.
     pub id: CommandId,
     /// When the review becomes due.
-    pub due: DateTime<Utc>,
+    pub due: Timestamp,
     /// Urgency score; higher is reviewed first.
     pub priority: f64,
 }
@@ -174,7 +174,7 @@ impl Scheduler {
     /// - `priority` = `overdue_ratio` * `difficulty_weight`
     ///
     /// A [`Urgency::Novel`] command has no card and is never queued, so it scores 0.
-    fn calculate_priority(perf: &CommandPerformance, now: DateTime<Utc>) -> f64 {
+    fn calculate_priority(perf: &CommandPerformance, now: Timestamp) -> f64 {
         match command_urgency(Some(perf), now) {
             Urgency::Practiced {
                 overdue_ratio,
@@ -191,7 +191,6 @@ mod tests {
     use super::*;
     use crate::learning::AttemptOutcome;
     use crate::testing::cid;
-    use chrono::Duration as ChronoDuration;
     use std::time::Duration;
 
     fn create_test_tracker() -> PerformanceTracker {
@@ -256,19 +255,19 @@ mod tests {
 
     #[test]
     fn test_priority_calculation_prefers_hard_and_overdue() {
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         // Command 1: Very overdue, hard difficulty
         let mut cmd1 = CommandPerformance::new(now);
         cmd1.set_difficulty(8.0);
         cmd1.set_scheduled_days(10);
-        cmd1.set_due(now - ChronoDuration::days(20)); // 20 days overdue
+        cmd1.set_due(now.plus_days(-20)); // 20 days overdue
 
         // Command 2: Slightly overdue, easy difficulty
         let mut cmd2 = CommandPerformance::new(now);
         cmd2.set_difficulty(3.0);
         cmd2.set_scheduled_days(10);
-        cmd2.set_due(now - ChronoDuration::days(5)); // 5 days overdue
+        cmd2.set_due(now.plus_days(-5)); // 5 days overdue
 
         let priority1 = Scheduler::calculate_priority(&cmd1, now);
         let priority2 = Scheduler::calculate_priority(&cmd2, now);
@@ -283,7 +282,7 @@ mod tests {
         reason = "integer counters and scores stay far below 2^52, so the f64 value is exact"
     )]
     fn test_priority_keeps_the_pre_urgency_formula_exactly() {
-        let now = Utc::now();
+        let now = Timestamp::now();
         for (difficulty, scheduled_days, days_overdue) in [
             (8.0, 10, 20),
             (3.0, 10, 5),
@@ -294,7 +293,7 @@ mod tests {
             let mut perf = CommandPerformance::new(now);
             perf.set_difficulty(difficulty);
             perf.set_scheduled_days(scheduled_days);
-            perf.set_due(now - ChronoDuration::days(days_overdue));
+            perf.set_due(now.plus_days(-days_overdue));
 
             let expected = days_overdue as f64 / f64::from(scheduled_days.max(1))
                 * (f64::from(perf.difficulty()) / 5.0);
@@ -346,12 +345,12 @@ mod tests {
 
     #[test]
     fn test_priority_zero_when_not_overdue() {
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         let mut cmd = CommandPerformance::new(now);
         cmd.set_difficulty(8.0);
         cmd.set_scheduled_days(10);
-        cmd.set_due(now + ChronoDuration::days(5)); // Future due date
+        cmd.set_due(now.plus_days(5)); // Future due date
 
         let priority = Scheduler::calculate_priority(&cmd, now);
 
@@ -406,20 +405,20 @@ mod tests {
 
         let clock = Arc::new(FakeClock::at("2030-01-01T00:00:00Z"));
         let now = clock.now();
-        let card = |id: &str, overdue: ChronoDuration| {
+        let card = |id: &str, overdue: Duration| {
             let mut perf = CommandPerformance::new(now);
             perf.set_scheduled_days(10);
             perf.set_due(now - overdue);
             (cid(id), perf)
         };
         // Same whole overdue days (3) => identical priority; different `due` / `id`.
-        let day3 = ChronoDuration::days(3);
+        let day3 = Duration::from_hours(3 * 24);
         let stats = std::collections::HashMap::from([
             card("c", day3),
-            card("b", day3 + ChronoDuration::hours(1)),
-            card("a", day3 + ChronoDuration::hours(1)),
-            card("z", day3 + ChronoDuration::hours(2)),
-            card("low", ChronoDuration::days(1)),
+            card("b", day3 + std::time::Duration::from_hours(1)),
+            card("a", day3 + std::time::Duration::from_hours(1)),
+            card("z", day3 + std::time::Duration::from_hours(2)),
+            card("low", Duration::from_hours(24)),
         ]);
         let tracker = PerformanceTracker::from_stats_with_clock(stats.into(), clock.clone());
         let scheduler = Scheduler::with_clock(clock);
@@ -439,7 +438,7 @@ mod tests {
 
     #[test]
     fn test_review_item_ordering() {
-        let now = Utc::now();
+        let now = Timestamp::now();
 
         let item1 = ReviewItem {
             id: cid("low"),
@@ -520,7 +519,7 @@ mod tests {
             ];
             ("[a-z]{1,3}", priority).prop_map(|(id, priority)| ReviewItem {
                 id: cid(&format!("c{id}")),
-                due: DateTime::UNIX_EPOCH,
+                due: Timestamp::UNIX_EPOCH,
                 priority,
             })
         }

@@ -548,16 +548,17 @@ fn test_change_selection_multi_range_maps_cursor_through_earlier_deletions() {
     sim.execute_command(CMD_CHANGE).unwrap();
 
     let snapshot = sim.to_snapshot();
-    assert_eq!(snapshot.content, "b\nd");
+    assert_eq!(snapshot.content(), "b\nd");
     assert_eq!(sim.mode(), Mode::Insert);
-    assert_eq!(snapshot.selections.len(), 2);
-    assert_eq!(snapshot.selections[0].head, 0);
+    assert_eq!(snapshot.selections().len(), 2);
+    assert_eq!(snapshot.selections()[0].head, 0);
     assert_eq!(
-        snapshot.selections[1].head, 2,
+        snapshot.selections()[1].head,
+        2,
         "primary cursor must map through the FIRST range's deletion too, \
          landing on 'd' (position 2), not the stale pre-transaction offset 3"
     );
-    assert_eq!(snapshot.primary_idx, 1);
+    assert_eq!(snapshot.primary_idx(), 1);
 
     // Typing at the (correctly mapped) cursors must land before 'b' and
     // between the newline and 'd', not after 'd'
@@ -574,11 +575,11 @@ fn test_delete_selection_multi_range_maps_cursor_through_earlier_deletions() {
     sim.execute_command(CMD_DELETE_SELECTION).unwrap();
 
     let snapshot = sim.to_snapshot();
-    assert_eq!(snapshot.content, "b\nd");
-    assert_eq!(snapshot.selections.len(), 2);
-    assert_eq!(snapshot.selections[0].head, 0);
-    assert_eq!(snapshot.selections[1].head, 2);
-    assert_eq!(snapshot.primary_idx, 1);
+    assert_eq!(snapshot.content(), "b\nd");
+    assert_eq!(snapshot.selections().len(), 2);
+    assert_eq!(snapshot.selections()[0].head, 0);
+    assert_eq!(snapshot.selections()[1].head, 2);
+    assert_eq!(snapshot.primary_idx(), 1);
     assert_eq!(sim.mode(), Mode::Normal);
 }
 

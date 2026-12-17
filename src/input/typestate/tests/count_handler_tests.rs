@@ -41,11 +41,17 @@ fn test_count_pending_command() {
 }
 
 #[test]
-fn test_count_pending_unsupported_prefix_cancels() {
+fn test_count_pending_prefix_without_a_count_drops_it() {
     let state = CountPending { count: nz(3) };
-    // 'z' is a prefix that does not take a count
-    let result = KeyHandler::handle_key(&state, key('z'));
-    assert_matches!(result, HandlerResult::Cancel);
+    for (c, next) in [
+        ('z', InputState::ViewPending),
+        ('m', InputState::MatchPending),
+        ('"', InputState::RegisterPending),
+        ('r', InputState::ReplaceCharPending),
+    ] {
+        let result = KeyHandler::handle_key(&state, key(c));
+        assert_eq!(result, HandlerResult::Transition(next), "{c}");
+    }
 }
 
 #[test]
@@ -67,15 +73,6 @@ fn test_count_pending_overflow_protection() {
             count: nz(MAX_COUNT)
         })
     );
-}
-
-/// M4: `3"ay` cancels rather than combining a count with a register
-/// selection - `'"'` has no arm in `is_count_compatible_command`.
-#[test]
-fn test_count_pending_register_prefix_cancels() {
-    let state = CountPending { count: nz(3) };
-    let result = KeyHandler::handle_key(&state, key('"'));
-    assert_matches!(result, HandlerResult::Cancel);
 }
 
 #[test]
@@ -121,7 +118,7 @@ fn test_counted_goto_second_g_executes_goto_line() {
     );
     assert_eq!(
         KeyHandler::handle_key(&state, key('h')),
-        HandlerResult::Cancel
+        HandlerResult::Execute(normal("gh").with_count(nz(12)))
     );
     assert_eq!(
         KeyHandler::handle_key(&state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
@@ -268,9 +265,9 @@ fn test_count_then_o_and_big_o_execute_with_the_count() {
 #[test]
 fn test_counted_open_line_opens_n_lines_and_does_not_leak_the_typed_text() {
     let counted = run_keys("abc\n", "2ox\u{1b}");
-    assert_eq!(counted.content, "abc\nx\nx\n");
+    assert_eq!(counted.content(), "abc\nx\nx\n");
     let above = run_keys("abc\n", "2Ox\u{1b}");
-    assert_eq!(above.content, "x\nx\nabc\n");
+    assert_eq!(above.content(), "x\nx\nabc\n");
 }
 
 /// Helix ignores the count for these commands, so `{n}<keys>` equals `<keys>`
@@ -288,10 +285,33 @@ fn test_counted_ignore_commands_match_their_uncounted_form() {
 
 #[test]
 fn test_counted_r_does_not_leak_the_argument_as_a_command() {
-    assert_eq!(run_keys("abc\n", "2rzd").content, "bc\n");
+    assert_eq!(run_keys("abc\n", "2rzd").content(), "bc\n");
 }
 
 #[test]
 fn test_counted_big_c_copies_the_selection_to_the_following_lines() {
-    assert_eq!(run_keys("ab\ncd\nef\n", "2Cd").content, "b\nd\nf\n");
+    assert_eq!(run_keys("ab\ncd\nef\n", "2Cd").content(), "b\nd\nf\n");
+}
+
+/// #716: a count stays through one `[` or `]` and reaches the command after it
+#[test]
+fn test_machine_counted_bracket_and_goto_sequences_keep_the_count() {
+    let mut sm = InputStateMachine::new();
+    for (keys, command) in [
+        ("2]p", "2]p"),
+        ("3[p", "3[p"),
+        ("2gl", "2gl"),
+        ("2p", "2p"),
+        ("2.", "2."),
+        ("2q", "2q"),
+        ("2Q", "Q"),
+        ("2miw", "miw"),
+    ] {
+        assert_eq!(
+            press(&mut sm, keys),
+            HandlerResult::Execute(normal(command)),
+            "{keys}"
+        );
+        assert!(sm.state().is_base(), "{keys}");
+    }
 }

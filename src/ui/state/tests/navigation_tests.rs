@@ -165,9 +165,9 @@ fn test_quit_app_persists_fsrs_data() {
     );
 }
 
-/// Regression test for #324 (impl-critic finding S2): `MiniGameSession::record_to_fsrs`
+/// Regression test for #324 (impl-critic finding S2): the game-over failure record
 /// only records when the active scenario has at least one taken action
-/// (`session.rs`'s `record_to_fsrs` early-returns on an empty/absent current
+/// (an absent current
 /// scenario). `test_quit_app_persists_fsrs_data` above seeds the tracker
 /// manually and only proves the save path syncs whatever is already in the
 /// tracker; it never exercises that gate. This drives the session into
@@ -212,7 +212,7 @@ fn test_quit_app_persists_fsrs_data_from_live_action() {
     let persisted = ProfileStorage::with_path(&profile_path).load().unwrap();
     assert!(
         persisted.performance_data().contains_key(&cid("x")),
-        "an action taken mid-session before Ctrl-C must reach record_to_fsrs, \
+        "an action taken mid-session before Ctrl-C must reach the failure record, \
          not just whatever was already in the tracker"
     );
 }

@@ -2,17 +2,20 @@
 //!
 //! Handles XP calculation, mastery tracking, and FSRS recording
 
-use crate::config::Difficulty;
+use crate::config::{Difficulty, Scenario};
 use crate::constants::{FLASH_TIME_RATIO, SPEED_DEMON_TIME_RATIO};
-use crate::game::Feedback;
+use crate::game::{Feedback, Scorer, UserAction};
 use crate::gamification::{
-    AchievementEngine, AchievementId, UserProfile, XPCalculator, XPComponents, speed_time_ratio,
+    AchievementEngine, AchievementId, FirstOfDay, UserProfile, XPCalculator, XPComponents,
+    speed_time_ratio,
 };
 use crate::ids::{CommandId, ScenarioId};
 use crate::learning::{
-    AttemptOutcome, MasteryLevel, PerformanceTracker, ReferenceTime, ScenarioMastery, Scheduler,
+    AttemptOutcome, CompletionQuality, MasteryLevel, PerformanceTracker, ReferenceTime,
+    ScenarioCompletion, ScenarioMastery, Scheduler,
 };
 use crate::time::Moment;
+use std::num::NonZeroUsize;
 use std::time::Duration;
 
 /// Result of completing a scenario
@@ -72,129 +75,268 @@ pub enum CompletionEvent {
     },
 }
 
+/// Everything a finished scenario contributes to the player's progress.
+///
+/// Training and arcade build it the same way, so one solution scores, rates and practices
+/// identically in both modes.
+///
+/// # Examples
+///
+/// ```
+/// use helix_trainer::config::ScenarioLoader;
+/// use helix_trainer::game::services::CompletionRecord;
+/// use helix_trainer::learning::CompletionQuality;
+/// use std::time::Duration;
+///
+/// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
+/// let record = CompletionRecord::new(&scenarios[0], &[], Duration::from_secs(1));
+/// assert_eq!(record.quality(), CompletionQuality::Perfect);
+/// # Ok::<(), helix_trainer::error::UserError>(())
+/// ```
+#[derive(Debug, Clone)]
+pub struct CompletionRecord {
+    scenario_id: ScenarioId,
+    score: u32,
+    quality: CompletionQuality,
+    commands: Vec<CommandId>,
+    action_count: u32,
+    reference: ReferenceTime,
+    difficulty: Option<Difficulty>,
+    duration: Duration,
+}
+
+impl CompletionRecord {
+    /// Score `actions` against `scenario`; no actions count as one.
+    #[must_use]
+    pub fn new(scenario: &Scenario, actions: &[UserAction], duration: Duration) -> Self {
+        let scoring = &scenario.scoring;
+        let taken = NonZeroUsize::new(actions.len()).unwrap_or(NonZeroUsize::MIN);
+        let score = Scorer::score(scoring, taken);
+        Self {
+            scenario_id: scenario.id.clone(),
+            score,
+            quality: CompletionQuality::from_score(score, scoring.max_points),
+            commands: actions
+                .iter()
+                .filter_map(|action| action.command_id().cloned())
+                .collect(),
+            action_count: u32::try_from(actions.len()).unwrap_or(u32::MAX),
+            reference: ReferenceTime::for_optimal_actions(scoring.optimal_count),
+            difficulty: scenario.metadata.difficulty,
+            duration,
+        }
+    }
+
+    /// The completed scenario.
+    #[must_use]
+    pub fn scenario_id(&self) -> &ScenarioId {
+        &self.scenario_id
+    }
+
+    /// Whether the score is the maximum.
+    #[must_use]
+    pub fn quality(&self) -> CompletionQuality {
+        self.quality
+    }
+
+    /// Time the scenario took.
+    #[must_use]
+    pub fn duration(&self) -> Duration {
+        self.duration
+    }
+
+    /// Review cards of the actions, in order; typed text and arguments yield none.
+    #[must_use]
+    pub fn commands(&self) -> &[CommandId] {
+        &self.commands
+    }
+}
+
+/// How a completion's XP is derived.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompletionXp {
+    /// Training: `base_xp` scaled by the scenario's mastery and repeat penalty.
+    ScaledByHistory {
+        /// XP before scaling.
+        base_xp: u64,
+    },
+    /// Arcade: exactly this much.
+    Fixed(u64),
+}
+
+/// What recording a completion changed.
+#[derive(Debug, Clone)]
+pub struct CompletionOutcome {
+    /// XP awarded and the scaling that produced it.
+    pub scaling: XPScalingResult,
+    /// Whether that XP raised the account level.
+    pub leveled_up: bool,
+    /// Commands whose mastery rose, in first-use order.
+    pub mastery_changes: Vec<(CommandId, MasteryLevel)>,
+    /// Achievements the completion unlocked.
+    pub achievements: Vec<CompletionEvent>,
+}
+
 /// Service for scenario completion operations
 pub struct ScenarioCompletionService;
 
 impl ScenarioCompletionService {
     /// Calculate XP components from scenario feedback (pure function)
     #[must_use]
-    pub fn calculate_xp_components(feedback: &Feedback, is_first_today: bool) -> XPComponents {
+    pub fn calculate_xp_components(feedback: &Feedback, first_of_day: FirstOfDay) -> XPComponents {
         XPCalculator::training_xp_components(
             feedback.score,
-            feedback.score == feedback.max_points,
-            is_first_today,
+            CompletionQuality::from_score(feedback.score, feedback.max_points),
+            first_of_day,
         )
     }
 
-    /// Record scenario completion and return mastery-scaled XP
+    /// Apply a finished scenario to the player's progress, for training and arcade alike.
     ///
-    /// See `XPScalingResult` for the distinction between the post-recording
-    /// `mastery_level` field and the pre-recording multiplier fields.
-    #[must_use]
-    pub fn record_and_scale_xp(
-        profile: &mut UserProfile,
-        scenario_id: &ScenarioId,
-        score: u32,
-        base_xp: u64,
-        now: Moment,
-    ) -> XPScalingResult {
-        // Capture multipliers BEFORE recording (what will be applied)
-        let (_pre_mastery_level, pre_mastery_factor, pre_repeat_penalty) = profile
-            .scenario_history()
-            .get(scenario_id)
-            .map_or((ScenarioMastery::Learning, 1.0, 1.0), |c| {
-                (c.mastery_level, c.mastery_factor(), c.repeat_penalty())
-            });
-
-        let actual_xp =
-            profile
-                .scenario_history_mut()
-                .record_completion(scenario_id, score, base_xp, now);
-
-        // Get post-recording mastery level (may have changed due to this completion)
-        let post_mastery_level = profile
-            .scenario_history()
-            .get(scenario_id)
-            .map_or(ScenarioMastery::Learning, |c| c.mastery_level);
-
-        let applied_multiplier = pre_mastery_factor * pre_repeat_penalty;
-
-        // Return post-mastery level (for display) but pre-multipliers (what was applied)
-        XPScalingResult {
-            actual_xp,
-            mastery_level: post_mastery_level,
-            applied_multiplier,
-            applied_mastery_factor: pre_mastery_factor,
-            applied_repeat_penalty: pre_repeat_penalty,
-        }
-    }
-
-    /// Update profile counters after scenario completion
-    pub fn update_profile_counters(profile: &mut UserProfile, is_perfect: bool) {
-        profile.record_scenario_completed(is_perfect);
-    }
-
-    /// Record commands and return mastery level changes
-    ///
-    /// Returns the commands that leveled up with their new level, in first-occurrence order.
-    pub fn record_fsrs_data_with_mastery(
-        scheduler: &mut Scheduler,
-        tracker: &mut PerformanceTracker,
-        commands: &[CommandId],
-        duration: Duration,
-        outcome: AttemptOutcome,
-        reference: ReferenceTime,
-    ) -> Vec<(CommandId, MasteryLevel)> {
-        scheduler
-            .record_scenario_commands_with_mastery(tracker, commands, duration, outcome, reference)
-    }
-
-    /// Extract reviewable command ids from feedback
-    ///
-    /// Goes through [`CommandId`]: typed text, `Escape` and argument
-    /// characters yield no card, and register ops (`"ay` -> `"y`) and
-    /// command-line invocations (`:g 3` -> `:goto`) are normalized so FSRS mints
-    /// one learning card per skill.
-    #[must_use]
-    pub fn extract_commands(feedback: &Feedback) -> Vec<CommandId> {
-        feedback
-            .user_actions
-            .iter()
-            .filter_map(|action| action.command_id().cloned())
-            .collect()
-    }
-
-    /// Track exploration/speed achievement signals for a scenario completion:
-    /// records the completed difficulty tier and increments the speed/flash
-    /// run counters when the completion fell under the respective time budget.
-    ///
-    /// Shared by Training and Arcade so speed/exploration achievements
-    /// (`SpeedDemon`, Speedrunner, Flash, Polyglot) are reachable identically
-    /// from either mode - see [`speed_time_ratio`]'s doc comment for why both
-    /// modes derive "speed" from the same base per-difficulty budget.
+    /// In order: scenario history, XP, completion counters, speed and difficulty, executed
+    /// commands, review cards, and achievements last so they see every counter.
     ///
     /// # Examples
     ///
     /// ```
-    /// use helix_trainer::config::Difficulty;
-    /// use helix_trainer::game::services::ScenarioCompletionService;
-    /// use helix_trainer::gamification::UserProfile;
-    /// use std::time::Duration;
-    ///
+    /// # use helix_trainer::config::ScenarioLoader;
+    /// # use helix_trainer::game::services::{CompletionRecord, CompletionXp, ScenarioCompletionService};
+    /// # use helix_trainer::gamification::UserProfile;
+    /// # use helix_trainer::learning::{PerformanceTracker, Scheduler};
+    /// # use std::time::Duration;
+    /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
+    /// let record = CompletionRecord::new(&scenarios[0], &[], Duration::from_secs(5));
+    /// let mut tracker = PerformanceTracker::new();
     /// let mut profile = UserProfile::new();
-    /// // Beginner budget is 10s; 1s elapsed is under both the 50% speed-run and
-    /// // 25% flash-run thresholds.
-    /// ScenarioCompletionService::track_speed_and_difficulty(
+    /// let outcome = ScenarioCompletionService::record(
     ///     &mut profile,
-    ///     Duration::from_secs(1),
-    ///     Some(Difficulty::Beginner),
+    ///     &Scheduler::new(),
+    ///     &mut tracker,
+    ///     &record,
+    ///     CompletionXp::Fixed(10),
+    ///     now,
     /// );
-    ///
-    /// assert!(profile.difficulties_completed().contains(&Difficulty::Beginner));
-    /// assert_eq!(profile.speed_run_count(), 1);
-    /// assert_eq!(profile.flash_run_count(), 1);
+    /// assert_eq!(outcome.scaling.actual_xp, 10);
+    /// # Ok::<(), helix_trainer::error::UserError>(())
     /// ```
-    pub fn track_speed_and_difficulty(
+    pub fn record(
+        profile: &mut UserProfile,
+        scheduler: &Scheduler,
+        tracker: &mut PerformanceTracker,
+        record: &CompletionRecord,
+        xp: CompletionXp,
+        now: Moment,
+    ) -> CompletionOutcome {
+        let scaling = Self::record_history(profile, record, xp, now);
+        let leveled_up = profile.add_xp(scaling.actual_xp);
+        profile.record_scenario_completed(record.quality);
+        Self::track_speed_and_difficulty(profile, record.duration, record.difficulty);
+        profile.add_commands_executed(record.action_count);
+        let outcome = if record.score > 0 {
+            AttemptOutcome::Succeeded
+        } else {
+            AttemptOutcome::Failed
+        };
+        let mastery_changes = Self::rate_commands(scheduler, tracker, record, outcome);
+        let achievements = AchievementEngine::check_and_unlock(profile, tracker)
+            .into_iter()
+            .map(|id| CompletionEvent::AchievementUnlocked { id })
+            .collect();
+
+        CompletionOutcome {
+            scaling,
+            leveled_up,
+            mastery_changes,
+            achievements,
+        }
+    }
+
+    /// Rate the commands of a scenario the player did not solve.
+    ///
+    /// Returns the mastery changes; nothing else about the player changes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use helix_trainer::config::ScenarioLoader;
+    /// # use helix_trainer::game::services::{CompletionRecord, ScenarioCompletionService};
+    /// # use helix_trainer::learning::{PerformanceTracker, Scheduler};
+    /// # use std::time::Duration;
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
+    /// let record = CompletionRecord::new(&scenarios[0], &[], Duration::from_secs(5));
+    /// let mut tracker = PerformanceTracker::new();
+    /// let changes =
+    ///     ScenarioCompletionService::record_failure(&Scheduler::new(), &mut tracker, &record);
+    /// assert!(changes.is_empty());
+    /// # Ok::<(), helix_trainer::error::UserError>(())
+    /// ```
+    pub fn record_failure(
+        scheduler: &Scheduler,
+        tracker: &mut PerformanceTracker,
+        record: &CompletionRecord,
+    ) -> Vec<(CommandId, MasteryLevel)> {
+        Self::rate_commands(scheduler, tracker, record, AttemptOutcome::Failed)
+    }
+
+    fn rate_commands(
+        scheduler: &Scheduler,
+        tracker: &mut PerformanceTracker,
+        record: &CompletionRecord,
+        outcome: AttemptOutcome,
+    ) -> Vec<(CommandId, MasteryLevel)> {
+        scheduler.record_scenario_commands_with_mastery(
+            tracker,
+            &record.commands,
+            record.duration,
+            outcome,
+            record.reference,
+        )
+    }
+
+    /// Write the scenario history, returning the XP it grants
+    fn record_history(
+        profile: &mut UserProfile,
+        record: &CompletionRecord,
+        xp: CompletionXp,
+        now: Moment,
+    ) -> XPScalingResult {
+        let id = &record.scenario_id;
+        // Capture multipliers BEFORE recording (what will be applied)
+        let (mastery_factor, repeat_penalty) = match xp {
+            CompletionXp::ScaledByHistory { .. } => {
+                profile.scenario_history().get(id).map_or((1.0, 1.0), |c| {
+                    (c.mastery_factor(), c.repeat_penalty(now.day()))
+                })
+            }
+            CompletionXp::Fixed(_) => (1.0, 1.0),
+        };
+
+        let history = profile.scenario_history_mut();
+        let actual_xp = match xp {
+            CompletionXp::ScaledByHistory { base_xp } => {
+                history.record_completion(id, record.score, record.quality, base_xp, now)
+            }
+            CompletionXp::Fixed(fixed) => {
+                history.record_unscaled(id, record.score, record.quality, fixed, now);
+                fixed
+            }
+        };
+
+        XPScalingResult {
+            actual_xp,
+            mastery_level: history
+                .get(id)
+                .map_or(ScenarioMastery::Learning, ScenarioCompletion::mastery_level),
+            applied_multiplier: mastery_factor * repeat_penalty,
+            applied_mastery_factor: mastery_factor,
+            applied_repeat_penalty: repeat_penalty,
+        }
+    }
+
+    /// Records the difficulty tier and the speed and flash runs, both measured against the
+    /// base per-difficulty budget (see [`speed_time_ratio`]).
+    fn track_speed_and_difficulty(
         profile: &mut UserProfile,
         duration: Duration,
         difficulty: Option<Difficulty>,
@@ -209,44 +351,6 @@ impl ScenarioCompletionService {
         if time_ratio < FLASH_TIME_RATIO {
             profile.record_flash_run();
         }
-    }
-
-    /// Check for achievements newly unlocked by this completion and build
-    /// their notifications, without pushing them anywhere.
-    ///
-    /// Training and Arcade hold different context types (`HandlerContext` vs
-    /// `AppState`), so the resulting notifications are returned for the
-    /// caller to push into its own notification queue.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use helix_trainer::game::services::ScenarioCompletionService;
-    /// use helix_trainer::gamification::UserProfile;
-    /// use helix_trainer::learning::PerformanceTracker;
-    /// use helix_trainer::game::services::CompletionEvent;
-    /// use std::assert_matches;
-    ///
-    /// let mut profile = UserProfile::new();
-    /// profile.set_perfect_scenarios(1);
-    ///
-    /// let tracker = PerformanceTracker::new();
-    /// let events =
-    ///     ScenarioCompletionService::check_and_notify_achievements(&mut profile, &tracker);
-    ///
-    /// // Should unlock FirstPerfect
-    /// assert_eq!(events.len(), 1);
-    /// assert_matches!(events[0], CompletionEvent::AchievementUnlocked { .. });
-    /// ```
-    #[must_use]
-    pub fn check_and_notify_achievements(
-        profile: &mut UserProfile,
-        tracker: &PerformanceTracker,
-    ) -> Vec<CompletionEvent> {
-        AchievementEngine::check_and_unlock(profile, tracker)
-            .into_iter()
-            .map(|id| CompletionEvent::AchievementUnlocked { id })
-            .collect()
     }
 
     /// Build a `LevelUp` event if this completion crossed an account-level
@@ -275,7 +379,6 @@ mod tests {
     use super::*;
     use crate::game::PerformanceRating;
     use crate::testing::{cid, sid};
-    use chrono::Utc;
 
     fn create_test_feedback(score: u32, max_points: u32) -> Feedback {
         Feedback {
@@ -295,7 +398,8 @@ mod tests {
     #[test]
     fn test_xp_components_base_only() {
         let feedback = create_test_feedback(100, 150);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, false);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::Repeat);
 
         assert_eq!(components.base_xp, 50);
         assert_eq!(components.perfect_bonus, 0);
@@ -306,7 +410,8 @@ mod tests {
     #[test]
     fn test_xp_components_perfect_bonus() {
         let feedback = create_test_feedback(100, 100);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, false);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::Repeat);
 
         assert_eq!(components.base_xp, 50);
         assert_eq!(components.perfect_bonus, 10);
@@ -316,7 +421,8 @@ mod tests {
     #[test]
     fn test_xp_components_first_today_bonus() {
         let feedback = create_test_feedback(100, 150);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, true);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::First);
 
         assert_eq!(components.first_today_bonus, 10);
         assert_eq!(components.total_base_xp, 60);
@@ -325,7 +431,8 @@ mod tests {
     #[test]
     fn test_xp_components_all_bonuses() {
         let feedback = create_test_feedback(100, 100);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, true);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::First);
 
         assert_eq!(components.base_xp, 50);
         assert_eq!(components.perfect_bonus, 10);
@@ -336,7 +443,8 @@ mod tests {
     #[test]
     fn test_xp_components_zero_score() {
         let feedback = create_test_feedback(0, 100);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, false);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::Repeat);
 
         assert_eq!(components.base_xp, 0);
         assert_eq!(components.perfect_bonus, 0);
@@ -344,36 +452,10 @@ mod tests {
     }
 
     #[test]
-    fn test_update_profile_counters() {
-        let mut profile = UserProfile::new();
-        assert_eq!(profile.scenarios_completed(), 0);
-        assert_eq!(profile.perfect_scenarios(), 0);
-
-        ScenarioCompletionService::update_profile_counters(&mut profile, false);
-        assert_eq!(profile.scenarios_completed(), 1);
-        assert_eq!(profile.perfect_scenarios(), 0);
-
-        ScenarioCompletionService::update_profile_counters(&mut profile, true);
-        assert_eq!(profile.scenarios_completed(), 2);
-        assert_eq!(profile.perfect_scenarios(), 1);
-    }
-
-    #[test]
-    fn test_update_profile_counters_saturates() {
-        let mut profile = UserProfile::new();
-        profile.set_scenarios_completed(u32::MAX);
-        profile.set_perfect_scenarios(u32::MAX);
-
-        ScenarioCompletionService::update_profile_counters(&mut profile, true);
-
-        assert_eq!(profile.scenarios_completed(), u32::MAX);
-        assert_eq!(profile.perfect_scenarios(), u32::MAX);
-    }
-
-    #[test]
     fn test_xp_components_partial_score() {
         let feedback = create_test_feedback(75, 100);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, false);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::Repeat);
 
         assert_eq!(components.base_xp, 37);
         assert_eq!(components.perfect_bonus, 0);
@@ -383,7 +465,8 @@ mod tests {
     #[test]
     fn test_xp_components_high_score() {
         let feedback = create_test_feedback(200, 200);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, true);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::First);
 
         assert_eq!(components.base_xp, 100);
         assert_eq!(components.perfect_bonus, 20);
@@ -394,7 +477,8 @@ mod tests {
     #[test]
     fn test_xp_components_low_score() {
         let feedback = create_test_feedback(10, 100);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, false);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::Repeat);
 
         assert_eq!(components.base_xp, 5);
         assert_eq!(components.perfect_bonus, 0);
@@ -404,90 +488,144 @@ mod tests {
     #[test]
     fn test_xp_components_rounding() {
         let feedback = create_test_feedback(51, 100);
-        let components = ScenarioCompletionService::calculate_xp_components(&feedback, false);
+        let components =
+            ScenarioCompletionService::calculate_xp_components(&feedback, FirstOfDay::Repeat);
 
         assert_eq!(components.base_xp, 25);
         assert_eq!(components.total_base_xp, 25);
     }
 
-    #[test]
-    #[expect(
-        clippy::assert_is_empty,
-        reason = "assert!(x.is_empty()) reads better than the machine fix"
-    )]
-    fn test_extract_commands_empty() {
-        let feedback = create_test_feedback(100, 100);
-        let commands = ScenarioCompletionService::extract_commands(&feedback);
-        assert!(commands.is_empty());
+    fn record_of(commands: &[&str], tolerance: usize) -> CompletionRecord {
+        let mut scenario = crate::testing::ScenarioBuilder::new()
+            .id("test")
+            .setup_content("line 1\n")
+            .target_content("line 1\n")
+            .optimal_count(1)
+            .build();
+        scenario.scoring.tolerance = tolerance;
+        CompletionRecord::new(
+            &scenario,
+            &crate::testing::user_actions(commands),
+            Duration::from_secs(1),
+        )
     }
 
     #[test]
-    fn test_extract_commands_single() {
-        let mut feedback = create_test_feedback(100, 100);
-        feedback.user_actions = crate::testing::user_actions(&["d"]);
-
-        let commands = ScenarioCompletionService::extract_commands(&feedback);
-        assert_eq!(commands, vec![cid("d")]);
+    fn test_record_commands_follow_the_actions() {
+        assert_eq!(
+            record_of(&["d", "w", "j"], 0).commands(),
+            ["d", "w", "j"].map(cid)
+        );
     }
 
     #[test]
-    fn test_extract_commands_multiple() {
-        let mut feedback = create_test_feedback(100, 100);
-        feedback.user_actions = crate::testing::user_actions(&["d", "w", "j"]);
-
-        let commands = ScenarioCompletionService::extract_commands(&feedback);
-        assert_eq!(commands, vec![cid("d"), cid("w"), cid("j")]);
+    fn test_record_commands_skip_typed_text_counts_and_arguments() {
+        let record = record_of(
+            &["!", "Escape", " ", "3h", "f=", "T,", "r_", "/ sum", "ma("],
+            0,
+        );
+        assert_eq!(record.commands(), ["h", "f", "T", "r", "/", "ma("].map(cid));
     }
 
     #[test]
-    fn test_extract_commands_skips_typed_text_and_arguments() {
-        let mut feedback = create_test_feedback(100, 100);
-        feedback.user_actions = crate::testing::user_actions(&[
-            "!", "Escape", " ", "3h", "f=", "T,", "r_", "/ sum", "ma(",
-        ]);
-
-        let commands = ScenarioCompletionService::extract_commands(&feedback);
-        assert_eq!(commands, ["h", "f", "T", "r", "/", "ma("].map(cid).to_vec());
+    fn test_record_quality_counts_the_tolerance() {
+        assert_eq!(
+            record_of(&["d", "d"], 1).quality(),
+            CompletionQuality::Perfect
+        );
+        assert_eq!(
+            record_of(&["d", "d"], 0).quality(),
+            CompletionQuality::Imperfect
+        );
     }
 
     #[test]
-    fn test_record_and_scale_xp_first_completion() {
+    fn test_fixed_xp_is_not_scaled_by_history() {
         let mut profile = UserProfile::new();
-        let result = ScenarioCompletionService::record_and_scale_xp(
+        let mut tracker = PerformanceTracker::new();
+        let record = record_of(&["d"], 0);
+        let now = crate::testing::moment(crate::time::Timestamp::UNIX_EPOCH);
+
+        for attempt in 1..=3 {
+            let outcome = ScenarioCompletionService::record(
+                &mut profile,
+                &Scheduler::new(),
+                &mut tracker,
+                &record,
+                CompletionXp::Fixed(40),
+                now,
+            );
+            assert_eq!(outcome.scaling.actual_xp, 40);
+            assert_eq!(profile.scenarios_completed(), attempt);
+            assert_eq!(profile.perfect_scenarios(), attempt);
+            assert_eq!(profile.commands_executed(), attempt);
+        }
+    }
+
+    #[test]
+    fn a_solved_scenario_rates_its_commands_as_successes() {
+        let mut profile = UserProfile::new();
+        let mut tracker = PerformanceTracker::new();
+        let scenario = crate::testing::ScenarioBuilder::new()
+            .id("s")
+            .setup_content("a\n")
+            .target_content("")
+            .optimal_count(1)
+            .build();
+        let action = crate::testing::normal("d");
+        let record = CompletionRecord::new(
+            &scenario,
+            &[UserAction::new(
+                crate::helix::RecordedAction::Command(action),
+                Duration::ZERO,
+            )],
+            Duration::from_secs(1),
+        );
+        let now = crate::testing::moment(crate::time::Timestamp::now());
+
+        ScenarioCompletionService::record(
             &mut profile,
-            &sid("test_scenario"),
-            100,
-            50,
-            crate::time::Moment::local(Utc::now()),
+            &Scheduler::new(),
+            &mut tracker,
+            &record,
+            CompletionXp::Fixed(1),
+            now,
         );
 
-        // First completion gets full XP (no penalty)
-        assert_eq!(result.actual_xp, 50);
-        assert_eq!(result.mastery_level, ScenarioMastery::Learning);
-        // Pre-recording multipliers were 1.0 (no prior completion)
-        assert!((result.applied_multiplier - 1.0).abs() < 0.01);
-        assert!((result.applied_mastery_factor - 1.0).abs() < 0.01);
-        assert!((result.applied_repeat_penalty - 1.0).abs() < 0.01);
+        let card = tracker.performance(&cid("d")).expect("rated command");
+        assert_eq!((card.attempts(), card.successes()), (1, 1));
     }
 
     #[test]
-    fn test_record_and_scale_xp_tracks_attempts() {
+    fn the_applied_multiplier_is_mastery_times_repeat_penalty() {
         let mut profile = UserProfile::new();
-
-        for _ in 0..5 {
-            let _ = ScenarioCompletionService::record_and_scale_xp(
+        let mut tracker = PerformanceTracker::new();
+        let scenario = crate::testing::ScenarioBuilder::new()
+            .id("s")
+            .setup_content("a\n")
+            .target_content("")
+            .optimal_count(1)
+            .build();
+        let record = CompletionRecord::new(&scenario, &[], Duration::from_secs(1));
+        let now = crate::testing::moment(crate::time::Timestamp::now());
+        let mut complete = || {
+            ScenarioCompletionService::record(
                 &mut profile,
-                &sid("test_scenario"),
-                100,
-                50,
-                crate::time::Moment::local(Utc::now()),
-            );
-        }
+                &Scheduler::new(),
+                &mut tracker,
+                &record,
+                CompletionXp::ScaledByHistory { base_xp: 100 },
+                now,
+            )
+            .scaling
+        };
 
-        let completion = profile
-            .scenario_history()
-            .get(&sid("test_scenario"))
-            .unwrap();
-        assert_eq!(completion.attempts, 5);
+        // Two perfect completions make the scenario mastered
+        complete();
+        complete();
+        let third = complete();
+
+        assert!((third.applied_mastery_factor - 0.2).abs() < 1e-9);
+        assert!((third.applied_multiplier - 0.2 * 0.7).abs() < 1e-9);
     }
 }

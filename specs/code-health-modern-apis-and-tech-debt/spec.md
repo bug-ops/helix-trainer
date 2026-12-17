@@ -95,7 +95,27 @@ THEN  StartupKeymap.status is NotFound and the ui shows the same notification te
 - Raise the MSRV or use an API stabilized above 1.98 (FR-001 out of scope)
 - Add a `TODO` without an issue number
 
-## 6. See Also
+## 6. Date Handling Uses jiff (#692, 2026-12-17)
+
+### FR-008
+
+THE trainer code SHALL NOT depend on `chrono`. `jiff` replaces it (current version checked when added): instants are `Timestamp`, `PlayerDay` wraps `civil::Date`, and `src/time.rs` is the only module that names the library.
+
+**Priority**: must
+
+### FR-009
+
+THE `profile.json` wire format SHALL stay byte-compatible: a legacy-profile test loads a chrono-written file and round-trips it unchanged. Day differences keep truncating toward zero. Values outside the date library's range (years beyond 9999) load saturated and are not preserved byte for byte.
+
+**Priority**: must
+
+### FR-010
+
+`chrono` remains in the lockfile through `helix-core`, so the advisory ignore in `deny.toml` stays and states that reason.
+
+**Priority**: must
+
+## 7. See Also
 
 - [[constitution]] - lint policy (Section IV) and the layer order (Section I)
 - [[module-layering-and-typed-commands/spec]] - the layering test source fixture (FR-008, FR-009)

@@ -79,6 +79,10 @@ jobs:
     needs: validate
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      # A new stable lint must not fail a tagged release (.cargo/config.toml denies warnings);
+      # cross forwards CARGO_ variables into its container
+      CARGO_BUILD_WARNINGS: warn
     strategy:
       fail-fast: false
       matrix:

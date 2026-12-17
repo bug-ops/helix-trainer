@@ -11,56 +11,26 @@ use crate::input::typestate::{
     state_types::{TextObjectAroundPending, TextObjectInsidePending},
 };
 
-// ============================================================================
-// TextObjectAroundPending handler (after 'ma')
-// ============================================================================
-
-impl InputHandler<TextObjectAroundPending> for KeyHandler {
-    #[expect(
-        clippy::match_same_arms,
-        reason = "arms stay apart to document each case"
-    )]
-    fn handle_key(_state: &TextObjectAroundPending, key: KeyEvent) -> HandlerResult {
-        match key.code {
-            // Valid text objects: w, W, (, ), [, ], {, }, <, >, ", ', `, p
-            KeyCode::Char(
-                c @ ('w' | 'W' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`'
-                | 'p'),
-            ) => HandlerResult::Execute(NormalCommand::TextObject {
-                scope: TextObjectScope::Around,
-                object: c,
-            }),
-            // Escape - cancel
-            KeyCode::Esc => HandlerResult::Cancel,
-            // Invalid text object - cancel
-            _ => HandlerResult::Cancel,
-        }
+/// The key after `ma` / `mi` names the object; anything else cancels the sequence.
+fn handle_object_key(scope: TextObjectScope, key: KeyEvent) -> HandlerResult {
+    match key.code {
+        // `m` is the closest surrounding pair
+        KeyCode::Char(
+            c @ ('w' | 'W' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`' | 'p'
+            | 'm'),
+        ) => HandlerResult::Execute(NormalCommand::TextObject { scope, object: c }),
+        _ => HandlerResult::Cancel,
     }
 }
 
-// ============================================================================
-// TextObjectInsidePending handler (after 'mi')
-// ============================================================================
+impl InputHandler<TextObjectAroundPending> for KeyHandler {
+    fn handle_key(_state: &TextObjectAroundPending, key: KeyEvent) -> HandlerResult {
+        handle_object_key(TextObjectScope::Around, key)
+    }
+}
 
 impl InputHandler<TextObjectInsidePending> for KeyHandler {
-    #[expect(
-        clippy::match_same_arms,
-        reason = "arms stay apart to document each case"
-    )]
     fn handle_key(_state: &TextObjectInsidePending, key: KeyEvent) -> HandlerResult {
-        match key.code {
-            // Valid text objects: w, W, (, ), [, ], {, }, <, >, ", ', `, p
-            KeyCode::Char(
-                c @ ('w' | 'W' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`'
-                | 'p'),
-            ) => HandlerResult::Execute(NormalCommand::TextObject {
-                scope: TextObjectScope::Inside,
-                object: c,
-            }),
-            // Escape - cancel
-            KeyCode::Esc => HandlerResult::Cancel,
-            // Invalid text object - cancel
-            _ => HandlerResult::Cancel,
-        }
+        handle_object_key(TextObjectScope::Inside, key)
     }
 }

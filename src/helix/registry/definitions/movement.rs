@@ -295,7 +295,7 @@ pub(crate) fn register_parametric_metadata(registry: &mut CommandRegistry<Normal
     ));
 
     // Paragraph movement
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("goto_prev_paragraph")),
             CMD_GOTO_PREV_PARAGRAPH,
@@ -303,10 +303,10 @@ pub(crate) fn register_parametric_metadata(registry: &mut CommandRegistry<Normal
         )
         .with_summary("Previous paragraph")
         .with_help("Move to the start of the previous paragraph (blank line boundary)."),
-        |sim| movement::goto_prev_paragraph(sim, 1),
+        |sim, count| movement::goto_prev_paragraph(sim, count.get()),
     ));
 
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("goto_next_paragraph")),
             CMD_GOTO_NEXT_PARAGRAPH,
@@ -314,7 +314,7 @@ pub(crate) fn register_parametric_metadata(registry: &mut CommandRegistry<Normal
         )
         .with_summary("Next paragraph")
         .with_help("Move to the start of the next paragraph (blank line boundary)."),
-        |sim| movement::goto_next_paragraph(sim, 1),
+        |sim, count| movement::goto_next_paragraph(sim, count.get()),
     ));
 
     // First non-blank (trainer convenience alias for gs; "^" is not a real

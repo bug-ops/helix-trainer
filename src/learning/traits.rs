@@ -49,10 +49,13 @@ pub trait ProgressionTier: Copy + Eq {
 /// # Examples
 ///
 /// ```
-/// use helix_trainer::gamification::QuestType;
+/// use helix_trainer::gamification::{Progress, QuestType};
 /// use helix_trainer::learning::ProgressTracker;
+/// use std::num::NonZeroU32;
 ///
-/// let quest = QuestType::ScenarioCompletion { target: 4, current: 1 };
+/// let mut progress = Progress::new(NonZeroU32::new(4).unwrap());
+/// progress.advance(1);
+/// let quest = QuestType::ScenarioCompletion { progress };
 /// assert_eq!(quest.progress_percent(), 25);
 /// assert!(!ProgressTracker::is_complete(&quest));
 /// ```

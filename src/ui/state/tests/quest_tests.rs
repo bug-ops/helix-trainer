@@ -22,8 +22,7 @@ fn test_quest_progress_command_practice() {
             qid("test_x"),
             QuestType::CommandPractice {
                 command: ncmd("x"),
-                target: 3,
-                current: 0,
+                progress: crate::testing::progress(3, 0),
             },
             QuestDifficulty::Easy,
         ));
@@ -75,8 +74,7 @@ fn test_quest_progress_scenario_completion() {
         profile.push_daily_quest(Quest::new(
             qid("test_scenario"),
             QuestType::ScenarioCompletion {
-                target: 2,
-                current: 0,
+                progress: crate::testing::progress(2, 0),
             },
             QuestDifficulty::Medium,
         ));
@@ -137,8 +135,7 @@ fn test_quest_completion_awards_bonus_xp() {
             qid("test_quest"),
             QuestType::CommandPractice {
                 command: ncmd("x"),
-                target: 1,
-                current: 0,
+                progress: crate::testing::progress(1, 0),
             },
             QuestDifficulty::Easy,
         ));
@@ -175,7 +172,7 @@ fn test_exploration_quest_tracking() {
         profile.push_daily_quest(Quest::new(
             qid("test_exploration"),
             QuestType::Exploration {
-                target_commands: 3,
+                target_commands: std::num::NonZeroU32::new(3).unwrap(),
                 commands_used: HashSet::new(),
             },
             QuestDifficulty::Hard,
@@ -261,8 +258,7 @@ fn test_quest_progress_changes_tracking() {
             qid("test_quest"),
             QuestType::CommandPractice {
                 command: ncmd("x"),
-                target: 3,
-                current: 0,
+                progress: crate::testing::progress(3, 0),
             },
             QuestDifficulty::Easy,
         ));
@@ -296,8 +292,7 @@ fn test_quest_completion_populates_completed_quests_today() {
             qid("test_quest"),
             QuestType::CommandPractice {
                 command: ncmd("x"),
-                target: 1,
-                current: 0,
+                progress: crate::testing::progress(1, 0),
             },
             QuestDifficulty::Easy,
         ));
@@ -322,7 +317,7 @@ fn test_quest_completion_populates_completed_quests_today() {
 /// Regression test for #267: the streak can now increment on the next session because
 /// `completed_quests_today` was populated by a live quest completion the day before.
 #[test]
-fn test_streak_increments_next_day_after_live_quest_completion() {
+fn test_live_quest_completion_counts_the_day_at_once_and_only_once() {
     use crate::gamification::UserProfile;
     use crate::testing::TestAppStateBuilder;
     use crate::time::{Clock, FakeClock};
@@ -343,8 +338,7 @@ fn test_streak_increments_next_day_after_live_quest_completion() {
             qid("test_quest"),
             QuestType::CommandPractice {
                 command: ncmd("x"),
-                target: 1,
-                current: 0,
+                progress: crate::testing::progress(1, 0),
             },
             QuestDifficulty::Easy,
         ));
@@ -356,19 +350,76 @@ fn test_streak_increments_next_day_after_live_quest_completion() {
     )
     .unwrap();
 
-    // Advance the injected clock to the next day, as the next session's load would see it,
-    // instead of backdating `last_activity` directly.
-    clock.advance_days(1);
+    assert_eq!(state.progress.profile.current_streak(), 4);
 
+    clock.advance_days(1);
     let now = state.progress.now();
     let change =
-        StreakManager::update_streak(&mut state.progress.profile, crate::time::Moment::local(now));
+        StreakManager::update_streak(&mut state.progress.profile, crate::testing::moment(now));
 
-    assert_eq!(
-        change,
-        crate::gamification::StreakChange::Incremented { new_streak: 4 }
-    );
+    assert_eq!(change, crate::gamification::StreakChange::Continued);
     assert_eq!(state.progress.profile.current_streak(), 4);
+}
+
+#[test]
+fn test_streak_achievement_unlocks_with_the_quest_that_earns_the_day() {
+    let mut state = create_test_app_state(vec![create_test_scenario()]);
+    state.progress.profile.set_current_streak(6);
+    state.progress.profile.push_daily_quest(Quest::new(
+        qid("test_quest"),
+        QuestType::CommandPractice {
+            command: ncmd("x"),
+            progress: crate::testing::progress(1, 0),
+        },
+        QuestDifficulty::Easy,
+    ));
+
+    update(
+        &mut state,
+        Message::UpdateQuestProgress(QuestEvent::CommandExecuted(ncmd("x"))),
+    )
+    .unwrap();
+
+    assert!(
+        state
+            .progress
+            .profile
+            .has_achievement(&crate::gamification::AchievementId::Streak7Days)
+    );
+}
+
+#[test]
+fn test_quest_completed_after_idle_days_settles_the_gap_before_counting() {
+    use crate::gamification::UserProfile;
+    use crate::testing::TestAppStateBuilder;
+    use crate::time::{Clock, FakeClock};
+    use std::sync::Arc;
+
+    let clock = Arc::new(FakeClock::at("2026-01-15T12:00:00Z"));
+    let mut state = TestAppStateBuilder::new()
+        .scenario(create_test_scenario())
+        .profile(UserProfile::new_at(clock.now()))
+        .with_clock(clock.clone())
+        .build();
+    state.progress.mark_profile_loaded();
+    state.progress.profile.set_current_streak(3);
+    state.progress.profile.push_daily_quest(Quest::new(
+        qid("test_quest"),
+        QuestType::CommandPractice {
+            command: ncmd("x"),
+            progress: crate::testing::progress(1, 0),
+        },
+        QuestDifficulty::Easy,
+    ));
+    clock.advance_days(10);
+
+    update(
+        &mut state,
+        Message::UpdateQuestProgress(QuestEvent::CommandExecuted(ncmd("x"))),
+    )
+    .unwrap();
+
+    assert_eq!(state.progress.profile.current_streak(), 1);
 }
 
 /// Regression test for #257: completing *all* of today's daily quests through the live
@@ -386,8 +437,7 @@ fn test_streak_freeze_granted_after_all_daily_quests_completed_live() {
             qid(id),
             QuestType::CommandPractice {
                 command: ncmd(id),
-                target: 1,
-                current: 0,
+                progress: crate::testing::progress(1, 0),
             },
             QuestDifficulty::Easy,
         ));
@@ -425,8 +475,7 @@ fn test_streak_freeze_not_granted_twice() {
         qid("quest_0"),
         QuestType::CommandPractice {
             command: ncmd("x"),
-            target: 1,
-            current: 0,
+            progress: crate::testing::progress(1, 0),
         },
         QuestDifficulty::Easy,
     ));
@@ -455,8 +504,7 @@ fn test_scenario_completed_event_feeds_time_invested() {
     state.progress.profile.set_daily_quests(vec![Quest::new(
         qid("time"),
         QuestType::TimeInvested {
-            target_minutes: 5,
-            current_minutes: 0,
+            progress: crate::testing::progress(5, 0),
         },
         QuestDifficulty::Easy,
     )]);
@@ -471,11 +519,8 @@ fn test_scenario_completed_event_feeds_time_invested() {
     .unwrap();
 
     assert!(matches!(
-        state.progress.profile.daily_quests()[0].quest_type,
-        QuestType::TimeInvested {
-            current_minutes: 1,
-            ..
-        }
+        state.progress.profile.daily_quests()[0].quest_type(),
+        QuestType::TimeInvested { progress } if progress.current() == 1
     ));
 }
 
@@ -487,8 +532,7 @@ fn test_short_arcade_completions_accumulate_into_minutes() {
     state.progress.profile.set_daily_quests(vec![Quest::new(
         qid("time"),
         QuestType::TimeInvested {
-            target_minutes: 5,
-            current_minutes: 0,
+            progress: crate::testing::progress(5, 0),
         },
         QuestDifficulty::Easy,
     )]);
@@ -504,10 +548,8 @@ fn test_short_arcade_completions_accumulate_into_minutes() {
         .unwrap();
     };
     let minutes =
-        |state: &crate::ui::AppState| match state.progress.profile.daily_quests()[0].quest_type {
-            QuestType::TimeInvested {
-                current_minutes, ..
-            } => current_minutes,
+        |state: &crate::ui::AppState| match state.progress.profile.daily_quests()[0].quest_type() {
+            QuestType::TimeInvested { progress } => progress.current(),
             _ => unreachable!("the only quest is a time quest"),
         };
 
@@ -535,15 +577,14 @@ fn test_double_completion_is_awarded_once_each_regardless_of_order() {
                 qid("first"),
                 QuestType::CommandPractice {
                     command: ncmd("x"),
-                    target: 1,
-                    current: 0,
+                    progress: crate::testing::progress(1, 0),
                 },
                 40,
             ),
             crate::testing::quest(
                 qid("second"),
                 QuestType::Exploration {
-                    target_commands: 1,
+                    target_commands: std::num::NonZeroU32::new(1).unwrap(),
                     commands_used: HashSet::new(),
                 },
                 60,

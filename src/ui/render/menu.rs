@@ -413,7 +413,7 @@ fn render_quest_panel(frame: &mut Frame, area: ratatui::layout::Rect, state: &Ap
         .iter()
         .map(|quest| {
             let icon = if quest.is_completed() { "✓" } else { "⏺" };
-            let progress_str = format_quest_progress(&quest.quest_type);
+            let progress_str = format_quest_progress(quest.quest_type());
 
             // Format: "✓ Delete 3 lines (3/3)    +25 XP"
             format!(

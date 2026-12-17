@@ -24,7 +24,7 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         clipboard::yank,
     ));
 
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("paste_after")),
             CMD_PASTE_AFTER,
@@ -36,7 +36,7 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         clipboard::paste_after,
     ));
 
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("paste_before")),
             CMD_PASTE_BEFORE,

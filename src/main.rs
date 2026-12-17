@@ -5,7 +5,7 @@
 
 use anyhow::Result;
 use helix_trainer::{
-    async_state::SaveWriterOutcome,
+    async_state::{DataLoadMessage, SaveRequest, SaveWriterOutcome},
     config::{AppConfig, ConfigStorage, data_dir::DataDir},
     data_loader::{spawn_data_loaders, spawn_save_writer},
     gamification::ProfileStorage,
@@ -16,6 +16,7 @@ use helix_trainer::{
 };
 use std::io;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 
 mod cli;
 mod data_handling;
@@ -26,7 +27,7 @@ mod log_capture;
 mod logging;
 mod terminal;
 
-use event_loop::run_async_event_loop;
+use event_loop::{Termination, run_async_event_loop};
 use logging::init_secure_logging;
 use terminal::{install_panic_hook, setup_terminal};
 
@@ -53,6 +54,66 @@ fn load_config_or_default(storage: &ConfigStorage) -> (AppConfig, Option<Notific
                 AppConfig::default(),
                 Some(NotificationType::ConfigLoadFailed),
             )
+        }
+    }
+}
+
+/// Enqueues the exit-time profile save and waits for the save writer to drain.
+///
+/// Must run after the event loop has returned, so nothing else enqueues a save.
+async fn save_on_exit(
+    app_state: &mut AppState,
+    save_request_tx: mpsc::Sender<SaveRequest>,
+    data_rx: mpsc::Receiver<DataLoadMessage>,
+    save_writer_handle: JoinHandle<SaveWriterOutcome>,
+) {
+    // Snapshot the exit-time save before anything else touches `progress`.
+    let final_save_request = app_state.prepare_final_save_request();
+
+    // Enqueue the exit save as the very last item, then drop every sender
+    // clone and wait for the writer to fully drain before the runtime
+    // shuts down. Since the event loop has already stopped, nothing else
+    // enqueues a save after this point, so this snapshot — the most up to
+    // date one there is — is guaranteed to be written last and win over
+    // any mid-session save that was still queued or in flight.
+    let exit_save_requested = final_save_request.is_some();
+    if let Some(request) = final_save_request
+        && let Err(e) = save_request_tx.send(request).await
+    {
+        tracing::error!("Failed to enqueue exit-time profile save: {}", e);
+    }
+    drop(save_request_tx);
+    // Closing `app_state`'s clone explicitly (rather than relying only on
+    // dropping `app_state` itself, which happens to also be unused past
+    // this point today) keeps the writer-drain invariant local to the
+    // channel regardless of how a future refactor reshuffles this
+    // function.
+    app_state.close_save_channel();
+    // Nothing reads `data_rx` past this point (the event loop that drove it
+    // has already returned); drop it so the writer's `result_tx.send` calls
+    // fail fast on a full channel instead of risking a wait here while
+    // `terminal.restore()` below is left stranded on raw mode.
+    drop(data_rx);
+    // `JoinHandle::await` resolving to `Ok` only means the writer task
+    // didn't panic, not that the save it processed actually succeeded —
+    // `SaveWriterOutcome` carries that real answer for the last request it
+    // processed, which is this exit-time save (nothing else enqueues after
+    // it).
+    match save_writer_handle.await {
+        Ok(SaveWriterOutcome::LastSaveSucceeded) => {
+            tracing::info!("Profile saved successfully");
+        }
+        Ok(SaveWriterOutcome::LastSaveFailed(err)) => {
+            tracing::error!(error = %error_chain(&*err), "Failed to save profile on exit");
+        }
+        Ok(SaveWriterOutcome::NoRequestsProcessed) if exit_save_requested => {
+            tracing::error!("Profile save writer exited without processing the exit-time save");
+        }
+        Ok(SaveWriterOutcome::NoRequestsProcessed) => {
+            tracing::info!("Exit-time profile save skipped (profile not loaded or load failed)");
+        }
+        Err(e) => {
+            tracing::error!(error = %error_chain(&e), "Profile save writer task panicked");
         }
     }
 }
@@ -154,6 +215,9 @@ async fn main() -> Result<()> {
     let (save_request_tx, save_writer_handle) = spawn_save_writer(data_tx.clone());
     app_state.set_save_channel(save_request_tx.clone());
 
+    // Registered before the terminal is taken over, so no signal can leave it in raw mode
+    let mut termination = Termination::listen()?;
+
     // Setup terminal
     let mut terminal = setup_terminal()?;
     install_panic_hook();
@@ -177,57 +241,16 @@ async fn main() -> Result<()> {
     }
 
     // Run the async event loop
-    let result = run_async_event_loop(&mut terminal, &mut app_state, &mut data_rx, &data_tx).await;
+    let result = run_async_event_loop(
+        &mut terminal,
+        &mut app_state,
+        &mut data_rx,
+        &data_tx,
+        &mut termination,
+    )
+    .await;
 
-    // Snapshot the exit-time save before anything else touches `progress`.
-    let final_save_request = app_state.prepare_final_save_request();
-
-    // Enqueue the exit save as the very last item, then drop every sender
-    // clone and wait for the writer to fully drain before the runtime
-    // shuts down. Since the event loop has already stopped, nothing else
-    // enqueues a save after this point, so this snapshot — the most up to
-    // date one there is — is guaranteed to be written last and win over
-    // any mid-session save that was still queued or in flight.
-    let exit_save_requested = final_save_request.is_some();
-    if let Some(request) = final_save_request
-        && let Err(e) = save_request_tx.send(request).await
-    {
-        tracing::error!("Failed to enqueue exit-time profile save: {}", e);
-    }
-    drop(save_request_tx);
-    // Closing `app_state`'s clone explicitly (rather than relying only on
-    // dropping `app_state` itself, which happens to also be unused past
-    // this point today) keeps the writer-drain invariant local to the
-    // channel regardless of how a future refactor reshuffles this
-    // function.
-    app_state.close_save_channel();
-    // Nothing reads `data_rx` past this point (the event loop that drove it
-    // has already returned); drop it so the writer's `result_tx.send` calls
-    // fail fast on a full channel instead of risking a wait here while
-    // `terminal.restore()` below is left stranded on raw mode.
-    drop(data_rx);
-    // `JoinHandle::await` resolving to `Ok` only means the writer task
-    // didn't panic, not that the save it processed actually succeeded —
-    // `SaveWriterOutcome` carries that real answer for the last request it
-    // processed, which is this exit-time save (nothing else enqueues after
-    // it).
-    match save_writer_handle.await {
-        Ok(SaveWriterOutcome::LastSaveSucceeded) => {
-            tracing::info!("Profile saved successfully");
-        }
-        Ok(SaveWriterOutcome::LastSaveFailed(err)) => {
-            tracing::error!(error = %error_chain(&*err), "Failed to save profile on exit");
-        }
-        Ok(SaveWriterOutcome::NoRequestsProcessed) if exit_save_requested => {
-            tracing::error!("Profile save writer exited without processing the exit-time save");
-        }
-        Ok(SaveWriterOutcome::NoRequestsProcessed) => {
-            tracing::info!("Exit-time profile save skipped (profile not loaded or load failed)");
-        }
-        Err(e) => {
-            tracing::error!(error = %error_chain(&e), "Profile save writer task panicked");
-        }
-    }
+    save_on_exit(&mut app_state, save_request_tx, data_rx, save_writer_handle).await;
 
     // Restore terminal
     terminal.restore()?;

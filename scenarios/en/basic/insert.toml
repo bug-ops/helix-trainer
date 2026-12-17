@@ -23,7 +23,7 @@ file_content = """fn main() {
     let xy = 0;
     println!("{}", x);
 }"""
-cursor_position = [1, 10]
+selection = [1, 8, 1, 10]
 
 [scenarios.solution]
 commands = ["a", "y", "Escape"]

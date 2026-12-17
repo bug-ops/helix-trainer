@@ -37,3 +37,41 @@ category = "editing"
 difficulty = "intermediate"
 tags = ["comment", "toggle", "editing", "rust"]
 commands_taught = ["Ctrl-c", "x"]
+
+[[scenarios]]
+id = "toggle_comments_python_001"
+name = "Comment out lines (Python)"
+description = "Use 'Ctrl-c' to comment out two lines of Python"
+
+hints = [
+    "'x' selects a line; pressing it again extends the selection to the next line",
+    "'Ctrl-c' uses the comment token of the language: '#' in Python",
+]
+
+[scenarios.setup]
+file_content = """a = 1
+b = 2
+c = 3"""
+language = "py"
+cursor_position = [0, 0]
+
+[scenarios.target]
+file_content = """# a = 1
+# b = 2
+c = 3"""
+selection = [0, 2, 2, 0]
+
+[scenarios.solution]
+commands = ["x", "x", "Ctrl-c"]
+description = "Select the first two lines with 'x' 'x', then 'Ctrl-c' to comment them with '#'"
+
+[scenarios.scoring]
+optimal_count = 3
+max_points = 100
+tolerance = 0
+
+[scenarios.metadata]
+category = "editing"
+difficulty = "intermediate"
+tags = ["comment", "toggle", "editing", "python"]
+commands_taught = ["Ctrl-c", "x"]

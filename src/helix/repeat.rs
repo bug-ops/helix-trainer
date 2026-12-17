@@ -17,6 +17,7 @@
 //!   replayed text and leave later keys with a stale `after_chars`
 
 use super::simulator::InsertCommand;
+use super::simulator::InsertEntryCommand;
 use crate::grammar::commands::{CMD_ARROW_DOWN, CMD_ARROW_LEFT, CMD_ARROW_RIGHT, CMD_ARROW_UP};
 
 /// Arrow key movement directions
@@ -85,13 +86,13 @@ pub struct InsertKey {
 ///
 /// # Fields
 ///
-/// - `entry_command`: The command used to enter insert mode (`i`, `a`, `A`, `I`, `o`, `O`, `c`, `Alt-c`, `"<reg>c`)
+/// - `entry`: The command used to enter insert mode (`i`, `a`, `A`, `I`, `o`, `O`, `c`, `Alt-c`, `"<reg>c`)
 /// - `text`: The text that was typed
 /// - `keys`: Arrow movements and editing keys (`Ctrl-w`, `Ctrl-u`, `Tab`, ...) in press order, interleaved with `text`
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordedInsert {
     /// Command that entered Insert mode, if it was not a bare mode switch.
-    pub entry_command: Option<String>,
+    pub entry: Option<InsertEntryCommand>,
     /// Literal text typed during the session.
     pub text: String,
     /// Non-text keys pressed during the session, in press order.
@@ -102,7 +103,7 @@ pub struct RecordedInsert {
 ///
 /// Only Insert sessions are recorded; selections, operators and every other
 /// edit leave the buffer untouched (FR-066).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RepeatBuffer {
     last_insert: Option<RecordedInsert>,
     insert_recorder: InsertModeRecorder,
@@ -160,10 +161,10 @@ impl Default for RepeatBuffer {
 ///
 /// The whole session is recorded without a cap, so `.` replays it exactly;
 /// growth is bounded by what the user types.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct InsertModeRecorder {
     is_recording: bool,
-    entry_command: Option<String>,
+    entry: Option<InsertEntryCommand>,
     text: String,
     keys: Vec<InsertKey>,
 }
@@ -173,7 +174,7 @@ impl InsertModeRecorder {
     pub fn new() -> Self {
         Self {
             is_recording: false,
-            entry_command: None,
+            entry: None,
             text: String::new(),
             keys: Vec::new(),
         }
@@ -190,10 +191,10 @@ impl InsertModeRecorder {
     /// Optionally captures the command used to enter insert mode.
     ///
     /// # Arguments
-    /// * `entry_command` - The command that entered insert mode (`i`, `a`, `A`, `I`, `o`, `O`, `c`, `Alt-c`, `"<reg>c`)
-    pub fn start(&mut self, entry_command: Option<String>) {
+    /// * `entry` - The command that entered insert mode (`i`, `a`, `A`, `I`, `o`, `O`, `c`, `Alt-c`, `"<reg>c`)
+    pub fn start(&mut self, entry: Option<InsertEntryCommand>) {
         self.is_recording = true;
-        self.entry_command = entry_command;
+        self.entry = entry;
         self.text.clear();
         self.keys.clear();
     }
@@ -244,7 +245,7 @@ impl InsertModeRecorder {
         self.is_recording = false;
 
         RecordedInsert {
-            entry_command: self.entry_command.take(),
+            entry: self.entry.take(),
             text: std::mem::take(&mut self.text),
             keys: std::mem::take(&mut self.keys),
         }
@@ -284,14 +285,14 @@ mod tests {
     #[test]
     fn test_insert_mode_recorder_record_char() {
         let mut recorder = InsertModeRecorder::new();
-        recorder.start(Some("i".to_string()));
+        recorder.start(Some(InsertEntryCommand::Insert));
         for ch in "hello".chars() {
             recorder.record_char(ch);
         }
 
         let session = recorder.finish();
         assert!(!recorder.is_recording());
-        assert_eq!(session.entry_command, Some("i".to_string()));
+        assert_eq!(session.entry, Some(InsertEntryCommand::Insert));
         assert_eq!(session.text, "hello");
         assert_eq!(session.keys, []);
     }
@@ -299,7 +300,7 @@ mod tests {
     #[test]
     fn test_insert_mode_recorder_record_movement() {
         let mut recorder = InsertModeRecorder::new();
-        recorder.start(Some("a".to_string()));
+        recorder.start(Some(InsertEntryCommand::Append));
 
         recorder.record_char('h');
         recorder.record_char('i');
@@ -308,7 +309,7 @@ mod tests {
         recorder.record_char('!');
 
         let session = recorder.finish();
-        assert_eq!(session.entry_command, Some("a".to_string()));
+        assert_eq!(session.entry, Some(InsertEntryCommand::Append));
         assert_eq!(session.text, "hi!");
         let left = InsertAction::Move(Movement::Left);
         assert_eq!(
@@ -332,7 +333,7 @@ mod tests {
         recorder.start(None);
 
         let session = recorder.finish();
-        assert_eq!(session.entry_command, None);
+        assert_eq!(session.entry, None);
         assert_eq!(session.text, "");
         assert_eq!(session.keys, []);
     }
@@ -345,7 +346,7 @@ mod tests {
         recorder.record_movement(Movement::Left);
 
         let session = recorder.finish();
-        assert_eq!(session.entry_command, None);
+        assert_eq!(session.entry, None);
         assert_eq!(session.text, "");
         assert_eq!(session.keys, []);
     }
@@ -386,15 +387,15 @@ mod tests {
     fn test_insert_mode_recorder_resets_after_finish() {
         let mut recorder = InsertModeRecorder::new();
 
-        recorder.start(Some("a".to_string()));
+        recorder.start(Some(InsertEntryCommand::Append));
         recorder.record_char('a');
         let _ = recorder.finish();
 
-        recorder.start(Some("i".to_string()));
+        recorder.start(Some(InsertEntryCommand::Insert));
         recorder.record_char('b');
         let session = recorder.finish();
 
-        assert_eq!(session.entry_command, Some("i".to_string()));
+        assert_eq!(session.entry, Some(InsertEntryCommand::Insert));
         assert_eq!(session.text, "b");
     }
 }

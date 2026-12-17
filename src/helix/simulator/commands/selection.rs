@@ -3,7 +3,7 @@
 use crate::helix::error::SimulatorError;
 use crate::helix::indent::TabWidth;
 use crate::helix::simulator::search_state::compile_smart_case;
-use crate::helix::simulator::{EditorMode, HelixSimulator};
+use crate::helix::simulator::{EditorMode, HelixSimulator, check_document_len};
 use crate::limits::MAX_REGEX_SELECTION_MATCHES;
 use helix_core::comment::toggle_line_comments;
 use helix_core::graphemes::{ensure_grapheme_boundary_prev, grapheme_width};
@@ -213,11 +213,15 @@ pub fn copy_selection_prev_line<M: EditorMode>(
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn toggle_comments<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
-    let transaction = toggle_line_comments(&sim.doc, &sim.selection, Some("//"));
-    sim.apply_transaction(&transaction);
+    let transaction = toggle_line_comments(
+        &sim.doc,
+        &sim.selection,
+        Some(sim.language.line_comment.unwrap_or("//")),
+    );
+    sim.apply_transaction(&transaction)?;
     Ok(())
 }
 
@@ -245,6 +249,9 @@ pub fn split_selection_newlines<M: EditorMode>(
 /// # Errors
 ///
 /// Returns a [`SimulatorError`] when a range spans several lines; nothing changes.
+///
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub(crate) fn align_selections<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
@@ -269,8 +276,9 @@ pub(crate) fn align_selections<M: EditorMode>(
         last_row = head.0;
     }
 
-    let mut changes = Vec::with_capacity(sim.selection.len());
+    let mut paddings = Vec::with_capacity(sim.selection.len());
     let mut inserted = vec![0; columns.first().map_or(0, Vec::len)];
+    let mut total = 0_usize;
 
     for entries in columns {
         let target = entries
@@ -286,13 +294,19 @@ pub(crate) fn align_selections<M: EditorMode>(
                 continue;
             }
             inserted[row] += padding;
-            changes.push((pos, pos, Some(" ".repeat(padding).into())));
+            total = total.saturating_add(padding);
+            paddings.push((pos, padding));
         }
     }
 
-    changes.sort_unstable_by_key(|(from, _, _)| *from);
-    let transaction = Transaction::change(&sim.doc, changes.into_iter());
-    sim.apply_transaction(&transaction);
+    // Visual columns count tabs wide, so the padding can dwarf the document.
+    check_document_len(sim.doc.len_chars().saturating_add(total))?;
+    paddings.sort_unstable_by_key(|&(from, _)| from);
+    let changes = paddings
+        .into_iter()
+        .map(|(pos, padding)| (pos, pos, Some(" ".repeat(padding).into())));
+    let transaction = Transaction::change(&sim.doc, changes);
+    sim.apply_transaction(&transaction)?;
     Ok(())
 }
 

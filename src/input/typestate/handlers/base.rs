@@ -81,7 +81,9 @@ fn plain_key(code: KeyCode, modifiers: KeyModifiers) -> HandlerResult {
         KeyCode::Char('Q') => {
             HandlerResult::Execute(NormalCommand::Macro(MacroOp::ToggleRecording))
         }
-        KeyCode::Char('q') => HandlerResult::Execute(NormalCommand::Macro(MacroOp::Replay)),
+        KeyCode::Char('q') => {
+            HandlerResult::Execute(NormalCommand::Macro(MacroOp::Replay { count: None }))
+        }
 
         // Count prefix - digits 1-9 start a count
         KeyCode::Char(c) if let Some(count) = count_from_digit(c) => {

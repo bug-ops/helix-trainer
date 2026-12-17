@@ -28,3 +28,7 @@ exclude_re = [
 # A hanging mutant is cut off instead of stalling the job.
 minimum_test_timeout = 60
 timeout_multiplier = 3.0
+
+# Mutants often leave a binding unused; `build.warnings = "deny"` would mark them unviable
+# instead of testing them.
+cap_lints = true

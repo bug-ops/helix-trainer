@@ -171,6 +171,62 @@ fn should_minigame_advance(state: &AppState) -> bool {
         .is_some_and(helix_trainer::minigame::MiniGameSession::should_advance_to_next)
 }
 
+/// Process signals that ask the app to quit: SIGTERM and SIGHUP on Unix, none elsewhere.
+///
+/// From [`Termination::listen`] on, those signals no longer kill the process, so the normal
+/// exit path can save the profile and restore the terminal.
+pub struct Termination {
+    #[cfg(unix)]
+    terminate: tokio::signal::unix::Signal,
+    #[cfg(unix)]
+    hangup: tokio::signal::unix::Signal,
+}
+
+#[cfg(unix)]
+impl Termination {
+    /// Take over the termination signals; must run inside a tokio runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a signal handler cannot be registered.
+    pub fn listen() -> io::Result<Self> {
+        use tokio::signal::unix::{SignalKind, signal};
+
+        Ok(Self {
+            terminate: signal(SignalKind::terminate())?,
+            hangup: signal(SignalKind::hangup())?,
+        })
+    }
+
+    /// Wait for the next termination signal.
+    async fn recv(&mut self) {
+        tokio::select! {
+            _ = self.terminate.recv() => {}
+            _ = self.hangup.recv() => {}
+        }
+    }
+}
+
+#[cfg(not(unix))]
+impl Termination {
+    /// There is no termination signal to take over on this platform.
+    ///
+    /// # Errors
+    ///
+    /// Never fails; the `Result` matches the Unix signature.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "same signature as the Unix implementation"
+    )]
+    pub fn listen() -> io::Result<Self> {
+        Ok(Self {})
+    }
+
+    async fn recv(&mut self) {
+        std::future::pending::<()>().await;
+    }
+}
+
 /// Async event loop using `tokio::select`!
 ///
 /// This function runs the core event loop that:
@@ -178,7 +234,7 @@ fn should_minigame_advance(state: &AppState) -> bool {
 /// 2. Handles user input (async)
 /// 3. Handles background data loading results
 /// 4. Updates state based on messages
-/// 5. Repeats until the app exits
+/// 5. Repeats until the app exits, by user request or a termination signal
 ///
 /// Recoverable errors from state updates are reported and the loop keeps
 /// running (see [`apply_update`]).
@@ -193,6 +249,7 @@ pub async fn run_async_event_loop(
     state: &mut AppState,
     data_rx: &mut mpsc::Receiver<DataLoadMessage>,
     data_tx: &mpsc::Sender<DataLoadMessage>,
+    termination: &mut Termination,
 ) -> Result<()> {
     // Create event stream from crossterm
     let mut event_stream = EventStream::new();
@@ -237,6 +294,11 @@ pub async fn run_async_event_loop(
         // Use biased to prioritize keyboard events for responsive UI
         tokio::select! {
             biased;
+
+            () = termination.recv() => {
+                tracing::info!("Termination signal received, quitting");
+                apply_update(state, Message::QuitApp, data_tx);
+            }
 
             // Terminal events (keyboard input) - highest priority
             maybe_event = event_stream.next() => {
@@ -397,6 +459,23 @@ mod tests {
             "the unreadable file must be kept as a backup"
         );
         assert_eq!(std::fs::read_to_string(&backups[0]).unwrap(), "{broken");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_termination_signals_are_received_instead_of_killing_the_process() {
+        let mut termination = Termination::listen().unwrap();
+
+        for signal in ["-TERM", "-HUP"] {
+            let status = std::process::Command::new("kill")
+                .args([signal, &std::process::id().to_string()])
+                .status()
+                .unwrap();
+            assert!(status.success());
+            tokio::time::timeout(std::time::Duration::from_secs(5), termination.recv())
+                .await
+                .expect(signal);
+        }
     }
 
     fn backup_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {

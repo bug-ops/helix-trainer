@@ -6,8 +6,7 @@
 //! [`SimulatorError`], `GamificationError`,
 //! `LearningError`) and the layers above convert it with `?` through the `From` impls here.
 
-use crate::helix::error::{CommandLineError, SimulatorError};
-use crate::helix::register::ReadOnlyRegister;
+use crate::helix::error::SimulatorError;
 use crate::security::SecurityError;
 use thiserror::Error;
 
@@ -15,7 +14,7 @@ use thiserror::Error;
 ///
 /// The UI resolves the text from the kind (`ui::text::user_error`), so a locale can
 /// translate every error and tests match on the variant, never on a sentence.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum UserErrorKind {
     /// An internal invariant was violated.
     InvalidState,
@@ -28,135 +27,9 @@ pub enum UserErrorKind {
     /// A generic failure with no actionable detail.
     OperationFailed,
     /// The simulator rejected a command.
-    Command(SimulatorErrorKind),
+    Command(SimulatorError),
     /// Reading or writing the saved profile or configuration failed.
     Storage,
-}
-
-/// Why the simulator rejected a command, as owned data without English text.
-///
-/// One variant per [`SimulatorError`] and [`CommandLineError`] variant, so a new
-/// simulator failure fails the build until it has a kind and a locale key.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SimulatorErrorKind {
-    /// The key names no registered command.
-    UnknownCommand {
-        /// The offending key, bounded and sanitized.
-        command: String,
-    },
-    /// A count was given to a command that does not take one.
-    CountNotAccepted,
-    /// The pattern is not a valid regex.
-    InvalidRegex {
-        /// The regex engine's description of the problem.
-        detail: String,
-    },
-    /// The pattern is longer than the allowed maximum.
-    PatternTooLong {
-        /// The maximum pattern length in characters.
-        max: usize,
-    },
-    /// The bare command needs a pattern that only its prompt supplies.
-    PatternRequired,
-    /// `align` met a range that spans several lines.
-    AlignSpansLines,
-    /// The command would create more cursors than the simulator allows.
-    TooManyCursors {
-        /// The maximum number of cursors.
-        max: usize,
-    },
-    /// The operation would leave no selection.
-    NoSelections,
-    /// A register prefix was followed by an operation that does not use registers.
-    UnknownRegisterOp {
-        /// The operation character.
-        op: char,
-    },
-    /// A command tried to write to a register that Helix computes.
-    ReadOnlyRegister {
-        /// The register that rejected the write.
-        register: ReadOnlyRegister,
-    },
-    /// A `:` command line reached Insert mode.
-    CommandLineInInsertMode,
-    /// The input did not start with `:`.
-    NotACommand {
-        /// The offending input.
-        input: String,
-    },
-    /// Nothing followed the `:`.
-    EmptyCommandLine,
-    /// The command needs an argument and got none.
-    MissingArgument {
-        /// The command name.
-        name: String,
-    },
-    /// The command got more than one argument.
-    TooManyArguments {
-        /// The command name.
-        name: String,
-    },
-    /// The argument is not an unsigned number.
-    NotANumber {
-        /// The command name.
-        name: String,
-        /// The offending argument.
-        argument: String,
-    },
-    /// The command name is not a supported typable command.
-    UnknownCommandLine {
-        /// The command name.
-        name: String,
-    },
-}
-
-impl From<&SimulatorError> for SimulatorErrorKind {
-    fn from(error: &SimulatorError) -> Self {
-        match error {
-            SimulatorError::UnknownCommand { command } => Self::UnknownCommand {
-                command: command.clone(),
-            },
-            SimulatorError::CountNotAccepted => Self::CountNotAccepted,
-            SimulatorError::InvalidRegex(source) => Self::InvalidRegex {
-                detail: source.to_string(),
-            },
-            SimulatorError::PatternTooLong { max } => Self::PatternTooLong { max: *max },
-            SimulatorError::PatternRequired => Self::PatternRequired,
-            SimulatorError::AlignSpansLines => Self::AlignSpansLines,
-            SimulatorError::TooManyCursors { max } => Self::TooManyCursors { max: *max },
-            SimulatorError::NoSelections => Self::NoSelections,
-            SimulatorError::UnknownRegisterOp { op } => Self::UnknownRegisterOp { op: *op },
-            SimulatorError::ReadOnlyRegister { register } => Self::ReadOnlyRegister {
-                register: *register,
-            },
-            SimulatorError::CommandLineInInsertMode => Self::CommandLineInInsertMode,
-            SimulatorError::CommandLine(error) => Self::from(error),
-        }
-    }
-}
-
-impl From<&CommandLineError> for SimulatorErrorKind {
-    fn from(error: &CommandLineError) -> Self {
-        match error {
-            CommandLineError::NotACommand { input } => Self::NotACommand {
-                input: input.clone(),
-            },
-            CommandLineError::Empty => Self::EmptyCommandLine,
-            CommandLineError::MissingArgument { name } => {
-                Self::MissingArgument { name: name.clone() }
-            }
-            CommandLineError::TooManyArguments { name } => {
-                Self::TooManyArguments { name: name.clone() }
-            }
-            CommandLineError::NotANumber { name, argument } => Self::NotANumber {
-                name: name.clone(),
-                argument: argument.clone(),
-            },
-            CommandLineError::UnknownCommand { name } => {
-                Self::UnknownCommandLine { name: name.clone() }
-            }
-        }
-    }
 }
 
 /// Typed internal cause kept below a sanitized [`UserError`].
@@ -264,7 +137,7 @@ impl UserError {
             Self::ScenarioLoadError { .. } => UserErrorKind::ScenarioLoad,
             Self::ScenarioTooComplex { .. } => UserErrorKind::ScenarioTooComplex,
             Self::OperationFailed { .. } => UserErrorKind::OperationFailed,
-            Self::CommandFailed { failure } => UserErrorKind::Command(failure.into()),
+            Self::CommandFailed { failure } => UserErrorKind::Command(failure.clone()),
             Self::Storage(_) => UserErrorKind::Storage,
         }
     }
@@ -533,7 +406,7 @@ mod tests {
         assert!(user.to_string().contains("no selections remaining"));
         assert_eq!(
             user.kind(),
-            UserErrorKind::Command(SimulatorErrorKind::NoSelections)
+            UserErrorKind::Command(SimulatorError::NoSelections)
         );
     }
 

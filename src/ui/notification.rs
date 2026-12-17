@@ -57,7 +57,7 @@ pub enum ProfileBackup {
 }
 
 /// Type of notification to display
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum NotificationType {
     /// User leveled up
     LevelUp {
@@ -191,7 +191,7 @@ impl From<CompletionEvent> for Notification {
 ///
 /// It carries no timestamp: the [`NotificationQueue`] stamps it when it is pushed and decides
 /// when it expires.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Notification {
     /// Type of notification
     pub notification_type: NotificationType,

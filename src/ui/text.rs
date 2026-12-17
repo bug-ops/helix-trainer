@@ -6,8 +6,9 @@
 
 use rust_i18n::t;
 
-use crate::error::{SimulatorErrorKind, UserErrorKind};
+use crate::error::UserErrorKind;
 use crate::gamification::{AchievementId, Quest, QuestType};
+use crate::helix::error::{CommandLineError, SimulatorError};
 
 /// The text of a user-facing error, resolved from its kind.
 pub fn user_error(kind: &UserErrorKind) -> String {
@@ -25,52 +26,60 @@ pub fn user_error(kind: &UserErrorKind) -> String {
     .into_owned()
 }
 
-/// The text of a simulator rejection, resolved from its kind.
-pub fn simulator_error(kind: &SimulatorErrorKind) -> String {
-    match kind {
-        SimulatorErrorKind::UnknownCommand { command } => {
+/// The text of a simulator rejection, resolved from the error.
+pub fn simulator_error(error: &SimulatorError) -> String {
+    match error {
+        SimulatorError::UnknownCommand { command } => {
             t!("errors.simulator.unknown_command", command = command)
         }
-        SimulatorErrorKind::CountNotAccepted => t!("errors.simulator.count_not_accepted"),
-        SimulatorErrorKind::InvalidRegex { detail } => {
-            t!("errors.simulator.invalid_regex", detail = detail)
+        SimulatorError::CountNotAccepted => t!("errors.simulator.count_not_accepted"),
+        SimulatorError::InvalidRegex(source) => {
+            t!(
+                "errors.simulator.invalid_regex",
+                detail = source.to_string()
+            )
         }
-        SimulatorErrorKind::PatternTooLong { max } => {
+        SimulatorError::PatternTooLong { max } => {
             t!("errors.simulator.pattern_too_long", max = max)
         }
-        SimulatorErrorKind::PatternRequired => t!("errors.simulator.pattern_required"),
-        SimulatorErrorKind::AlignSpansLines => t!("errors.simulator.align_spans_lines"),
-        SimulatorErrorKind::TooManyCursors { max } => {
+        SimulatorError::PatternRequired => t!("errors.simulator.pattern_required"),
+        SimulatorError::AlignSpansLines => t!("errors.simulator.align_spans_lines"),
+        SimulatorError::TooManyCursors { max } => {
             t!("errors.simulator.too_many_cursors", max = max)
         }
-        SimulatorErrorKind::NoSelections => t!("errors.simulator.no_selections"),
-        SimulatorErrorKind::UnknownRegisterOp { op } => {
+        SimulatorError::NoSelections => t!("errors.simulator.no_selections"),
+        SimulatorError::UnknownRegisterOp { op } => {
             t!("errors.simulator.unknown_register_op", op = op)
         }
-        SimulatorErrorKind::ReadOnlyRegister { register } => {
+        SimulatorError::ReadOnlyRegister { register } => {
             t!("errors.simulator.read_only_register", register = register)
         }
-        SimulatorErrorKind::CommandLineInInsertMode => {
+        SimulatorError::DocumentTooLarge { max } => {
+            t!("errors.simulator.document_too_large", max = max)
+        }
+        SimulatorError::CommandLineInInsertMode => {
             t!("errors.simulator.command_line_in_insert_mode")
         }
-        SimulatorErrorKind::NotACommand { input } => {
+        SimulatorError::CommandLine(CommandLineError::NotACommand { input }) => {
             t!("errors.simulator.not_a_command", input = input)
         }
-        SimulatorErrorKind::EmptyCommandLine => t!("errors.simulator.empty_command_line"),
-        SimulatorErrorKind::MissingArgument { name } => {
+        SimulatorError::CommandLine(CommandLineError::Empty) => {
+            t!("errors.simulator.empty_command_line")
+        }
+        SimulatorError::CommandLine(CommandLineError::MissingArgument { name }) => {
             t!("errors.simulator.missing_argument", name = name)
         }
-        SimulatorErrorKind::TooManyArguments { name } => {
+        SimulatorError::CommandLine(CommandLineError::TooManyArguments { name }) => {
             t!("errors.simulator.too_many_arguments", name = name)
         }
-        SimulatorErrorKind::NotANumber { name, argument } => {
+        SimulatorError::CommandLine(CommandLineError::NotANumber { name, argument }) => {
             t!(
                 "errors.simulator.not_a_number",
                 name = name,
                 argument = argument
             )
         }
-        SimulatorErrorKind::UnknownCommandLine { name } => {
+        SimulatorError::CommandLine(CommandLineError::UnknownCommand { name }) => {
             t!("errors.simulator.unknown_command_line", name = name)
         }
     }
@@ -126,7 +135,6 @@ mod tests {
     use super::*;
     use crate::config::quests::QuestLoader;
     use crate::gamification::AchievementEngine;
-    use crate::helix::error::{CommandLineError, SimulatorError};
     use crate::helix::register::ReadOnlyRegister;
 
     fn name() -> String {
@@ -150,6 +158,7 @@ mod tests {
             SimulatorError::ReadOnlyRegister {
                 register: ReadOnlyRegister::FileName,
             },
+            SimulatorError::DocumentTooLarge { max: 9 },
             SimulatorError::CommandLineInInsertMode,
             CommandLineError::NotACommand {
                 input: "x".to_string(),
@@ -170,8 +179,7 @@ mod tests {
     #[test]
     fn every_simulator_error_keeps_its_english_text() {
         for error in every_simulator_error() {
-            let kind = SimulatorErrorKind::from(&error);
-            assert_eq!(simulator_error(&kind), error.to_string(), "{error:?}");
+            assert_eq!(simulator_error(&error), error.to_string(), "{error:?}");
 
             let user = crate::error::UserError::from(error);
             assert_eq!(user_error(&user.kind()), user.to_string());
@@ -201,11 +209,11 @@ mod tests {
 
     #[test]
     fn a_read_only_register_write_is_reported_with_its_register() {
-        let kind = SimulatorErrorKind::ReadOnlyRegister {
+        let error = SimulatorError::ReadOnlyRegister {
             register: ReadOnlyRegister::SelectionIndices,
         };
         assert_eq!(
-            user_error(&UserErrorKind::Command(kind)),
+            user_error(&UserErrorKind::Command(error)),
             "Command execution failed: Register # does not support writing"
         );
     }

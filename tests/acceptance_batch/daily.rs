@@ -1,9 +1,9 @@
-//! #697 (history past 100 attempts), #699 (first-of-day bonus), #713 (streak in a long session).
+//! #697 (history past 100 attempts), #699 (first-of-day bonus), #713 (streak follows quest completion).
 
 use std::sync::Arc;
 
 use crate::common::{app, clock, delete_scenario, start_first, type_keys, update};
-use helix_trainer::gamification::{StreakChange, StreakManager, UserProfile};
+use helix_trainer::gamification::UserProfile;
 use helix_trainer::time::{Clock, FakeClock};
 use helix_trainer::ui::state::{ResultsData, TypedScreen};
 use helix_trainer::ui::{AppState, Message};
@@ -96,38 +96,79 @@ fn test_697_attempt_after_the_hundredth_is_recorded_on_a_new_day() {
     assert_eq!(record["last_attempt_date"], "2026-01-16");
 }
 
-fn profile_with_streak(clock: &FakeClock) -> UserProfile {
+/// A 7 day streak last counted on the session's first day, with today's quests that each
+/// need the given number of scenario completions.
+fn profile_with_quests(clock: &FakeClock, targets: &[u32]) -> UserProfile {
     let mut profile = UserProfile::new();
     profile.set_current_streak(7);
     profile.set_longest_streak(7);
-    profile.set_last_activity(clock.now());
+    profile.set_last_activity(FakeClock::at("2026-01-15T12:00:00Z").now());
+    profile.set_last_quest_refresh(clock.now());
+    let mut json = serde_json::to_value(&profile).expect("serialize");
+    json["daily_quests"] = targets
+        .iter()
+        .enumerate()
+        .map(|(i, target)| {
+            serde_json::json!({
+                "id": format!("accept_quest_{i}"),
+                "quest_type": { "ScenarioCompletion": { "target": target, "current": 0 } },
+                "difficulty": "Easy",
+                "xp_reward": 25,
+                "status": "InProgress",
+            })
+        })
+        .collect();
+    let profile: UserProfile = serde_json::from_value(json).expect("deserialize");
+    assert_eq!(profile.daily_quests().len(), targets.len());
     profile
 }
 
-#[test]
-fn test_713_training_completion_after_midnight_extends_the_streak() {
+/// A session opened on one day that is still running on the next one.
+fn session_past_midnight(targets: &[u32]) -> AppState {
     let clock = clock();
-    let mut state = session(profile_with_streak(&clock), &clock);
+    let state = session(profile_with_quests(&clock, targets), &clock);
     next_local_day(&clock);
+    state
+}
 
-    complete(&mut state);
-
-    assert_eq!(state.progress.profile.current_streak(), 8);
-    let change = StreakManager::update_streak(&mut state.progress.profile, clock.moment());
-    assert!(!matches!(change, StreakChange::Broken { .. }));
+fn completed_quests(state: &AppState) -> usize {
+    state.progress.profile.completed_quests_today().count()
 }
 
 #[test]
-fn test_713_arcade_completion_after_midnight_extends_the_streak() {
-    let clock = clock();
-    let mut state = session(profile_with_streak(&clock), &clock);
+fn test_713_quest_completed_in_training_counts_the_day_exactly_once() {
+    let mut state = session_past_midnight(&[1, 2]);
+    assert_eq!(state.progress.profile.current_streak(), 7);
+
+    complete(&mut state);
+    assert_eq!(completed_quests(&state), 1);
+    assert_eq!(state.progress.profile.current_streak(), 8);
+
+    complete(&mut state);
+    assert_eq!(completed_quests(&state), 2);
+    assert_eq!(state.progress.profile.current_streak(), 8);
+}
+
+#[test]
+fn test_713_quest_completed_in_arcade_counts_the_day() {
+    let mut state = session_past_midnight(&[1]);
     update(&mut state, Message::SelectArcadeMode);
     for _ in 0..3 {
         update(&mut state, Message::MiniGameTick);
     }
-    next_local_day(&clock);
 
     type_keys(&mut state, "d");
 
+    assert_eq!(completed_quests(&state), 1);
     assert_eq!(state.progress.profile.current_streak(), 8);
+}
+
+#[test]
+fn test_713_completion_without_a_completed_quest_does_not_count_the_day() {
+    let mut state = session_past_midnight(&[]);
+
+    complete(&mut state);
+    update(&mut state, Message::BackToMenu);
+
+    assert_eq!(state.progress.profile.current_streak(), 7);
 }

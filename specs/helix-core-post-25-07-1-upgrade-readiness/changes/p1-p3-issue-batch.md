@@ -46,7 +46,7 @@ A count typed before a command SHALL never cancel it or leak the following keys 
 
 ### FR-071
 
-`Ctrl-c` SHALL toggle comments with the first configured line-comment token of the scenario language (`//` for Rust, `#` for Python), and `//` when the language has none, as hx. Block-comment tokens remain out of scope. A bundled Python comment scenario covers it.
+`Ctrl-c` SHALL toggle comments with the first configured line-comment token of the scenario language (`//` for Rust, `#` for Python), and `//` when the language has none (known divergence: the helix-core 25.07.1 default comment token is `#`). Block-comment tokens, which Markdown needs, remain out of scope and are a separate follow-up. A bundled Python comment scenario covers it.
 
 **Priority**: must
 

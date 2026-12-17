@@ -64,8 +64,20 @@ language = "rs"                   # Optional: "rs", "md" or "py" (syntax highlig
 ```toml
 [scenarios.target]
 file_content = "hello world"      # Expected final content
-cursor_position = [0, 5]          # Expected cursor; same exactly-one rule as the setup table
+cursor_position = [0, 5]          # Expected block cursor; same exactly-one rule as the setup table
 ```
+
+`cursor_position` in a target names the block cursor, the highlighted character that Helix draws. The scenario completes only when the content matches, the block cursor is on that character, and the selection covers at most one grapheme. `cursors` follows the same rule for every cursor; a single target position checks the primary selection only.
+
+Many Helix motions select what they cross: `w`, `f`, `F` and `T` leave a wider selection, so a `cursor_position` target never matches after them. When your solution ends with a wide selection, write a `selection` target instead:
+
+```toml
+[scenarios.target]
+file_content = "hello world"
+selection = [0, 0, 0, 6]          # [r0, c0, r1, c1], end column exclusive: "hello "
+```
+
+Selection targets compare the ends of every selection and ignore its direction.
 
 #### Solution table
 
@@ -129,7 +141,7 @@ cursor_position = [0, 0]
 
 [scenarios.target]
 file_content = "hello world"
-cursor_position = [0, 6]
+selection = [0, 0, 0, 6]
 
 [scenarios.solution]
 commands = ["w"]
@@ -348,6 +360,8 @@ commands_taught = ["*", "n"]
 
 ## Quest format
 
+The daily streak grows when a quest completes, at most once per local day. A day without a completed quest does not count, even if you practiced.
+
 Quests are defined in `quests/<locale>/daily.toml`. Each file requires a `[metadata]` section and an array of `[[quests]]` entries.
 
 ```toml
@@ -553,6 +567,16 @@ cargo nextest run test_all_scenarios_execute
 cargo nextest run scenario_validation
 ```
 
+### Compare with Helix
+
+The differential runner types each scenario solution into a real `hx` and compares the result with the trainer. It needs `hx` 25.07.1 and `tmux` on `PATH`, and checks the scenarios whose setup is a single cursor:
+
+```bash
+cargo run --no-default-features --example hx_differential -- --scenarios
+```
+
+A difference not listed in `src/helix/simulator/tests/hx_known_divergences.toml` fails the run, and so does a listed scenario that no longer differs. Without `--scenarios`, the runner replays the recorded cases in `hx_goldens.toml`. CI runs both modes in the `Helix Differential` workflow, which is not a required check.
+
 ### Validate quest loading
 
 ```bash
@@ -584,7 +608,7 @@ cargo nextest run test_validate_all_quest_templates
 | "Cursor position out of bounds" | Position exceeds content length | Check row/col against content |
 | "Selection validation failed" | Selection end before start | Ensure `[start_row, start_col, end_row, end_col]` order |
 | "Unknown command" | Command not registered | Check command exists in Helix keymap |
-| "Solution did not complete" | Commands don't reach target | Test commands manually in Helix |
+| "Solution did not complete" | Commands don't reach target, or they end with a wide selection and the target is a `cursor_position` | Test commands manually in Helix; use a `selection` target if the selection is wider than one character |
 
 ---
 

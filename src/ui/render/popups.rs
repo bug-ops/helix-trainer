@@ -9,10 +9,11 @@ use crate::gamification::QuarantineOutcome;
 use crate::ui::state::{AppState, ProfilePersistence, TypedScreen};
 use ratatui::{
     Frame,
+    buffer::Buffer,
     layout::{Alignment, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, Paragraph, Wrap},
+    widgets::{Block, Borders, Clear, Paragraph, Widget, Wrap},
 };
 use rust_i18n::t;
 use std::collections::VecDeque;
@@ -235,8 +236,9 @@ pub(super) fn render_result_popup(frame: &mut Frame, title: &str, message: &str,
 
 /// Render notification popups in the top-right corner
 ///
-/// Displays up to 3 notifications stacked vertically. Notifications auto-expire
-/// after their configured duration (default 3 seconds).
+/// Displays up to 3 notifications stacked vertically, each tall enough for its
+/// wrapped text. Notifications auto-expire after their configured duration
+/// (default 3 seconds).
 pub(super) fn render_notifications(frame: &mut Frame, state: &AppState) {
     if state.ui.notifications.is_empty() {
         return;
@@ -246,30 +248,15 @@ pub(super) fn render_notifications(frame: &mut Frame, state: &AppState) {
 
     // Notification dimensions
     let notification_width = 40.min(area.width.saturating_sub(4));
-    let notification_height = 5; // Title + message + borders
+    let min_height = 5; // Title + message + borders
     let spacing = 1; // Space between notifications
 
     // Position in top-right corner
     let base_x = area.width.saturating_sub(notification_width + 2);
-    let base_y = 2;
+    let mut y_offset: u16 = 2;
 
     // Render each visible notification
-    for (idx, notification) in state.ui.notifications.visible().enumerate() {
-        let y_offset =
-            base_y + (u16::try_from(idx).unwrap_or(u16::MAX) * (notification_height + spacing));
-
-        // Don't render if it would go off-screen
-        if y_offset + notification_height > area.height {
-            break;
-        }
-
-        let popup_area = Rect {
-            x: base_x,
-            y: y_offset,
-            width: notification_width,
-            height: notification_height,
-        };
-
+    for notification in state.ui.notifications.visible() {
         // Get color for this notification type
         let color = notification.color();
 
@@ -288,16 +275,49 @@ pub(super) fn render_notifications(frame: &mut Frame, state: &AppState) {
 
         let paragraph = Paragraph::new(text)
             .alignment(Alignment::Center)
-            .wrap(Wrap { trim: true })
-            .block(
+            .wrap(Wrap { trim: true });
+
+        let text_width = notification_width.saturating_sub(POPUP_BORDER_CELLS);
+        let height = wrapped_rows(&paragraph, text_width, area.height)
+            .saturating_add(POPUP_BORDER_CELLS)
+            .max(min_height);
+
+        // Don't render if it would go off-screen
+        if y_offset.saturating_add(height) > area.height {
+            break;
+        }
+
+        let popup_area = Rect {
+            x: base_x,
+            y: y_offset,
+            width: notification_width,
+            height,
+        };
+
+        frame.render_widget(Clear, popup_area);
+        frame.render_widget(
+            paragraph.block(
                 Block::default()
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(color))
                     .style(Style::default().bg(Color::Black)),
-            );
-
-        frame.render_widget(paragraph, popup_area);
+            ),
+            popup_area,
+        );
+        y_offset += height + spacing;
     }
+}
+
+/// Rows `paragraph` fills at `width`, up to `max_rows`: it is drawn aside, so
+/// the count follows the widget's own word wrapping.
+fn wrapped_rows(paragraph: &Paragraph<'_>, width: u16, max_rows: u16) -> u16 {
+    let area = Rect::new(0, 0, width, max_rows);
+    let mut buffer = Buffer::empty(area);
+    paragraph.render(area, &mut buffer);
+    (0..max_rows)
+        .rev()
+        .find(|&y| (0..width).any(|x| buffer[(x, y)].symbol() != " "))
+        .map_or(0, |last| last + 1)
 }
 
 /// Render a persistent banner at the top of the screen while the profile
@@ -361,7 +381,7 @@ pub(super) fn render_profile_load_banner(frame: &mut Frame, state: &AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ratatui::{Terminal, backend::TestBackend, buffer::Buffer};
+    use ratatui::{Terminal, backend::TestBackend};
 
     fn rows(buffer: &Buffer) -> Vec<String> {
         (0..buffer.area.height)
@@ -703,6 +723,41 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn test_a_refusal_notification_shows_its_whole_message() {
+        use crate::error::UserErrorKind;
+        use crate::helix::error::SimulatorError;
+        use crate::ui::notification::{Notification, NotificationType};
+
+        let mut state = crate::testing::app_state::empty_test_app_state();
+        let refusal = SimulatorError::DocumentTooLarge { max: 1_000_000 };
+        state
+            .ui
+            .notifications
+            .push(Notification::new(NotificationType::Error(
+                UserErrorKind::Command(refusal),
+            )));
+
+        for (width, height) in [(80, 24), (120, 40)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal
+                .draw(|frame| render_notifications(frame, &state))
+                .unwrap();
+            let rendered = rows(terminal.backend().buffer());
+            let words: Vec<&str> = rendered
+                .iter()
+                .flat_map(|row| row.split_whitespace())
+                .filter(|word| word.chars().all(char::is_alphanumeric) || word.ends_with(':'))
+                .collect();
+            assert!(
+                words
+                    .join(" ")
+                    .contains("Command execution failed: document would exceed 1000000 characters"),
+                "{rendered:#?}"
+            );
         }
     }
 }

@@ -139,4 +139,36 @@ mod tests {
         assert_eq!(after_first, 1, "the broken streak is reported once");
         assert_eq!(state.ui.notifications.visible().count(), 1);
     }
+
+    #[test]
+    fn a_new_day_replaces_the_quests_and_the_same_day_keeps_them() {
+        let clock = FakeClock::at("2026-01-10T12:00:00Z");
+        let mut profile = UserProfile::new_at(clock.now());
+        profile.set_daily_quests(vec![crate::testing::rewarded_quest("yesterday")]);
+        let mut state = AppState::new(
+            vec![],
+            profile,
+            crate::gamification::ProfileStorage::for_test(),
+            crate::learning::PerformanceTracker::new(),
+        );
+        state.progress.mark_profile_loaded();
+        let registry = crate::gamification::QuestTemplateRegistry::from_embedded("en").unwrap();
+        state.progress.quest_registry =
+            crate::gamification::QuestRegistrySlot::Ready(std::sync::Arc::new(registry));
+        let quest_ids = |state: &AppState| -> Vec<String> {
+            let quests = state.progress.profile.daily_quests();
+            quests.iter().map(|q| q.id.as_str().to_owned()).collect()
+        };
+
+        run_daily_checkpoint(&mut state, clock.moment());
+        assert_eq!(quest_ids(&state), ["yesterday"]);
+
+        clock.advance_days(1);
+        run_daily_checkpoint(&mut state, clock.moment());
+        let ids = quest_ids(&state);
+        assert!(
+            !ids.is_empty() && !ids.contains(&"yesterday".to_owned()),
+            "{ids:?}"
+        );
+    }
 }

@@ -430,6 +430,7 @@ mod tests {
     use crate::learning::{AttemptOutcome, PerformanceTracker};
     use crate::testing::ScenarioBuilder;
     use crate::testing::{cid, ncmd, qid};
+    use crate::ui::state::Message;
     use crate::ui::state::handlers::mode_selection::handle_select_arcade_mode;
     use crate::ui::state::{ConfigState, GameState, MiniGameData, ProgressState, UIState};
     use std::assert_matches;
@@ -2262,5 +2263,101 @@ mod tests {
         );
         assert!(state.minigame_session().is_none());
         assert_matches!(state.screen, TypedScreen::ModeSelection(_));
+    }
+
+    /// A one-line-delete run in play, on the fake clock-independent completable scenario.
+    fn playing_completable_run() -> AppState {
+        let scenario = create_completable_scenario_with_difficulty("s1", Difficulty::Beginner);
+        let mut state = create_single_scenario_state(scenario);
+        start_minigame(&mut state);
+        for _ in 0..3 {
+            apply(&mut state, Message::MiniGameTick);
+        }
+        state
+    }
+
+    fn apply(state: &mut AppState, msg: Message) {
+        crate::testing::update_executing_effects(state, msg).unwrap();
+    }
+
+    fn press(state: &mut AppState, key: &str) {
+        execute_minigame_command(state, SessionInput::Command(&crate::testing::normal(key)))
+            .unwrap();
+    }
+
+    fn rated(state: &AppState, command: &str) -> (u32, u32) {
+        let card = state
+            .progress
+            .performance_tracker
+            .performance(&cid(command))
+            .expect("rated command");
+        (card.attempts(), card.successes())
+    }
+
+    /// FSRS delta FR-005: the session clock running out fails the scenario in play.
+    #[test]
+    fn a_session_timeout_records_the_unfinished_scenario_as_failed() {
+        let mut state = playing_completable_run();
+        press(&mut state, "x");
+
+        apply(&mut state, Message::MiniGameSessionTimeout);
+        apply(&mut state, Message::MiniGameBackToMenu);
+
+        assert_eq!(rated(&state, "x"), (1, 0));
+    }
+
+    /// FSRS delta FR-005: so does the timeout that takes the last life, once.
+    #[test]
+    fn losing_the_last_life_records_the_unfinished_scenario_as_failed() {
+        let mut state = playing_completable_run();
+        // The single scenario is the whole queue, so reload it between timeouts
+        for _ in 0..2 {
+            apply(&mut state, Message::MiniGameTimeout);
+            state
+                .minigame_session_mut()
+                .expect("session")
+                .advance_to_next();
+            apply(&mut state, Message::MiniGameNextScenario);
+        }
+        press(&mut state, "x");
+
+        apply(&mut state, Message::MiniGameTimeout);
+        apply(&mut state, Message::MiniGameBackToMenu);
+
+        assert_eq!(rated(&state, "x"), (1, 0));
+    }
+
+    /// A solved scenario is rated once, as a success, however the run then ends.
+    #[test]
+    fn ending_a_run_on_the_success_transition_records_no_failure() {
+        for end in [Message::MiniGameBackToMenu, Message::MiniGameSessionTimeout] {
+            let mut state = playing_completable_run();
+            press(&mut state, "x");
+            press(&mut state, "d");
+
+            apply(&mut state, end);
+
+            assert_eq!(rated(&state, "x"), (1, 1));
+            assert_eq!(rated(&state, "d"), (1, 1));
+        }
+    }
+
+    #[test]
+    fn an_arcade_completion_announces_mastery_changes() {
+        let mut state = playing_completable_run();
+        // Only the newest notifications are visible, so keep achievement popups out of the way
+        for id in crate::gamification::AchievementId::ALL {
+            state.progress.profile.unlock_achievement(id);
+        }
+        press(&mut state, "x");
+        press(&mut state, "d");
+
+        assert!(
+            state
+                .ui
+                .notifications
+                .visible()
+                .any(|n| matches!(n.notification_type, NotificationType::MasteryLevelUp { .. }))
+        );
     }
 }

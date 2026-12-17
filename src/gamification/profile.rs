@@ -1159,6 +1159,8 @@ mod tests {
         profile
             .challenge_progress_mut()
             .set_last_challenge_date(ChallengeDay::On(clock.day_of(ahead)));
+        profile.last_training_bonus_day = Some(clock.day_of(ahead));
+        profile.last_streak_day = Some(clock.day_of(ahead));
         profile
     }
 
@@ -1174,6 +1176,9 @@ mod tests {
         let mut kept = profile_with_every_day_ahead_by(2, &clock);
         let before = (kept.last_quest_refresh(), kept.last_activity());
         kept.clamp_future_days(&clock.moment());
+        let ahead = clock.day_of(clock.now().plus_days(2));
+        assert_eq!(kept.last_training_bonus_day, Some(ahead));
+        assert_eq!(kept.last_streak_day, Some(ahead));
         assert_eq!((kept.last_quest_refresh(), kept.last_activity()), before);
         assert_ne!(
             kept.challenge_progress().last_challenge_date(),
@@ -1182,12 +1187,30 @@ mod tests {
 
         let mut clamped = profile_with_every_day_ahead_by(3, &clock);
         clamped.clamp_future_days(&clock.moment());
+        assert_eq!(clamped.last_training_bonus_day, Some(today));
+        assert_eq!(clamped.last_streak_day, Some(today));
         assert_eq!(clamped.last_quest_refresh(), clock.now());
         assert_eq!(clamped.last_activity(), clock.now());
         assert_eq!(
             clamped.challenge_progress().last_challenge_date(),
             ChallengeDay::On(today)
         );
+    }
+
+    #[test]
+    fn the_training_bonus_claim_only_moves_forward() {
+        use crate::time::Clock;
+
+        let clock = crate::time::FakeClock::at("2026-01-15T12:00:00Z");
+        let yesterday = clock.player_day();
+        clock.advance_days(1);
+        let today = clock.player_day();
+        let mut profile = UserProfile::new_at(clock.now());
+
+        profile.claim_training_bonus(today);
+        profile.claim_training_bonus(yesterday);
+
+        assert_eq!(profile.training_bonus(today), FirstOfDay::Repeat);
     }
 
     /// FR-003: a clock that ran far ahead and was then corrected does not freeze the day rules.

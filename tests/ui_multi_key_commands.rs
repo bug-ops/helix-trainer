@@ -693,3 +693,49 @@ fn test_counted_paste_and_replace_apply_the_count_in_one_edit() {
         );
     }
 }
+
+/// #716: a counted command either repeats or ignores the count, as in Helix; never cancels.
+#[test]
+fn test_counted_commands_from_the_keyboard() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use helix_trainer::ui::handle_key_event;
+
+    let paragraphs = "a\n\nb\n\nc";
+    for (setup, cursor, keys, expected) in [
+        ("ab cd", Pos::new(0, 0), "ey2P", "ababab cd"),
+        ("ab cd", Pos::new(0, 0), "w2;d", "abcd"),
+        ("ab cd", Pos::new(0, 0), "2%d", ""),
+        ("ab cd", Pos::new(0, 0), "w2_d", " cd"),
+        ("(ab)", Pos::new(0, 0), "2mmd", "(ab"),
+        ("aa\nbb\ncc", Pos::new(0, 0), "2ged", "aa\nbb\nc"),
+        // hx 25.07.1 leaves the last paragraph; `[pd` without a count leaves "a\n\nc"
+        (paragraphs, Pos::new(4, 0), "2[pd", "c"),
+        ("ab cd", Pos::new(0, 0), "w2ms(", "(ab )cd"),
+    ] {
+        let scenario = create_test_scenario(
+            "test_counted_commands",
+            setup,
+            cursor,
+            "unreachable",
+            Pos::new(0, 0),
+        );
+        let mut state = create_test_app_state(vec![scenario]);
+        start_scenario_from_menu(&mut state, 0).unwrap();
+
+        for key in keys.chars() {
+            let event = KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE);
+            if let Some(message) = handle_key_event(event, &state) {
+                update(&mut state, message).unwrap();
+            }
+        }
+
+        let TypedScreen::Task(task_data) = &state.screen else {
+            panic!("expected the task screen");
+        };
+        assert_eq!(
+            task_data.session.playable().current_content(),
+            expected,
+            "{keys}"
+        );
+    }
+}

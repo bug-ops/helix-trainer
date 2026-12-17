@@ -96,3 +96,11 @@ fn enter_copying_a_long_indent_to_many_cursors_is_refused() {
     );
     assert_eq!(sim.display().content(), content);
 }
+
+#[test]
+fn a_counted_dot_repeat_over_the_cap_is_undone_whole() {
+    let mut sim = AnyModeSimulator::new(format!("{}\n", "a".repeat(MAX_LIVE_DOCUMENT_CHARS - 10)));
+    run(&mut sim, &["i", "b", "b", "b", "Escape"]);
+
+    assert_refused(&mut sim, "999.");
+}

@@ -235,6 +235,9 @@ pub struct MiniGameSession<R: Rng = StdRng> {
     /// Current active scenario being played
     current: Option<ActiveMiniScenario>,
 
+    /// Scenario left unsolved when the run ended by time or lives
+    abandoned: Option<ActiveMiniScenario>,
+
     /// Queue of upcoming scenarios (2-3 visible)
     queue: VecDeque<Arc<Scenario>>,
 
@@ -417,6 +420,7 @@ impl<R: Rng> MiniGameSession<R> {
 
         let mut session = Self {
             current: None,
+            abandoned: None,
             queue: VecDeque::with_capacity(QUEUE_SIZE),
             stats: MiniGameStats::new_with_lives(starting_lives),
             difficulty: DifficultyController::new(),
@@ -694,8 +698,15 @@ impl<R: Rng> MiniGameSession<R> {
     }
 
     fn end_run(&mut self, end: RunEnd) {
+        // `current` is cleared, so nothing can play or solve it after the run; an unsolved one
+        // is kept for the failure record. An exhausted lineup left nothing unsolved.
+        let current = self.current.take();
+        if end != RunEnd::LineupExhausted
+            && !matches!(self.phase, Phase::Transition { success: true, .. })
+        {
+            self.abandoned = current;
+        }
         self.phase = Phase::GameOver(end);
-        self.current = None;
     }
 
     /// Check if transition delay has elapsed and should auto-advance
@@ -1058,12 +1069,13 @@ impl<R: Rng> MiniGameSession<R> {
         self.stats.grace_remaining()
     }
 
-    /// The current scenario, unless the player already solved it
+    /// The scenario in play, or left unsolved when the run ended
     ///
     /// This is what an ending or abandoned run counts as failed.
     pub fn unfinished_scenario(&self) -> Option<&ActiveMiniScenario> {
         match self.phase {
             Phase::Transition { success: true, .. } => None,
+            Phase::GameOver(_) => self.abandoned.as_ref(),
             _ => self.current.as_ref(),
         }
     }

@@ -54,3 +54,48 @@ fn due_minigame_message(session: &MiniGameSession) -> Option<Message> {
             .then_some(Message::MiniGameNextScenario)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{ScenarioBuilder, TestAppStateBuilder, update_executing_effects};
+    use crate::time::FakeMonotonicClock;
+    use crate::ui::state::{MenuData, TypedScreen};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    #[test]
+    fn completion_is_due_only_after_the_success_screen_delay() {
+        let scenario = ScenarioBuilder::new()
+            .id("s")
+            .setup_content("line 1\nline 2\n")
+            .target_content("line 2\n")
+            .optimal_count(2)
+            .build();
+        let monotonic = Arc::new(FakeMonotonicClock::new());
+        let mut state = TestAppStateBuilder::new()
+            .scenario(scenario)
+            .with_monotonic_clock(monotonic.clone())
+            .build();
+        state.screen = TypedScreen::Menu(MenuData::default());
+        update_executing_effects(&mut state, Message::MenuSelect).unwrap();
+        for key in ["x", "d"] {
+            let msg = Message::ExecuteCommand {
+                keys: crate::testing::keys(key).into(),
+                typed: key.into(),
+            };
+            update_executing_effects(&mut state, msg).unwrap();
+        }
+        assert!(state.screen.completed_task().is_some());
+
+        let almost = SUCCESS_SCREEN_DELAY.saturating_sub(Duration::from_millis(1));
+        monotonic.advance(almost);
+        assert!(due_completion(&state).is_none());
+
+        monotonic.advance(Duration::from_millis(1));
+        assert!(matches!(
+            due_completion(&state),
+            Some(Message::CompleteScenario)
+        ));
+    }
+}

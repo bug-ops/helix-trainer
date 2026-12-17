@@ -520,4 +520,38 @@ mod tests {
             assert_eq!(profile.commands_executed(), attempt);
         }
     }
+
+    #[test]
+    fn a_solved_scenario_rates_its_commands_as_successes() {
+        let mut profile = UserProfile::new();
+        let mut tracker = PerformanceTracker::new();
+        let scenario = crate::testing::ScenarioBuilder::new()
+            .id("s")
+            .setup_content("a\n")
+            .target_content("")
+            .optimal_count(1)
+            .build();
+        let action = crate::testing::normal("d");
+        let record = CompletionRecord::new(
+            &scenario,
+            &[UserAction::new(
+                crate::helix::RecordedAction::Command(action),
+                Duration::ZERO,
+            )],
+            Duration::from_secs(1),
+        );
+        let now = crate::testing::moment(crate::time::Timestamp::now());
+
+        ScenarioCompletionService::record(
+            &mut profile,
+            &Scheduler::new(),
+            &mut tracker,
+            &record,
+            CompletionXp::Fixed(1),
+            now,
+        );
+
+        let card = tracker.performance(&cid("d")).expect("rated command");
+        assert_eq!((card.attempts(), card.successes()), (1, 1));
+    }
 }

@@ -2,6 +2,7 @@
 /target/
 /.cargo/*
 !/.cargo/mutants.toml
+!/.cargo/config.toml
 # Cargo.lock - committed for binary applications for reproducible builds
 *.rlib
 *.rmeta

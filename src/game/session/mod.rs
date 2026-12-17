@@ -801,6 +801,10 @@ impl GameSession<Completed> {
     ///
     /// Panics if the session carries no completion time, which the typestate rules
     /// out for a completed session.
+    #[expect(
+        clippy::expect_used,
+        reason = "the Completed typestate is only built with a completion time"
+    )]
     pub fn feedback(&self) -> Feedback {
         let actions_taken = self.live.action_count();
         let optimal_actions = self.live.scenario().scoring.optimal_count.get();

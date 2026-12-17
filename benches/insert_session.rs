@@ -13,6 +13,10 @@ use std::hint::black_box;
 const CURSORS: usize = 10;
 
 /// A simulator in Insert mode with ten cursors after `typed` keys.
+#[expect(
+    clippy::expect_used,
+    reason = "benchmark fixtures are constants; a broken one must abort the run"
+)]
 fn session_after(typed: usize) -> AnyModeSimulator {
     let text = ["abcdefghij"; CURSORS].join("\n");
     let mut sim = AnyModeSimulator::new(text);
@@ -26,6 +30,10 @@ fn session_after(typed: usize) -> AnyModeSimulator {
     sim
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "benchmark fixtures are constants; a broken one must abort the run"
+)]
 fn typed_key(c: &mut Criterion) {
     let mut group = c.benchmark_group("insert_session_key");
     group.sample_size(20);

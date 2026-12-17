@@ -360,6 +360,10 @@ impl FakeClock {
     /// # Panics
     ///
     /// Panics for an offset of a day or more.
+    #[expect(
+        clippy::expect_used,
+        reason = "test clock; the documented panic rejects a bad fixture offset"
+    )]
     pub fn set_utc_offset_hours(&self, hours: i32) {
         *self
             .zone

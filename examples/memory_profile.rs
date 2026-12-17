@@ -151,6 +151,10 @@ impl ScenarioHistoryTracker {
         actual_xp
     }
 
+    #[expect(
+        clippy::unwrap_used,
+        reason = "developer tool over constant inputs; a broken one must abort the run"
+    )]
     fn to_json(&self) -> String {
         serde_json::to_string(&self.completions).unwrap()
     }

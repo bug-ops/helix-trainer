@@ -313,6 +313,10 @@ fn bench_multiplier_comparison(c: &mut Criterion) {
 
 // Benchmark: Profile Serialization
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "benchmark fixtures are constants; a broken one must abort the run"
+)]
 fn bench_profile_save(c: &mut Criterion) {
     let mut group = c.benchmark_group("profile_save");
 
@@ -335,6 +339,10 @@ fn bench_profile_save(c: &mut Criterion) {
     group.finish();
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "benchmark fixtures are constants; a broken one must abort the run"
+)]
 fn bench_profile_load(c: &mut Criterion) {
     let mut group = c.benchmark_group("profile_load");
 

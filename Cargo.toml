@@ -93,6 +93,12 @@ pedantic = { level = "warn", priority = -1 }
 redundant_clone = "warn"
 cast_possible_truncation = "warn"
 unnecessary_wraps = "warn"
+# Panics end the session; test code is exempted in clippy.toml.
+unwrap_used = "warn"
+expect_used = "warn"
+# Only `#[expect(lint, reason = "...")]` may suppress a lint.
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
 # Pedantic lints kept allowed on purpose.
 module_name_repetitions = "allow" # 71 public names, renaming adds churn without safety gain
 must_use_candidate = "allow" # 461 sites, attribute noise outweighs the benefit

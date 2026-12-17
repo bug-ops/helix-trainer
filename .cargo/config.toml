@@ -1,0 +1,4 @@
+# Warnings fail local builds as they fail CI. While work is in progress:
+# `cargo check --config 'build.warnings="warn"'`
+[build]
+warnings = "deny"

@@ -91,9 +91,6 @@ pub(crate) const MAX_KEYMAP_BINDINGS: usize = 1000;
 /// revisiting.
 pub(crate) const MAX_PROFILE_FILE_SIZE: u64 = 1024 * 1024;
 
-/// Maximum size of the `profile.json.lock` file: a decimal process id.
-pub(crate) const MAX_LOCK_FILE_SIZE: u64 = 64;
-
 /// Maximum size of `config.json` (1 MB). `AppConfig` today is a
 /// handful of booleans (well under 1 KB serialized), so this leaves
 /// generous headroom for new settings fields.

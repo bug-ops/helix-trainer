@@ -57,13 +57,10 @@ fn install_profile(state: &mut AppState, mut profile: UserProfile) {
 /// profile on the next save is exactly the scenario this warning exists
 /// to prevent.
 fn warn_if_other_instance_running(state: &mut AppState) {
-    if let LockStatus::OtherInstanceRunning(pid) = state.progress.storage.check_and_refresh_lock() {
-        tracing::warn!(
-            other_pid = pid,
-            "Another instance of helix-trainer appears to be running"
-        );
+    if state.progress.storage.acquire_instance_lock() == LockStatus::OtherInstanceRunning {
+        tracing::warn!("Another instance of helix-trainer appears to be running");
         state.ui.notifications.push(Notification::with_duration(
-            NotificationType::OtherInstanceRunning { pid },
+            NotificationType::OtherInstanceRunning,
             WARNING_NOTIFICATION_DURATION,
         ));
     }
@@ -727,21 +724,11 @@ mod tests {
     /// Regression test for #298: if another live process already holds the
     /// PID lock for this profile, loading the profile must warn the user
     /// instead of silently proceeding as if only one instance were running.
-    #[cfg(unix)]
     #[test]
     fn test_handle_profile_ready_warns_on_other_live_instance() {
         let storage = test_profile_storage();
-        let lock_path = storage.path().with_file_name(format!(
-            "{}.lock",
-            storage.path().file_name().unwrap().to_string_lossy()
-        ));
-
-        let mut child = std::process::Command::new("sleep")
-            .arg("5")
-            .spawn()
-            .unwrap();
-        let other_pid = child.id();
-        std::fs::write(&lock_path, other_pid.to_string()).unwrap();
+        let other = ProfileStorage::with_path(storage.path());
+        assert_eq!(other.acquire_instance_lock(), LockStatus::Acquired);
 
         let mut state = AppState::new(
             vec![],
@@ -755,14 +742,12 @@ mod tests {
             DataLoadMessage::ProfileReady(UserProfile::new()),
         );
 
-        let _ = child.kill();
-        let _ = child.wait();
-
         assert!(
-            state.ui.notifications.visible().any(|n| matches!(
-                &n.notification_type,
-                NotificationType::OtherInstanceRunning { pid } if *pid == other_pid
-            )),
+            state
+                .ui
+                .notifications
+                .visible()
+                .any(|n| matches!(&n.notification_type, NotificationType::OtherInstanceRunning)),
             "expected a notification warning about the other running instance"
         );
     }
@@ -1058,21 +1043,11 @@ mod tests {
     /// case (a fresh fallback profile can clobber another live instance's
     /// real profile on the next save), so it must warn too, not just the
     /// `ProfileReady` happy path.
-    #[cfg(unix)]
     #[test]
     fn test_handle_profile_error_warns_on_other_live_instance() {
         let storage = test_profile_storage();
-        let lock_path = storage.path().with_file_name(format!(
-            "{}.lock",
-            storage.path().file_name().unwrap().to_string_lossy()
-        ));
-
-        let mut child = std::process::Command::new("sleep")
-            .arg("5")
-            .spawn()
-            .unwrap();
-        let other_pid = child.id();
-        std::fs::write(&lock_path, other_pid.to_string()).unwrap();
+        let other = ProfileStorage::with_path(storage.path());
+        assert_eq!(other.acquire_instance_lock(), LockStatus::Acquired);
 
         let mut state = AppState::new(
             vec![],
@@ -1091,14 +1066,12 @@ mod tests {
             },
         );
 
-        let _ = child.kill();
-        let _ = child.wait();
-
         assert!(
-            state.ui.notifications.visible().any(|n| matches!(
-                &n.notification_type,
-                NotificationType::OtherInstanceRunning { pid } if *pid == other_pid
-            )),
+            state
+                .ui
+                .notifications
+                .visible()
+                .any(|n| matches!(&n.notification_type, NotificationType::OtherInstanceRunning)),
             "expected a notification warning about the other running instance"
         );
     }

@@ -346,6 +346,29 @@ pub mod private_fs {
         private_options(&mut options).open(path)
     }
 
+    /// Opens `path` for locking, creating it owner-only (`0600` on Unix) when missing.
+    ///
+    /// Existing content is left as it is.
+    ///
+    /// # Errors
+    ///
+    /// Returns the underlying I/O error if the file cannot be opened.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::security::private_fs;
+    ///
+    /// let path = std::env::temp_dir().join("helix-trainer-doc.lock");
+    /// private_fs::open_lock_file(&path)?;
+    /// # Ok::<(), std::io::Error>(())
+    /// ```
+    pub fn open_lock_file(path: &Path) -> io::Result<fs::File> {
+        let mut options = fs::OpenOptions::new();
+        options.read(true).write(true).create(true).truncate(false);
+        private_options(&mut options).open(path)
+    }
+
     fn private_options(options: &mut fs::OpenOptions) -> &mut fs::OpenOptions {
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(options, 0o600);

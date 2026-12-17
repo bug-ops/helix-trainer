@@ -121,10 +121,7 @@ pub enum NotificationType {
     QuestTemplatesMissing,
 
     /// Another instance appears to be running and may overwrite saved progress.
-    OtherInstanceRunning {
-        /// The other instance's process id.
-        pid: u32,
-    },
+    OtherInstanceRunning,
 
     /// Review history was recorded under a different keymap.
     KeymapFingerprintMismatch,
@@ -271,7 +268,7 @@ impl Notification {
             NotificationType::Error(_)
             | NotificationType::SaveFailed
             | NotificationType::QuestTemplatesMissing
-            | NotificationType::OtherInstanceRunning { .. }
+            | NotificationType::OtherInstanceRunning
             | NotificationType::KeymapFingerprintMismatch
             | NotificationType::ProfileLoadFailed(_)
             | NotificationType::ConfigLoadFailed
@@ -335,8 +332,8 @@ impl Notification {
             NotificationType::QuestTemplatesMissing => {
                 t!("notification.quest_templates_missing").to_string()
             }
-            NotificationType::OtherInstanceRunning { pid } => {
-                t!("notification.other_instance_running", pid = pid).to_string()
+            NotificationType::OtherInstanceRunning => {
+                t!("notification.other_instance_running").to_string()
             }
             NotificationType::KeymapFingerprintMismatch => {
                 t!("keymap.fingerprint_mismatch").to_string()
@@ -401,7 +398,7 @@ impl Notification {
             NotificationType::Error(_)
             | NotificationType::SaveFailed
             | NotificationType::QuestTemplatesMissing
-            | NotificationType::OtherInstanceRunning { .. }
+            | NotificationType::OtherInstanceRunning
             | NotificationType::KeymapFingerprintMismatch
             | NotificationType::ProfileLoadFailed(_)
             | NotificationType::ConfigLoadFailed

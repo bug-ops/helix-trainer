@@ -223,7 +223,7 @@ impl LiveScenario {
     /// The target document text.
     #[must_use]
     pub fn target_content(&self) -> String {
-        self.target_snapshot.content.clone()
+        self.target_snapshot.content().to_string()
     }
 
     /// The primary cursor of the editor.
@@ -276,7 +276,7 @@ impl LiveScenario {
 
     /// Run `f` on a display facade built from the target snapshot.
     fn with_target_display<T>(&self, f: impl FnOnce(&EditorDisplay<'_>) -> T) -> T {
-        let rope = helix_core::Rope::from(self.target_snapshot.content.as_str());
+        let rope = helix_core::Rope::from(self.target_snapshot.content());
         let selection = self.target_snapshot.to_helix_selection();
         f(&EditorDisplay::new(&rope, &selection))
     }

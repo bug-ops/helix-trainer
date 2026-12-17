@@ -268,9 +268,9 @@ fn test_count_then_o_and_big_o_execute_with_the_count() {
 #[test]
 fn test_counted_open_line_opens_n_lines_and_does_not_leak_the_typed_text() {
     let counted = run_keys("abc\n", "2ox\u{1b}");
-    assert_eq!(counted.content, "abc\nx\nx\n");
+    assert_eq!(counted.content(), "abc\nx\nx\n");
     let above = run_keys("abc\n", "2Ox\u{1b}");
-    assert_eq!(above.content, "x\nx\nabc\n");
+    assert_eq!(above.content(), "x\nx\nabc\n");
 }
 
 /// Helix ignores the count for these commands, so `{n}<keys>` equals `<keys>`
@@ -288,10 +288,10 @@ fn test_counted_ignore_commands_match_their_uncounted_form() {
 
 #[test]
 fn test_counted_r_does_not_leak_the_argument_as_a_command() {
-    assert_eq!(run_keys("abc\n", "2rzd").content, "bc\n");
+    assert_eq!(run_keys("abc\n", "2rzd").content(), "bc\n");
 }
 
 #[test]
 fn test_counted_big_c_copies_the_selection_to_the_following_lines() {
-    assert_eq!(run_keys("ab\ncd\nef\n", "2Cd").content, "b\nd\nf\n");
+    assert_eq!(run_keys("ab\ncd\nef\n", "2Cd").content(), "b\nd\nf\n");
 }

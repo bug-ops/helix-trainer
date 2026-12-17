@@ -50,7 +50,9 @@ pub use insert_mode::InsertCommand;
 pub use insert_session::{InsertEntryCommand, InsertSession};
 pub use register_file::RegisterFile;
 pub use search_state::{SearchDirection, SearchState};
-pub use snapshot::{EditorDisplay, EditorSnapshot, SelectionBounds, SerializableRange};
+pub use snapshot::{
+    EditorDisplay, EditorSnapshot, SelectionBounds, SerializableRange, SnapshotError,
+};
 pub use view_state::ViewState;
 
 // Re-export old Mode enum for backward compatibility during migration
@@ -340,21 +342,8 @@ impl HelixSimulator<NormalMode> {
     /// This is the preferred way to initialize from serialized state.
     /// Uses char offsets directly, without row/col conversion.
     pub fn from_snapshot(snapshot: &EditorSnapshot) -> Self {
-        let rope = Rope::from(snapshot.content.as_str());
-        let max_pos = rope.len_chars();
-
-        // Convert snapshot selections to helix_core::Selection
-        let selection = if snapshot.selections.is_empty() {
-            Selection::point(0)
-        } else {
-            let ranges: Vec<Range> = snapshot
-                .selections
-                .iter()
-                .map(|r| Range::new(r.anchor.min(max_pos), r.head.min(max_pos)))
-                .collect();
-            let primary_idx = snapshot.primary_idx.min(ranges.len().saturating_sub(1));
-            Selection::new(ranges.into(), primary_idx)
-        };
+        let rope = Rope::from(snapshot.content());
+        let selection = snapshot.to_helix_selection();
 
         Self::with_state(rope, selection)
     }

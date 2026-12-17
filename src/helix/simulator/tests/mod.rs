@@ -63,7 +63,7 @@ pub(crate) fn sim_with_selection(content: &str, sel: CursorRange) -> AnyModeSimu
 /// `(anchor, head)` of every selection range, for exact selection assertions.
 pub(crate) fn ranges_of(sim: &AnyModeSimulator) -> Vec<(usize, usize)> {
     sim.to_snapshot()
-        .selections
+        .selections()
         .iter()
         .map(|range| (range.anchor, range.head))
         .collect()
@@ -72,9 +72,9 @@ pub(crate) fn ranges_of(sim: &AnyModeSimulator) -> Vec<(usize, usize)> {
 /// Whether every selection range lies inside the document.
 pub(crate) fn selection_in_bounds(sim: &AnyModeSimulator) -> bool {
     let snapshot = sim.to_snapshot();
-    let len = snapshot.content.chars().count();
+    let len = snapshot.content().chars().count();
     snapshot
-        .selections
+        .selections()
         .iter()
         .all(|range| range.anchor <= len && range.head <= len)
 }

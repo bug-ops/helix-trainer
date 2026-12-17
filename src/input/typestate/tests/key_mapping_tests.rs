@@ -401,7 +401,7 @@ fn test_comma_after_select_regex_keeps_only_the_primary_range() {
         sim.execute_command(&cmd.to_string()).unwrap();
     }
     assert_eq!(
-        sim.to_snapshot().content,
+        sim.to_snapshot().content(),
         "fn dd(a: i32, b: i32) -> i32 {\n"
     );
 }

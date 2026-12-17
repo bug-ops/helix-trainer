@@ -325,7 +325,7 @@ impl<S: SessionState> GameSession<S> {
     /// The public `completion_progress()` method caches this result.
     fn calculate_progress(&self) -> u8 {
         let current_content = self.live.current_content();
-        let target_content = &self.live.target_snapshot().content;
+        let target_content = self.live.target_snapshot().content();
 
         let current_lines: Vec<&str> = current_content.lines().collect();
         let target_lines: Vec<&str> = target_content.lines().collect();
@@ -376,15 +376,15 @@ impl<S: SessionState> GameSession<S> {
 /// The maximum is always at least 1, so callers can divide by it.
 fn selection_distance(current: &EditorSnapshot, target: &EditorSnapshot) -> (usize, usize) {
     let doc_len = current
-        .content
+        .content()
         .chars()
         .count()
-        .max(target.content.chars().count())
+        .max(target.content().chars().count())
         .max(1);
 
-    let target_is_cursor_only = target.selections.len() <= 1
+    let target_is_cursor_only = target.selections().len() <= 1
         && target
-            .selections
+            .selections()
             .iter()
             .all(crate::helix::simulator::SerializableRange::is_point);
     if target_is_cursor_only {
@@ -394,7 +394,7 @@ fn selection_distance(current: &EditorSnapshot, target: &EditorSnapshot) -> (usi
 
     let normalized = |snapshot: &EditorSnapshot| {
         let mut ranges: Vec<(usize, usize)> = snapshot
-            .selections
+            .selections()
             .iter()
             .map(|r| (r.anchor.min(r.head), r.anchor.max(r.head)))
             .collect();

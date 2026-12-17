@@ -217,8 +217,11 @@ fn run(sim: &mut AnyModeSimulator, cmds: &[&str]) {
 fn text_and_ranges(sim: &AnyModeSimulator) -> (String, Vec<(usize, usize)>) {
     let snap = sim.to_snapshot();
     (
-        snap.content,
-        snap.selections.iter().map(|r| (r.anchor, r.head)).collect(),
+        snap.content().to_string(),
+        snap.selections()
+            .iter()
+            .map(|r| (r.anchor, r.head))
+            .collect(),
     )
 }
 

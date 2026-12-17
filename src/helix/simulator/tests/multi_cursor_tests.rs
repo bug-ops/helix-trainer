@@ -7,6 +7,7 @@
 
 use crate::helix::simulator::{
     AnyModeSimulator, EditorSnapshot, HelixSimulator, NormalMode, SelectionBounds,
+    SerializableRange,
 };
 use crate::helix::{CursorRange, Pos};
 
@@ -106,25 +107,23 @@ fn test_round_trip_multiple_selections() {
 
     let sim = HelixSimulator::<NormalMode>::from_snapshot(&original);
 
-    assert_eq!(sim.to_snapshot().content, original.content);
-    assert_eq!(sim.to_snapshot().selections.len(), 2);
+    assert_eq!(sim.to_snapshot().content(), original.content());
+    assert_eq!(sim.to_snapshot().selections().len(), 2);
     assert!(sim.matches_snapshot(&original));
 }
 
 #[test]
 fn test_round_trip_preserves_primary_idx() {
-    let mut original = EditorSnapshot::from_multi_selection(
+    let original = EditorSnapshot::new(
         "hello world".to_string(),
-        &[
-            CursorRange::new(Pos::new(0, 0), Pos::new(0, 5)),
-            CursorRange::new(Pos::new(0, 6), Pos::new(0, 11)),
-        ],
-    );
-    original.primary_idx = 1;
+        vec![SerializableRange::new(0, 5), SerializableRange::new(6, 11)],
+        1,
+    )
+    .unwrap();
 
     let sim = HelixSimulator::<NormalMode>::from_snapshot(&original);
 
-    assert_eq!(sim.to_snapshot().primary_idx, 1);
+    assert_eq!(sim.to_snapshot().primary_idx(), 1);
 }
 
 #[test]

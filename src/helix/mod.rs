@@ -38,7 +38,7 @@ pub use register::{NamedRegister, ReadOnlyRegister, Register};
 pub use repeat::{InsertAction, InsertKey, Movement, RecordedInsert, RepeatBuffer};
 pub use simulator::{
     AnyModeSimulator, EditorDisplay, EditorMode, EditorSnapshot, HelixSimulator, InsertMode, Mode,
-    ModeKind, NormalMode, SelectionBounds, SerializableRange,
+    ModeKind, NormalMode, SelectionBounds, SerializableRange, SnapshotError,
 };
 
 /// Get the open/close pair for a bracket or quote character

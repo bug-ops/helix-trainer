@@ -301,7 +301,7 @@ impl HelixSimulator<NormalMode> {
     /// let mut sim = sim.begin_insert(InsertEntryCommand::Append).map_err(|failed| failed.1)?;
     /// sim.insert_text("x")?;
     /// let sim = sim.exit_insert_mode();
-    /// assert_eq!(sim.to_snapshot().content, "fxn");
+    /// assert_eq!(sim.to_snapshot().content(), "fxn");
     /// # Ok::<(), helix_trainer::helix::error::SimulatorError>(())
     /// ```
     pub fn begin_insert(

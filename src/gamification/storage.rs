@@ -809,7 +809,10 @@ mod tests {
         assert_eq!(storage.acquire_instance_lock(), LockStatus::Acquired);
         storage.delete().unwrap();
 
-        assert_eq!(fs::read_to_string(storage.lock_path()).unwrap(), "12345");
+        let lock_path = storage.lock_path();
+        // Windows locks are mandatory: the file is unreadable while held.
+        drop(storage);
+        assert_eq!(fs::read_to_string(lock_path).unwrap(), "12345");
     }
 
     #[test]

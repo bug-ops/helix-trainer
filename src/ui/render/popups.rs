@@ -81,11 +81,15 @@ fn fitting_keys(key_history: &VecDeque<String>, max_chars: usize) -> Option<Stri
 /// Big-text variant of [`fitting_keys`]: each character takes
 /// `BIG_TEXT_CHAR_WIDTH_CELLS` cells, so the caller can fall back to plain
 /// text instead of drawing clipped glyphs when this returns `None`.
+///
+/// Also `None` when the text has a character outside printable ASCII: the
+/// big-text font draws symbols such as `←` or `↵` as blank cells.
 fn big_text_fitting(key_history: &VecDeque<String>, max_cells: u16) -> Option<String> {
     fitting_keys(
         key_history,
         usize::from(max_cells) / BIG_TEXT_CHAR_WIDTH_CELLS,
     )
+    .filter(|text| text.chars().all(|c| c == ' ' || c.is_ascii_graphic()))
 }
 
 /// Plain-text history that fits `max_cells`: whole newest keys, or as a last
@@ -108,8 +112,8 @@ fn plain_text_fitting(key_history: &VecDeque<String>, max_cells: u16) -> String 
 /// within that inner area, so it can never draw over the Target panel's
 /// border - regardless of how wide the key text grows. Oldest keys are
 /// dropped until the big text fits the popup interior; when even the newest
-/// key is too wide (e.g. `Right` in a narrow panel) the history is drawn as
-/// plain text instead. If the inner area is smaller than the minimum legible
+/// key is too wide (e.g. `Right` in a narrow panel), or the text has a symbol
+/// the big font cannot draw, the history is drawn as plain text instead. If the inner area is smaller than the minimum legible
 /// popup size, rendering is skipped for that frame.
 pub(super) fn render_key_history_popup(
     frame: &mut Frame,
@@ -583,6 +587,14 @@ mod tests {
         );
         let wide: VecDeque<String> = ["Right".to_string()].into();
         assert_eq!(big_text_fitting(&wide, 28), None);
+    }
+
+    #[test]
+    fn test_render_key_history_popup_draws_symbol_keys_as_plain_text() {
+        let bounds = Rect::new(10, 5, 60, 12);
+        let buffer = render_popup(80, 20, bounds, &["↵".to_string(), "a".to_string()]);
+
+        assert!((0..20).any(|y| row_text(&buffer, y).contains("↵ a")));
     }
 
     #[test]

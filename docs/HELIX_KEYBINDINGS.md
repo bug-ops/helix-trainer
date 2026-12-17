@@ -709,7 +709,7 @@ Track which commands have been implemented in the simulator:
 
 ### Training Scenarios Coverage
 
-- ✅ 160 scenarios covering 95+ implemented commands
+- ✅ 186 scenarios covering 95+ implemented commands
 - ✅ All scenarios use realistic code (Rust, Python, Markdown)
 - ✅ Syntax highlighting for code display
 - ✅ Multiple difficulty levels per command

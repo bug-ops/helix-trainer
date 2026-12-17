@@ -485,40 +485,6 @@ pub(crate) fn map_single_key_command(c: char, modifiers: KeyModifiers) -> Option
     }
 }
 
-/// Check if a command is compatible with count prefix.
-///
-/// `r` is not listed: a counted `r` opens `ReplaceCharPending` with the count dropped.
-/// A counted `o`/`O` opens one line and swallows the count.
-pub(crate) fn is_count_compatible_command(c: char, modifiers: KeyModifiers) -> bool {
-    let is_shift = modifiers.contains(KeyModifiers::SHIFT);
-
-    matches!(
-        (c, is_shift),
-        (
-            'h' | 'j'
-                | 'k'
-                | 'l'
-                | 'w'
-                | 'b'
-                | 'e'
-                | 'x'
-                | 'd'
-                | 'c'
-                | 'u'
-                | 'n'
-                | 'y'
-                | 'v'
-                | 'i'
-                | 'a'
-                | 'o',
-            false
-        ) | (
-            'W' | 'B' | 'E' | 'X' | 'J' | '>' | '<' | 'U' | 'N' | 'I' | 'A' | 'C' | 'O',
-            _
-        )
-    )
-}
-
 /// Map a key event to a Helix command string in normal mode
 ///
 /// This is a convenience function for use in handlers that maps

@@ -348,7 +348,7 @@ fn test_count_behavior_metadata() {
             "{cmd}"
         );
     }
-    for cmd in ["3q", "3\"ad"] {
+    for cmd in ["3Q", "3\"ad"] {
         assert_eq!(
             crate::helix::normal_command::NormalCommand::parse(cmd)
                 .unwrap()
@@ -564,7 +564,6 @@ fn test_count_behavior_ignore_set() {
         CMD_SWITCH_TO_UPPERCASE,
         CMD_FLIP_SELECTIONS,
         CMD_SELECT_MODE,
-        CMD_REPEAT,
         CMD_JOIN_LINES,
         CMD_JOIN_SELECTIONS_SPACE,
     ] {

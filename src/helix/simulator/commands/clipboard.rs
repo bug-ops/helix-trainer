@@ -5,6 +5,7 @@ use crate::helix::register::{ReadOnlyRegister, Register, SCRATCH_BUFFER_NAME};
 use crate::helix::simulator::{EditorMode, HelixSimulator};
 use helix_core::{Range, Selection, Transaction, line_ending::get_line_ending_of_str};
 use std::iter::{Chain, Repeat};
+use std::num::NonZeroUsize;
 use std::slice::Iter;
 
 /// Yank (copy) the active selection to the unnamed register
@@ -94,6 +95,14 @@ pub(super) fn read_register<M: EditorMode>(
     }
 }
 
+/// Every value written `count` times over, as Helix applies a count to `p`, `P` and `R`.
+pub(super) fn repeated(values: Vec<String>, count: NonZeroUsize) -> Vec<String> {
+    values
+        .into_iter()
+        .map(|value| value.repeat(count.get()))
+        .collect()
+}
+
 /// Where a paste lands relative to each selection range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PastePlacement {
@@ -101,18 +110,25 @@ enum PastePlacement {
     Before,
 }
 
-/// Paste the unnamed register's content after the selection
+/// Paste the unnamed register's content after the selection, `count` times over
 ///
-/// See [`paste_after_from_register`].
+/// See [`paste_after_from_register`]. As in Helix, the count repeats the value inside one
+/// transaction, so one undo removes every copy.
 ///
 /// # Errors
 ///
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform with the
 /// fallible commands that share the registry's function type.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature of a counted registry handler"
+)]
 pub(crate) fn paste_after<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    paste_after_from_register(sim, Register::Unnamed)
+    paste_from_register(sim, Register::Unnamed, PastePlacement::After, count);
+    Ok(())
 }
 
 /// Paste a named register's content after the selection
@@ -134,22 +150,29 @@ pub fn paste_after_from_register<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     register: Register,
 ) -> Result<(), SimulatorError> {
-    paste_from_register(sim, register, PastePlacement::After);
+    paste_from_register(sim, register, PastePlacement::After, NonZeroUsize::MIN);
     Ok(())
 }
 
-/// Paste the unnamed register's content before the selection
+/// Paste the unnamed register's content before the selection, `count` times over
 ///
-/// See [`paste_before_from_register`].
+/// See [`paste_before_from_register`]. As in Helix, the count repeats the value inside one
+/// transaction, so one undo removes every copy.
 ///
 /// # Errors
 ///
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform with the
 /// fallible commands that share the registry's function type.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature of a counted registry handler"
+)]
 pub(crate) fn paste_before<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    paste_before_from_register(sim, Register::Unnamed)
+    paste_from_register(sim, Register::Unnamed, PastePlacement::Before, count);
+    Ok(())
 }
 
 /// Paste a named register's content before the selection
@@ -167,7 +190,7 @@ pub fn paste_before_from_register<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     register: Register,
 ) -> Result<(), SimulatorError> {
-    paste_from_register(sim, register, PastePlacement::Before);
+    paste_from_register(sim, register, PastePlacement::Before, NonZeroUsize::MIN);
     Ok(())
 }
 
@@ -183,10 +206,12 @@ fn paste_from_register<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     register: Register,
     placement: PastePlacement,
+    count: NonZeroUsize,
 ) {
     let Some(values) = read_register(sim, register) else {
         return;
     };
+    let values = repeated(values, count);
     let Some(last_value) = values.last() else {
         return;
     };

@@ -67,9 +67,9 @@ pub use key_mapping::{
 pub use state_machine::{InputStateMachine, RegisterPreview, SurroundPreview};
 pub use state_types::{
     BaseState, CommandLinePending, CountPending, CountedFindCharPending, CountedGotoPending,
-    FindCharPending, GotoPending, HandlerState, MatchPending, RegexPromptPending,
-    RegisterOpPending, RegisterPending, ReplaceCharPending, SurroundAddPending,
-    SurroundDeletePending, SurroundReplaceFromPending, SurroundReplaceToPending,
-    TextObjectAroundPending, TextObjectInsidePending, UnmatchedNextPending, UnmatchedPrevPending,
-    ViewPending,
+    CountedUnmatchedNextPending, CountedUnmatchedPrevPending, FindCharPending, GotoPending,
+    HandlerState, MatchPending, RegexPromptPending, RegisterOpPending, RegisterPending,
+    ReplaceCharPending, SurroundAddPending, SurroundDeletePending, SurroundReplaceFromPending,
+    SurroundReplaceToPending, TextObjectAroundPending, TextObjectInsidePending,
+    UnmatchedNextPending, UnmatchedPrevPending, ViewPending,
 };

@@ -654,3 +654,42 @@ fn test_match_closest_pair_is_reachable_from_the_keyboard() {
         );
     }
 }
+
+/// #716: a count reaches `p` and `R` inside one edit, so one `u` removes all of it
+#[test]
+fn test_counted_paste_and_replace_apply_the_count_in_one_edit() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use helix_trainer::ui::handle_key_event;
+
+    for (keys, expected) in [
+        ("ey2R", "abab cd"),
+        ("ey2p", "ababab cd"),
+        ("ey2pu", "ab cd"),
+    ] {
+        let scenario = create_test_scenario(
+            "test_counted_paste",
+            "ab cd",
+            Pos::new(0, 0),
+            "unreachable",
+            Pos::new(0, 0),
+        );
+        let mut state = create_test_app_state(vec![scenario]);
+        start_scenario_from_menu(&mut state, 0).unwrap();
+
+        for key in keys.chars() {
+            let event = KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE);
+            if let Some(message) = handle_key_event(event, &state) {
+                update(&mut state, message).unwrap();
+            }
+        }
+
+        let TypedScreen::Task(task_data) = &state.screen else {
+            panic!("expected the task screen");
+        };
+        assert_eq!(
+            task_data.session.playable().current_content(),
+            expected,
+            "{keys}"
+        );
+    }
+}

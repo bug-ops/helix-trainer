@@ -1,6 +1,6 @@
 //! Editing commands (delete, join, indent, dedent)
 
-use super::clipboard::{read_register, select_pasted, values_by_range, yank_to_register};
+use super::clipboard::{read_register, repeated, select_pasted, values_by_range, yank_to_register};
 use crate::helix::error::SimulatorError;
 use crate::helix::newline_indent::CommentContinuation;
 use crate::helix::register::Register;
@@ -13,6 +13,7 @@ use helix_core::textobject::{
     TextObject, textobject_pair_surround_closest, textobject_paragraph, textobject_word,
 };
 use helix_core::{Range, Selection, Tendril, Transaction};
+use std::num::NonZeroUsize;
 
 /// Changes that join the lines of every range, as upstream Helix's
 /// `join_selections_impl`: each line break plus the next line's leading blanks
@@ -486,10 +487,16 @@ fn map_selected_text<M: EditorMode>(sim: &mut HelixSimulator<M>, map: fn(&str) -
 ///
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform with the
 /// fallible commands that share the registry's function type.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature of a counted registry handler"
+)]
 pub(crate) fn replace_with_yanked<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    replace_with_yanked_from_register(sim, Register::Unnamed)
+    replace_from_register(sim, Register::Unnamed, count);
+    Ok(())
 }
 
 /// Replace selection with a named register's content (Helix 'R' command)
@@ -504,11 +511,21 @@ pub fn replace_with_yanked_from_register<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     register: Register,
 ) -> Result<(), SimulatorError> {
+    replace_from_register(sim, register, NonZeroUsize::MIN);
+    Ok(())
+}
+
+fn replace_from_register<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+    register: Register,
+    count: NonZeroUsize,
+) {
     let Some(values) = read_register(sim, register) else {
-        return Ok(());
+        return;
     };
+    let values = repeated(values, count);
     let Some(last_value) = values.last() else {
-        return Ok(());
+        return;
     };
     let mut value_iter = values_by_range(&values, last_value);
 
@@ -546,7 +563,6 @@ pub fn replace_with_yanked_from_register<M: EditorMode>(
     ));
 
     sim.apply_transaction(&transaction);
-    Ok(())
 }
 
 /// Surround every range with a character pair (Helix 'ms{char}' command)
@@ -937,7 +953,7 @@ mod tests {
         );
         sim.selection = Selection::single(0, 5);
 
-        replace_with_yanked(&mut sim).unwrap();
+        replace_with_yanked(&mut sim, NonZeroUsize::MIN).unwrap();
 
         assert_eq!(sim.doc.to_string(), "REPLACED world");
     }
@@ -947,7 +963,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("hello world".to_string());
         sim.selection = Selection::single(0, 5);
 
-        replace_with_yanked(&mut sim).unwrap();
+        replace_with_yanked(&mut sim, NonZeroUsize::MIN).unwrap();
 
         // No change when clipboard is empty
         assert_eq!(sim.doc.to_string(), "hello world");

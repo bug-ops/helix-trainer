@@ -87,6 +87,16 @@ pub enum InputState {
     UnmatchedPrevPending,
     /// After ']' - waiting for unmatched next command second key
     UnmatchedNextPending,
+    /// After `{n}[` - waiting for the second key
+    CountedUnmatchedPrevPending {
+        /// Count typed before `[`.
+        count: NonZeroUsize,
+    },
+    /// After `{n}]` - waiting for the second key
+    CountedUnmatchedNextPending {
+        /// Count typed before `]`.
+        count: NonZeroUsize,
+    },
 }
 
 impl InputState {
@@ -135,8 +145,12 @@ impl InputState {
             Self::GotoPending => Some(KeyContext::Goto),
             Self::ViewPending => Some(KeyContext::View),
             Self::MatchPending => Some(KeyContext::Match),
-            Self::UnmatchedPrevPending => Some(KeyContext::UnmatchedPrev),
-            Self::UnmatchedNextPending => Some(KeyContext::UnmatchedNext),
+            Self::UnmatchedPrevPending | Self::CountedUnmatchedPrevPending { .. } => {
+                Some(KeyContext::UnmatchedPrev)
+            }
+            Self::UnmatchedNextPending | Self::CountedUnmatchedNextPending { .. } => {
+                Some(KeyContext::UnmatchedNext)
+            }
             Self::SurroundAddPending
             | Self::SurroundDeletePending
             | Self::SurroundReplaceFromPending
@@ -177,6 +191,8 @@ impl InputState {
             Self::CountPending { .. } => "COUNT_PENDING",
             Self::UnmatchedPrevPending => "UNMATCHED_PREV_PENDING",
             Self::UnmatchedNextPending => "UNMATCHED_NEXT_PENDING",
+            Self::CountedUnmatchedPrevPending { .. } => "COUNTED_UNMATCHED_PREV_PENDING",
+            Self::CountedUnmatchedNextPending { .. } => "COUNTED_UNMATCHED_NEXT_PENDING",
         }
     }
 }

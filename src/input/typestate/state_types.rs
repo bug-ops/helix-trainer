@@ -124,6 +124,20 @@ pub struct UnmatchedPrevPending;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnmatchedNextPending;
 
+/// Waiting for second key after a counted '['
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CountedUnmatchedPrevPending {
+    /// Count typed before '['
+    pub count: NonZeroUsize,
+}
+
+/// Waiting for second key after a counted ']'
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CountedUnmatchedNextPending {
+    /// Count typed before ']'
+    pub count: NonZeroUsize,
+}
+
 // ============================================================================
 // Sealed trait for handler states
 // ============================================================================
@@ -153,6 +167,8 @@ impl private::Sealed for RegexPromptPending {}
 impl private::Sealed for CountPending {}
 impl private::Sealed for UnmatchedPrevPending {}
 impl private::Sealed for UnmatchedNextPending {}
+impl private::Sealed for CountedUnmatchedPrevPending {}
+impl private::Sealed for CountedUnmatchedNextPending {}
 
 /// Marker trait for handler state types
 ///
@@ -285,5 +301,17 @@ impl HandlerState for UnmatchedPrevPending {
 impl HandlerState for UnmatchedNextPending {
     fn state_name() -> &'static str {
         "UNMATCHED_NEXT_PENDING"
+    }
+}
+
+impl HandlerState for CountedUnmatchedPrevPending {
+    fn state_name() -> &'static str {
+        "COUNTED_UNMATCHED_PREV_PENDING"
+    }
+}
+
+impl HandlerState for CountedUnmatchedNextPending {
+    fn state_name() -> &'static str {
+        "COUNTED_UNMATCHED_NEXT_PENDING"
     }
 }

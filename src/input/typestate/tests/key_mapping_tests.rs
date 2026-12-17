@@ -6,8 +6,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::grammar::commands::*;
 use crate::input::typestate::key_mapping::{
-    handle_insert_mode_input, is_count_compatible_command, key_to_command_string,
-    map_key_to_helix_command, map_single_key_command, normalize_key_event, parse_helix_key_string,
+    handle_insert_mode_input, key_to_command_string, map_key_to_helix_command,
+    map_single_key_command, normalize_key_event, parse_helix_key_string,
 };
 
 // ============================================================================
@@ -420,78 +420,6 @@ fn test_map_single_key_unknown() {
     assert_eq!(map_single_key_command('q', KeyModifiers::NONE), None);
     assert_eq!(map_single_key_command('Z', KeyModifiers::SHIFT), None);
     assert_eq!(map_single_key_command('1', KeyModifiers::NONE), None);
-}
-
-// ============================================================================
-// is_count_compatible_command tests
-// ============================================================================
-
-#[test]
-fn test_count_compatible_movement() {
-    assert!(is_count_compatible_command('h', KeyModifiers::NONE));
-    assert!(is_count_compatible_command('j', KeyModifiers::NONE));
-    assert!(is_count_compatible_command('k', KeyModifiers::NONE));
-    assert!(is_count_compatible_command('l', KeyModifiers::NONE));
-    assert!(is_count_compatible_command('w', KeyModifiers::NONE));
-    assert!(is_count_compatible_command('b', KeyModifiers::NONE));
-    assert!(is_count_compatible_command('e', KeyModifiers::NONE));
-}
-
-#[test]
-fn test_count_compatible_long_word() {
-    assert!(is_count_compatible_command('W', KeyModifiers::SHIFT));
-    assert!(is_count_compatible_command('B', KeyModifiers::SHIFT));
-    assert!(is_count_compatible_command('E', KeyModifiers::SHIFT));
-}
-
-#[test]
-fn test_count_compatible_selection() {
-    assert!(is_count_compatible_command('x', KeyModifiers::NONE));
-    assert!(is_count_compatible_command('X', KeyModifiers::SHIFT));
-}
-
-#[test]
-fn test_count_compatible_editing() {
-    assert!(is_count_compatible_command('d', KeyModifiers::NONE));
-    assert!(is_count_compatible_command('c', KeyModifiers::NONE));
-    assert!(is_count_compatible_command('J', KeyModifiers::SHIFT));
-    assert!(is_count_compatible_command('>', KeyModifiers::SHIFT));
-    assert!(is_count_compatible_command('<', KeyModifiers::SHIFT));
-}
-
-#[test]
-fn test_count_compatible_undo_redo() {
-    assert!(is_count_compatible_command('u', KeyModifiers::NONE));
-    assert!(is_count_compatible_command('U', KeyModifiers::SHIFT));
-}
-
-#[test]
-fn test_count_compatible_search_nav() {
-    assert!(is_count_compatible_command('n', KeyModifiers::NONE));
-    assert!(is_count_compatible_command('N', KeyModifiers::SHIFT));
-}
-
-#[test]
-fn test_count_compatible_open_line() {
-    assert!(is_count_compatible_command('o', KeyModifiers::NONE));
-    assert!(is_count_compatible_command('O', KeyModifiers::SHIFT));
-}
-
-#[test]
-fn test_count_not_compatible() {
-    assert!(!is_count_compatible_command('p', KeyModifiers::NONE));
-    assert!(!is_count_compatible_command('r', KeyModifiers::NONE));
-}
-
-/// #577
-#[test]
-fn test_count_compatible_yank_select_and_insert_entries() {
-    for c in ['y', 'v', 'i', 'a'] {
-        assert!(is_count_compatible_command(c, KeyModifiers::NONE), "{c}");
-    }
-    for c in ['I', 'A', 'C'] {
-        assert!(is_count_compatible_command(c, KeyModifiers::SHIFT), "{c}");
-    }
 }
 
 // ============================================================================

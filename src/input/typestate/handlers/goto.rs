@@ -9,8 +9,8 @@ use crate::grammar::commands::{
     CMD_GOTO_LINE_START,
 };
 
+use super::count::apply_count;
 use super::{InputHandler, KeyHandler, execute_registered};
-use crate::helix::normal_command::NormalCommand;
 use crate::input::typestate::{
     handler_result::HandlerResult,
     state_types::{CountedGotoPending, GotoPending},
@@ -43,11 +43,6 @@ impl InputHandler<GotoPending> for KeyHandler {
 
 impl InputHandler<CountedGotoPending> for KeyHandler {
     fn handle_key(state: &CountedGotoPending, key: KeyEvent) -> HandlerResult {
-        match key.code {
-            KeyCode::Char('g') => HandlerResult::Execute(NormalCommand::GotoLine {
-                count: Some(state.count),
-            }),
-            _ => HandlerResult::Cancel,
-        }
+        apply_count(state.count, KeyHandler::handle_key(&GotoPending, key))
     }
 }

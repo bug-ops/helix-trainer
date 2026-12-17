@@ -8,6 +8,8 @@ pub mod select_mode;
 pub mod selection;
 pub mod view;
 
+use std::num::NonZeroUsize;
+
 use super::{AnyModeSimulator, HelixSimulator, InsertEntryCommand, InsertMode, NormalMode};
 use crate::grammar::commands::CMD_COMMAND_LINE;
 use crate::grammar::find::{FindDirection, FindKind};
@@ -90,7 +92,10 @@ pub(super) fn execute_normal_mode_command(
             command,
             count: None,
         } => normal_registry().execute(sim, command.key()).map(drop),
-        NormalCommand::Registered { count: Some(_), .. } => Err(SimulatorError::CountNotAccepted),
+        NormalCommand::Registered {
+            command,
+            count: Some(count),
+        } => normal_registry().execute_counted(sim, command.key(), *count),
         NormalCommand::InsertEntry(InsertEntryCommand::Change { register }) => {
             sim.change_selection_from_register(*register)
         }
@@ -98,9 +103,9 @@ pub(super) fn execute_normal_mode_command(
             .execute(sim, &entry.uncounted().command())
             .map(drop),
         NormalCommand::Macro(op) => normal_registry().execute(sim, op.key()).map(drop),
-        NormalCommand::Repeat | NormalCommand::Escape => Ok(()),
+        NormalCommand::Repeat { .. } | NormalCommand::Escape => Ok(()),
         NormalCommand::Find { motion, ch, count } => {
-            let count = count.map_or(1, std::num::NonZeroUsize::get);
+            let count = count.map_or(1, NonZeroUsize::get);
             match (motion.kind(), motion.direction()) {
                 (FindKind::Find, FindDirection::Forward) => {
                     movement::find_next_char(sim, *ch, count)
@@ -230,6 +235,14 @@ fn run_input(
     })
 }
 
+/// Run `run` once per count, once without a prefix.
+fn repeat_times(
+    count: Option<NonZeroUsize>,
+    mut run: impl FnMut() -> Result<(), SimulatorError>,
+) -> Result<(), SimulatorError> {
+    (0..count.map_or(1, NonZeroUsize::get)).try_for_each(|_| run())
+}
+
 /// Run a parsed Normal-mode command, handling counts, `.`, macros and the
 /// transition into Insert mode.
 ///
@@ -252,12 +265,16 @@ fn run_normal(
     command: &NormalCommand,
 ) -> (Result<(), SimulatorError>, AnyModeSimulator) {
     match command {
-        NormalCommand::Repeat => return on_any_mode(normal_sim, AnyModeSimulator::execute_repeat),
+        NormalCommand::Repeat { count } => {
+            return on_any_mode(normal_sim, |sim| {
+                repeat_times(*count, || sim.execute_repeat())
+            });
+        }
         NormalCommand::Macro(MacroOp::ToggleRecording) => {
             normal_sim.toggle_macro_recording();
             return (Ok(()), AnyModeSimulator::Normal(normal_sim));
         }
-        NormalCommand::Macro(MacroOp::Replay) => {
+        NormalCommand::Macro(MacroOp::Replay { count }) => {
             // `q` while recording is a no-op, not a replay: the recording tap
             // below is skipped while `execute_macro_replay` sets
             // `is_replaying`, so replayed effects would apply to the document
@@ -269,7 +286,7 @@ fn run_normal(
                 if sim.is_recording_macro() {
                     return Ok(());
                 }
-                sim.execute_macro_replay()
+                repeat_times(*count, || sim.execute_macro_replay())
             });
         }
         NormalCommand::Registered {
@@ -277,9 +294,9 @@ fn run_normal(
             count: Some(count),
         } => {
             let uncounted = command.uncounted();
-            return on_any_mode(normal_sim, |sim| {
-                match normal_registry().count_behavior(*registered) {
-                    CountBehavior::Repeat => {
+            match normal_registry().count_behavior(*registered) {
+                CountBehavior::Repeat => {
+                    return on_any_mode(normal_sim, |sim| {
                         for _ in 0..count.get() {
                             execute_normal_any_mode(sim, &uncounted)?;
                             // A command that entered Insert mode must not run again as typed text.
@@ -288,11 +305,14 @@ fn run_normal(
                             }
                         }
                         Ok(())
-                    }
-                    CountBehavior::Ignore => execute_normal_any_mode(sim, &uncounted),
-                    CountBehavior::Native => Err(SimulatorError::CountNotAccepted),
+                    });
                 }
-            });
+                CountBehavior::Ignore => {
+                    return on_any_mode(normal_sim, |sim| execute_normal_any_mode(sim, &uncounted));
+                }
+                // The handler takes the count, on the common path below
+                CountBehavior::Native => {}
+            }
         }
         _ => {}
     }

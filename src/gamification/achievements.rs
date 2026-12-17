@@ -115,6 +115,139 @@ impl Achievement {
     }
 }
 
+impl AchievementId {
+    /// Every achievement, in declaration order; the list the engine checks and displays.
+    pub const ALL: [Self; 18] = [
+        Self::Streak7Days,
+        Self::Streak30Days,
+        Self::Streak90Days,
+        Self::Streak365Days,
+        Self::FirstPerfect,
+        Self::Perfect10,
+        Self::Perfect100,
+        Self::MasterOneCommand,
+        Self::MasterTenCommands,
+        Self::SpeedDemon,
+        Self::Speedrunner,
+        Self::Flash,
+        Self::JackOfAllTrades,
+        Self::Specialist,
+        Self::Polyglot,
+        Self::Centurion,
+        Self::Veteran,
+        Self::Legend,
+    ];
+
+    /// What unlocks this achievement; exhaustive, so a new variant cannot lack a rule.
+    const fn rule(self) -> Rule {
+        use Metric::{
+            CommandsUsed, CurrentStreak, FlashRuns, MasteredCommands, PerfectScenarios,
+            ScenariosCompleted, SpeedRuns,
+        };
+        use Rule::{AllDifficulties, AtLeast};
+
+        match self {
+            Self::Streak7Days => AtLeast(CurrentStreak, 7),
+            Self::Streak30Days => AtLeast(CurrentStreak, 30),
+            Self::Streak90Days => AtLeast(CurrentStreak, 90),
+            Self::Streak365Days => AtLeast(CurrentStreak, 365),
+            Self::FirstPerfect => AtLeast(PerfectScenarios, 1),
+            Self::Perfect10 => AtLeast(PerfectScenarios, 10),
+            Self::Perfect100 => AtLeast(PerfectScenarios, 100),
+            // Specialist shares the MasterOneCommand condition on purpose (#707)
+            Self::MasterOneCommand | Self::Specialist => AtLeast(MasteredCommands, 1),
+            Self::MasterTenCommands => AtLeast(MasteredCommands, 10),
+            Self::SpeedDemon => AtLeast(SpeedRuns, 1),
+            Self::Speedrunner => AtLeast(SpeedRuns, 10),
+            Self::Flash => AtLeast(FlashRuns, 1),
+            Self::JackOfAllTrades => AtLeast(CommandsUsed, 20),
+            Self::Polyglot => AllDifficulties,
+            Self::Centurion => AtLeast(ScenariosCompleted, 100),
+            Self::Veteran => AtLeast(ScenariosCompleted, 500),
+            Self::Legend => AtLeast(ScenariosCompleted, 1000),
+        }
+    }
+}
+
+/// A counter an achievement threshold is measured against.
+#[derive(Debug, Clone, Copy)]
+enum Metric {
+    CurrentStreak,
+    PerfectScenarios,
+    MasteredCommands,
+    CommandsUsed,
+    SpeedRuns,
+    FlashRuns,
+    ScenariosCompleted,
+}
+
+/// The unlock condition of an achievement.
+#[derive(Debug, Clone, Copy)]
+enum Rule {
+    AtLeast(Metric, u32),
+    /// At least one scenario completed at every [`Difficulty`].
+    AllDifficulties,
+}
+
+/// The player's counters, read once per check.
+struct Metrics {
+    current_streak: u32,
+    perfect_scenarios: u32,
+    mastered_commands: u32,
+    commands_used: u32,
+    speed_runs: u32,
+    flash_runs: u32,
+    scenarios_completed: u32,
+    all_difficulties_completed: bool,
+}
+
+impl Metrics {
+    fn read(profile: &UserProfile, tracker: &PerformanceTracker) -> Self {
+        let commands = tracker.all_commands();
+        let mastered = commands
+            .iter()
+            .filter(|cmd| {
+                tracker
+                    .performance(cmd)
+                    .is_some_and(|perf| perf.mastery_level() == MasteryLevel::Master)
+            })
+            .count();
+        let saturate = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
+
+        Self {
+            current_streak: profile.current_streak,
+            perfect_scenarios: profile.perfect_scenarios,
+            mastered_commands: saturate(mastered),
+            commands_used: saturate(commands.len()),
+            speed_runs: profile.speed_run_count,
+            flash_runs: profile.flash_run_count,
+            scenarios_completed: profile.scenarios_completed,
+            all_difficulties_completed: Difficulty::ALL
+                .iter()
+                .all(|d| profile.difficulties_completed.contains(d)),
+        }
+    }
+
+    const fn satisfies(&self, rule: Rule) -> bool {
+        match rule {
+            Rule::AtLeast(metric, threshold) => self.value(metric) >= threshold,
+            Rule::AllDifficulties => self.all_difficulties_completed,
+        }
+    }
+
+    const fn value(&self, metric: Metric) -> u32 {
+        match metric {
+            Metric::CurrentStreak => self.current_streak,
+            Metric::PerfectScenarios => self.perfect_scenarios,
+            Metric::MasteredCommands => self.mastered_commands,
+            Metric::CommandsUsed => self.commands_used,
+            Metric::SpeedRuns => self.speed_runs,
+            Metric::FlashRuns => self.flash_runs,
+            Metric::ScenariosCompleted => self.scenarios_completed,
+        }
+    }
+}
+
 /// Achievement engine that checks conditions
 pub struct AchievementEngine;
 
@@ -140,24 +273,11 @@ impl AchievementEngine {
         profile: &UserProfile,
         tracker: &PerformanceTracker,
     ) -> Vec<AchievementId> {
-        let mut unlocked = Vec::new();
-
-        // Streak achievements
-        Self::check_streak_achievements(profile, &mut unlocked);
-
-        // Mastery achievements
-        Self::check_mastery_achievements(profile, tracker, &mut unlocked);
-
-        // Speed achievements
-        Self::check_speed_achievements(profile, &mut unlocked);
-
-        // Exploration achievements
-        Self::check_exploration_achievements(profile, tracker, &mut unlocked);
-
-        // Milestone achievements
-        Self::check_milestone_achievements(profile, &mut unlocked);
-
-        unlocked
+        let metrics = Metrics::read(profile, tracker);
+        AchievementId::ALL
+            .into_iter()
+            .filter(|id| !profile.has_achievement(id) && metrics.satisfies(id.rule()))
+            .collect()
     }
 
     /// Check achievement conditions and unlock any newly satisfied achievements on `profile`
@@ -191,145 +311,12 @@ impl AchievementEngine {
         newly_unlocked
     }
 
-    fn check_streak_achievements(profile: &UserProfile, unlocked: &mut Vec<AchievementId>) {
-        let streak = profile.current_streak;
-
-        if streak >= 365 && !profile.has_achievement(&AchievementId::Streak365Days) {
-            unlocked.push(AchievementId::Streak365Days);
-        }
-        if streak >= 90 && !profile.has_achievement(&AchievementId::Streak90Days) {
-            unlocked.push(AchievementId::Streak90Days);
-        }
-        if streak >= 30 && !profile.has_achievement(&AchievementId::Streak30Days) {
-            unlocked.push(AchievementId::Streak30Days);
-        }
-        if streak >= 7 && !profile.has_achievement(&AchievementId::Streak7Days) {
-            unlocked.push(AchievementId::Streak7Days);
-        }
-    }
-
-    fn check_mastery_achievements(
-        profile: &UserProfile,
-        tracker: &PerformanceTracker,
-        unlocked: &mut Vec<AchievementId>,
-    ) {
-        // Perfect scenario achievements
-        let perfect_count = profile.perfect_scenarios;
-
-        if perfect_count >= 100 && !profile.has_achievement(&AchievementId::Perfect100) {
-            unlocked.push(AchievementId::Perfect100);
-        }
-        if perfect_count >= 10 && !profile.has_achievement(&AchievementId::Perfect10) {
-            unlocked.push(AchievementId::Perfect10);
-        }
-        if perfect_count >= 1 && !profile.has_achievement(&AchievementId::FirstPerfect) {
-            unlocked.push(AchievementId::FirstPerfect);
-        }
-
-        // Command mastery achievements
-        let mastered_commands = tracker
-            .all_commands()
-            .iter()
-            .filter(|cmd| {
-                tracker
-                    .performance(cmd)
-                    .is_some_and(|perf| perf.mastery_level() == MasteryLevel::Master)
-            })
-            .count();
-
-        if mastered_commands >= 10 && !profile.has_achievement(&AchievementId::MasterTenCommands) {
-            unlocked.push(AchievementId::MasterTenCommands);
-        }
-        if mastered_commands >= 1 && !profile.has_achievement(&AchievementId::MasterOneCommand) {
-            unlocked.push(AchievementId::MasterOneCommand);
-        }
-
-        // Specialist (same as MasterOneCommand, but kept separate for clarity)
-        if mastered_commands >= 1 && !profile.has_achievement(&AchievementId::Specialist) {
-            unlocked.push(AchievementId::Specialist);
-        }
-    }
-
-    fn check_exploration_achievements(
-        profile: &UserProfile,
-        tracker: &PerformanceTracker,
-        unlocked: &mut Vec<AchievementId>,
-    ) {
-        // Jack of all trades - 20 different commands used
-        let commands_used = tracker.all_commands().len();
-
-        if commands_used >= 20 && !profile.has_achievement(&AchievementId::JackOfAllTrades) {
-            unlocked.push(AchievementId::JackOfAllTrades);
-        }
-
-        // Polyglot - completed at least one scenario at every difficulty level.
-        // Iterates `Difficulty::ALL` rather than hardcoding each variant so a future
-        // difficulty is automatically included here.
-        let all_difficulties_done = Difficulty::ALL
-            .iter()
-            .all(|d| profile.difficulties_completed.contains(d));
-
-        if all_difficulties_done && !profile.has_achievement(&AchievementId::Polyglot) {
-            unlocked.push(AchievementId::Polyglot);
-        }
-    }
-
-    fn check_speed_achievements(profile: &UserProfile, unlocked: &mut Vec<AchievementId>) {
-        if profile.speed_run_count >= 10 && !profile.has_achievement(&AchievementId::Speedrunner) {
-            unlocked.push(AchievementId::Speedrunner);
-        }
-        if profile.speed_run_count >= 1 && !profile.has_achievement(&AchievementId::SpeedDemon) {
-            unlocked.push(AchievementId::SpeedDemon);
-        }
-        if profile.flash_run_count >= 1 && !profile.has_achievement(&AchievementId::Flash) {
-            unlocked.push(AchievementId::Flash);
-        }
-    }
-
-    fn check_milestone_achievements(profile: &UserProfile, unlocked: &mut Vec<AchievementId>) {
-        let completed = profile.scenarios_completed;
-
-        if completed >= 1000 && !profile.has_achievement(&AchievementId::Legend) {
-            unlocked.push(AchievementId::Legend);
-        }
-        if completed >= 500 && !profile.has_achievement(&AchievementId::Veteran) {
-            unlocked.push(AchievementId::Veteran);
-        }
-        if completed >= 100 && !profile.has_achievement(&AchievementId::Centurion) {
-            unlocked.push(AchievementId::Centurion);
-        }
-    }
-
     /// Get all possible achievements
     pub fn all_achievements() -> Vec<Achievement> {
-        vec![
-            // Streaks
-            AchievementId::Streak7Days,
-            AchievementId::Streak30Days,
-            AchievementId::Streak90Days,
-            AchievementId::Streak365Days,
-            // Mastery
-            AchievementId::FirstPerfect,
-            AchievementId::Perfect10,
-            AchievementId::Perfect100,
-            AchievementId::MasterOneCommand,
-            AchievementId::MasterTenCommands,
-            // Speed
-            AchievementId::SpeedDemon,
-            AchievementId::Speedrunner,
-            AchievementId::Flash,
-            // Exploration
-            AchievementId::JackOfAllTrades,
-            AchievementId::Specialist,
-            AchievementId::Polyglot,
-            // Milestones
-            AchievementId::Centurion,
-            AchievementId::Veteran,
-            AchievementId::Legend,
-        ]
-        .into_iter()
-        .map(Achievement::new)
-        .collect()
+        AchievementId::ALL
+            .into_iter()
+            .map(Achievement::new)
+            .collect()
     }
 }
 
@@ -357,9 +344,36 @@ mod tests {
     }
 
     #[test]
-    fn test_all_achievements_complete() {
-        let achievements = AchievementEngine::all_achievements();
-        assert_eq!(achievements.len(), 18); // Total number of achievements
+    fn test_all_lists_every_variant_once_in_declaration_order() {
+        // serde's unknown-variant error names every variant of the enum in backticks
+        let error = serde_json::from_str::<AchievementId>("\"?\"")
+            .unwrap_err()
+            .to_string();
+        let (_, expected) = error.split_once("expected one of ").unwrap();
+        let declared: Vec<&str> = expected.split('`').skip(1).step_by(2).collect();
+
+        let listed: Vec<String> = AchievementId::ALL
+            .iter()
+            .map(|id| format!("{id:?}"))
+            .collect();
+
+        assert_eq!(listed, declared);
+    }
+
+    #[test]
+    fn test_streak_thresholds_unlock_exactly_at_their_value() {
+        let tracker = PerformanceTracker::new();
+        let mut profile = UserProfile::new();
+        profile.current_streak = 364;
+
+        assert_eq!(
+            AchievementEngine::check_achievements(&profile, &tracker),
+            [
+                AchievementId::Streak7Days,
+                AchievementId::Streak30Days,
+                AchievementId::Streak90Days,
+            ]
+        );
     }
 
     #[test]

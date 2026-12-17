@@ -2713,8 +2713,7 @@ mod shared_definitions {
                     Quest::new(
                         qid(&format!("quest_{i}")),
                         QuestType::ScenarioCompletion {
-                            target: 5,
-                            current: 0,
+                            progress: crate::testing::progress(5, 0),
                         },
                         QuestDifficulty::Easy,
                     )

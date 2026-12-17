@@ -43,6 +43,18 @@ use crate::ids::{CommandId, NormalizedCommand, QuestId, ScenarioId};
 use crate::time::{Moment, Zone};
 use crate::ui::state::Quarantine;
 
+/// A counted quest goal with `current` of `target` done.
+///
+/// # Panics
+///
+/// Panics if `target` is zero.
+pub fn progress(target: u32, current: u32) -> crate::gamification::Progress {
+    let target = std::num::NonZeroU32::new(target).expect("non-zero target");
+    let mut progress = crate::gamification::Progress::new(target);
+    progress.advance(current);
+    progress
+}
+
 /// A single-cursor [`CursorSpec`] at `(row, col)`, panicking on an out-of-range fixture.
 ///
 /// # Panics
@@ -95,8 +107,7 @@ pub fn rewarded_quest(id: &str) -> crate::gamification::Quest {
     let mut quest = quest(
         qid(id),
         crate::gamification::QuestType::ScenarioCompletion {
-            target: 1,
-            current: 1,
+            progress: crate::testing::progress(1, 1),
         },
         25,
     );

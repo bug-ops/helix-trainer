@@ -952,19 +952,20 @@ impl XPCalculator {
     /// # Examples
     ///
     /// ```
-    /// use helix_trainer::gamification::{QuestDifficulty, QuestType, XPCalculator};
+    /// use helix_trainer::gamification::{Progress, QuestDifficulty, QuestType, XPCalculator};
     /// use helix_trainer::ids::NormalizedCommand;
+    /// use std::num::NonZeroU32;
+    ///
+    /// let target = |count| Progress::new(NonZeroU32::new(count).unwrap());
     ///
     /// let easy_practice = QuestType::CommandPractice {
     ///     command: NormalizedCommand::from_raw("w").unwrap(),
-    ///     target: 5,
-    ///     current: 0,
+    ///     progress: target(5),
     /// };
     /// assert_eq!(XPCalculator::quest_xp_reward(&easy_practice, QuestDifficulty::Easy), 25);
     ///
     /// let hard_scenario = QuestType::ScenarioCompletion {
-    ///     target: 3,
-    ///     current: 0,
+    ///     progress: target(3),
     /// };
     /// assert_eq!(XPCalculator::quest_xp_reward(&hard_scenario, QuestDifficulty::Hard), 150);
     /// ```
@@ -1387,8 +1388,7 @@ mod tests {
         profile.daily_quests.push(crate::testing::quest(
             qid("quest_1"),
             crate::gamification::QuestType::ScenarioCompletion {
-                target: 1,
-                current: 0,
+                progress: crate::testing::progress(1, 0),
             },
             25,
         ));
@@ -1409,8 +1409,7 @@ mod tests {
         profile.daily_quests.push(crate::testing::quest(
             qid("quest_1"),
             crate::gamification::QuestType::ScenarioCompletion {
-                target: 1,
-                current: 0,
+                progress: crate::testing::progress(1, 0),
             },
             25,
         ));

@@ -257,6 +257,13 @@ mod tests {
         ProfileStorage::with_path(dir.path().join(format!("profile-{id}.json")))
     }
 
+    fn progress(target: u32, current: u32) -> helix_trainer::gamification::Progress {
+        let target = std::num::NonZeroU32::new(target).expect("non-zero target");
+        let mut progress = helix_trainer::gamification::Progress::new(target);
+        progress.advance(current);
+        progress
+    }
+
     fn corrupt_profile_error() -> StorageError {
         StorageError::Corrupt {
             doc: Document::Profile,
@@ -697,8 +704,7 @@ mod tests {
         profile.push_daily_quest(Quest::new(
             QuestId::parse("quest_0").unwrap(),
             QuestType::ScenarioCompletion {
-                target: 1,
-                current: 1,
+                progress: progress(1, 1),
             },
             QuestDifficulty::Easy,
         ));

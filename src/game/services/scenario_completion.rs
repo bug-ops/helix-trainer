@@ -12,7 +12,7 @@ use crate::gamification::{
 use crate::ids::{CommandId, ScenarioId};
 use crate::learning::{
     AttemptOutcome, CompletionQuality, MasteryLevel, PerformanceTracker, ReferenceTime,
-    ScenarioMastery, Scheduler,
+    ScenarioCompletion, ScenarioMastery, Scheduler,
 };
 use crate::time::Moment;
 use std::num::NonZeroUsize;
@@ -286,7 +286,7 @@ impl ScenarioCompletionService {
             actual_xp,
             mastery_level: history
                 .get(id)
-                .map_or(ScenarioMastery::Learning, |c| c.mastery_level),
+                .map_or(ScenarioMastery::Learning, ScenarioCompletion::mastery_level),
             applied_multiplier: mastery_factor * repeat_penalty,
             applied_mastery_factor: mastery_factor,
             applied_repeat_penalty: repeat_penalty,

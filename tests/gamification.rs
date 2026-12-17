@@ -25,13 +25,19 @@ fn sid(raw: &str) -> helix_trainer::ids::ScenarioId {
     helix_trainer::ids::ScenarioId::parse(raw).expect("valid scenario id fixture")
 }
 
+/// A counted quest goal with `current` of `target` done.
+fn progress(target: u32, current: u32) -> Progress {
+    let mut progress = Progress::new(std::num::NonZeroU32::new(target).expect("non-zero target"));
+    progress.advance(current);
+    progress
+}
+
 /// Push a quest for today and mark it completed and rewarded.
 fn push_rewarded_quest(profile: &mut UserProfile, id: &str) {
     profile.push_daily_quest(Quest::new(
         qid(id),
         QuestType::ScenarioCompletion {
-            target: 1,
-            current: 1,
+            progress: progress(1, 1),
         },
         QuestDifficulty::Easy,
     ));
@@ -169,7 +175,7 @@ fn test_quest_type_variations() {
     assert_eq!(quests1.len(), quests2.len());
     for (q1, q2) in quests1.iter().zip(quests2.iter()) {
         assert_eq!(q1.id, q2.id);
-        assert_eq!(q1.quest_type, q2.quest_type);
+        assert_eq!(q1.quest_type(), q2.quest_type());
     }
 }
 
@@ -227,8 +233,7 @@ fn test_quest_progress_tracking() {
         qid("test"),
         QuestType::CommandPractice {
             command: ncmd("x"),
-            target: 5,
-            current: 0,
+            progress: progress(5, 0),
         },
         QuestDifficulty::Easy,
     )];
@@ -264,8 +269,7 @@ fn test_xp_calculator_formulas() {
     // Test quest XP rewards
     let easy_command = QuestType::CommandPractice {
         command: ncmd("x"),
-        target: 5,
-        current: 0,
+        progress: progress(5, 0),
     };
     assert_eq!(
         XPCalculator::quest_xp_reward(&easy_command, QuestDifficulty::Easy),
@@ -273,8 +277,7 @@ fn test_xp_calculator_formulas() {
     );
 
     let hard_scenario = QuestType::ScenarioCompletion {
-        target: 3,
-        current: 0,
+        progress: progress(3, 0),
     };
     assert_eq!(
         XPCalculator::quest_xp_reward(&hard_scenario, QuestDifficulty::Hard),
@@ -328,7 +331,7 @@ fn test_exploration_quest_tracking() {
     let mut quests = vec![Quest::new(
         qid("exploration"),
         QuestType::Exploration {
-            target_commands: 5,
+            target_commands: std::num::NonZeroU32::new(5).unwrap(),
             commands_used: std::collections::HashSet::new(),
         },
         QuestDifficulty::Hard,
@@ -366,7 +369,7 @@ fn test_exploration_quest_tracking() {
         &mut quests,
         &ncmd("x"),
     ));
-    if let QuestType::Exploration { commands_used, .. } = &quests[0].quest_type {
+    if let QuestType::Exploration { commands_used, .. } = &quests[0].quest_type() {
         assert_eq!(commands_used.len(), 5);
     }
 }
@@ -404,8 +407,7 @@ fn test_time_invested_quest() {
     let mut quests = vec![Quest::new(
         qid("time"),
         QuestType::TimeInvested {
-            target_minutes: 10,
-            current_minutes: 0,
+            progress: progress(10, 0),
         },
         QuestDifficulty::Medium,
     )];
@@ -462,8 +464,7 @@ fn test_freeze_eligibility() {
             qid(&format!("quest_{i}")),
             QuestType::CommandPractice {
                 command: ncmd("x"),
-                target: 1,
-                current: 0,
+                progress: progress(1, 0),
             },
             QuestDifficulty::Easy,
         ));

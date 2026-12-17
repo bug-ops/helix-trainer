@@ -8,6 +8,7 @@
 use crate::config::{Difficulty, Scenario, ScenarioCategory, ScenarioMetadata, ScenarioTag};
 use crate::gamification::UserProfile;
 use crate::ids::NormalizedCommand;
+use crate::learning::ScenarioCompletion;
 use std::collections::HashSet;
 use std::hash::Hash;
 
@@ -331,7 +332,7 @@ impl ScenarioCollection {
                         self.scenarios
                             .get(idx)
                             .and_then(|s| prof.scenario_history().get(&s.id))
-                            .map_or(0, |completion| completion.attempts) // Never attempted = highest priority
+                            .map_or(0, ScenarioCompletion::attempts) // Never attempted = highest priority
                     });
                 }
                 // If no profile, don't change order
@@ -625,7 +626,7 @@ impl ScenarioCollection {
             let perfected = profile
                 .scenario_history()
                 .get(&scenario.id)
-                .is_some_and(|c| c.perfect_count > 0);
+                .is_some_and(|c| c.perfect_count() > 0);
 
             if completed {
                 stats.completed = stats.completed.saturating_add(1);

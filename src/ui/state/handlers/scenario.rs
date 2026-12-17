@@ -342,11 +342,11 @@ fn journey_days(profile: &UserProfile) -> i64 {
     let Some(first) = history.next() else {
         return 0;
     };
-    let mut earliest = first.first_attempt;
-    let mut latest = first.last_attempt;
+    let mut earliest = first.first_attempt();
+    let mut latest = first.last_attempt();
     for completion in history {
-        earliest = earliest.min(completion.first_attempt);
-        latest = latest.max(completion.last_attempt);
+        earliest = earliest.min(completion.first_attempt());
+        latest = latest.max(completion.last_attempt());
     }
     (latest - earliest).num_days().max(0)
 }
@@ -620,8 +620,7 @@ mod tests {
             .set_daily_quests(vec![crate::testing::quest(
                 qid("quest_scenario_completion"),
                 QuestType::ScenarioCompletion {
-                    target: 1,
-                    current: 0,
+                    progress: crate::testing::progress(1, 0),
                 },
                 100,
             )]);
@@ -668,8 +667,7 @@ mod tests {
             let mut quest = crate::testing::quest(
                 qid("quest_already_done"),
                 QuestType::ScenarioCompletion {
-                    target: 1,
-                    current: 1,
+                    progress: crate::testing::progress(1, 1),
                 },
                 100,
             );
@@ -1265,8 +1263,7 @@ mod tests {
             .set_daily_quests(vec![crate::testing::quest(
                 qid("quest_scenario_completion"),
                 QuestType::ScenarioCompletion {
-                    target: 1,
-                    current: 0,
+                    progress: crate::testing::progress(1, 0),
                 },
                 1,
             )]);
@@ -1322,8 +1319,7 @@ mod tests {
             .set_daily_quests(vec![crate::testing::quest(
                 qid("quest_scenario_completion"),
                 QuestType::ScenarioCompletion {
-                    target: 1,
-                    current: 0,
+                    progress: crate::testing::progress(1, 0),
                 },
                 quest_xp_reward,
             )]);
@@ -1919,8 +1915,7 @@ mod tests {
             .set_daily_quests(vec![crate::testing::quest(
                 qid("quest_1"),
                 QuestType::ScenarioCompletion {
-                    target: 1,
-                    current: 0,
+                    progress: crate::testing::progress(1, 0),
                 },
                 10,
             )]);

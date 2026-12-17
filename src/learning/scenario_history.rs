@@ -136,36 +136,76 @@ impl CompletionQuality {
 }
 
 /// Historical data for a single scenario
+///
+/// The counters are read through accessors: `perfect_count` and `attempts_today` never
+/// exceed `attempts`, `first_attempt` is never later than `last_attempt`, and the mastery
+/// level is derived from the counters. Loading an entry that breaks a rule repairs it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(from = "ScenarioCompletionWire")]
 pub struct ScenarioCompletion {
-    /// Scenario this record belongs to.
-    pub scenario_id: ScenarioId,
+    scenario_id: ScenarioId,
+    attempts: u32,
+    best_score: u32,
+    perfect_count: u32,
+    total_xp_earned: u64,
+    first_attempt: DateTime<Utc>,
+    last_attempt: DateTime<Utc>,
+    mastery_level: ScenarioMastery,
+    attempts_today: u32,
+    last_attempt_date: PlayerDay,
+}
 
-    // Performance tracking
-    /// Total attempts.
-    pub attempts: u32,
-    /// Highest score reached.
-    pub best_score: u32,
-    /// Number of 100% completions.
-    pub perfect_count: u32,
-    /// XP awarded across all attempts.
-    pub total_xp_earned: u64,
+/// The persisted shape of a [`ScenarioCompletion`]; the stored mastery level is ignored.
+#[derive(Deserialize)]
+struct ScenarioCompletionWire {
+    scenario_id: ScenarioId,
+    attempts: u32,
+    best_score: u32,
+    perfect_count: u32,
+    total_xp_earned: u64,
+    first_attempt: DateTime<Utc>,
+    last_attempt: DateTime<Utc>,
+    attempts_today: u32,
+    last_attempt_date: PlayerDay,
+}
 
-    // Timestamps
-    /// When the scenario was first attempted.
-    pub first_attempt: DateTime<Utc>,
-    /// When the scenario was last attempted.
-    pub last_attempt: DateTime<Utc>,
-
-    // Derived state
-    /// Mastery tier derived from the completion history.
-    pub mastery_level: ScenarioMastery,
-
-    // Today's session tracking (reset at midnight)
-    /// Attempts made on `last_attempt_date`; resets on a new day.
-    pub attempts_today: u32,
-    /// Date of the last attempt, used to detect the day change.
-    pub last_attempt_date: PlayerDay,
+impl From<ScenarioCompletionWire> for ScenarioCompletion {
+    fn from(wire: ScenarioCompletionWire) -> Self {
+        let clamp_to_attempts = |counter: &'static str, value: u32| {
+            if value > wire.attempts {
+                tracing::warn!(
+                    scenario = %wire.scenario_id,
+                    counter,
+                    value,
+                    attempts = wire.attempts,
+                    "Scenario history counter exceeds the attempts; clamped"
+                );
+            }
+            value.min(wire.attempts)
+        };
+        let perfect_count = clamp_to_attempts("perfect_count", wire.perfect_count);
+        let attempts_today = clamp_to_attempts("attempts_today", wire.attempts_today);
+        if wire.first_attempt > wire.last_attempt {
+            tracing::warn!(
+                scenario = %wire.scenario_id,
+                "First attempt is later than the last one; lowered"
+            );
+        }
+        let mut completion = Self {
+            first_attempt: wire.first_attempt.min(wire.last_attempt),
+            scenario_id: wire.scenario_id,
+            attempts: wire.attempts,
+            best_score: wire.best_score,
+            perfect_count,
+            total_xp_earned: wire.total_xp_earned,
+            last_attempt: wire.last_attempt,
+            mastery_level: ScenarioMastery::Learning,
+            attempts_today,
+            last_attempt_date: wire.last_attempt_date,
+        };
+        completion.update_mastery();
+        completion
+    }
 }
 
 impl ScenarioCompletion {
@@ -180,8 +220,8 @@ impl ScenarioCompletion {
     ///
     /// let id = ScenarioId::parse("delete_line_001")?;
     /// let completion = ScenarioCompletion::new(id, 80, helix_trainer::learning::CompletionQuality::Imperfect, 40, now);
-    /// assert_eq!(completion.attempts, 1);
-    /// assert_eq!(completion.best_score, 80);
+    /// assert_eq!(completion.attempts(), 1);
+    /// assert_eq!(completion.best_score(), 80);
     /// # Ok::<(), helix_trainer::ids::IdError>(())
     /// ```
     pub fn new(
@@ -209,6 +249,186 @@ impl ScenarioCompletion {
         completion
     }
 
+    /// Scenario this record belongs to.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use helix_trainer::ids::ScenarioId;
+    /// # use helix_trainer::learning::{CompletionQuality, ScenarioCompletion, ScenarioMastery};
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let id = ScenarioId::parse("test")?;
+    /// let completion = ScenarioCompletion::new(id, 100, CompletionQuality::Perfect, 50, now);
+    /// assert_eq!(completion.scenario_id().to_string(), "test");
+    /// # Ok::<(), helix_trainer::ids::IdError>(())
+    /// ```
+    #[must_use]
+    pub fn scenario_id(&self) -> &ScenarioId {
+        &self.scenario_id
+    }
+
+    /// Total attempts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use helix_trainer::ids::ScenarioId;
+    /// # use helix_trainer::learning::{CompletionQuality, ScenarioCompletion, ScenarioMastery};
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let id = ScenarioId::parse("test")?;
+    /// let completion = ScenarioCompletion::new(id, 100, CompletionQuality::Perfect, 50, now);
+    /// assert_eq!(completion.attempts(), 1);
+    /// # Ok::<(), helix_trainer::ids::IdError>(())
+    /// ```
+    #[must_use]
+    pub fn attempts(&self) -> u32 {
+        self.attempts
+    }
+
+    /// Highest score reached.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use helix_trainer::ids::ScenarioId;
+    /// # use helix_trainer::learning::{CompletionQuality, ScenarioCompletion, ScenarioMastery};
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let id = ScenarioId::parse("test")?;
+    /// let completion = ScenarioCompletion::new(id, 100, CompletionQuality::Perfect, 50, now);
+    /// assert_eq!(completion.best_score(), 100);
+    /// # Ok::<(), helix_trainer::ids::IdError>(())
+    /// ```
+    #[must_use]
+    pub fn best_score(&self) -> u32 {
+        self.best_score
+    }
+
+    /// Number of full-score completions, at most [`Self::attempts`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use helix_trainer::ids::ScenarioId;
+    /// # use helix_trainer::learning::{CompletionQuality, ScenarioCompletion, ScenarioMastery};
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let id = ScenarioId::parse("test")?;
+    /// let completion = ScenarioCompletion::new(id, 100, CompletionQuality::Perfect, 50, now);
+    /// assert_eq!(completion.perfect_count(), 1);
+    /// # Ok::<(), helix_trainer::ids::IdError>(())
+    /// ```
+    #[must_use]
+    pub fn perfect_count(&self) -> u32 {
+        self.perfect_count
+    }
+
+    /// XP awarded across all attempts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use helix_trainer::ids::ScenarioId;
+    /// # use helix_trainer::learning::{CompletionQuality, ScenarioCompletion, ScenarioMastery};
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let id = ScenarioId::parse("test")?;
+    /// let completion = ScenarioCompletion::new(id, 100, CompletionQuality::Perfect, 50, now);
+    /// assert_eq!(completion.total_xp_earned(), 50);
+    /// # Ok::<(), helix_trainer::ids::IdError>(())
+    /// ```
+    #[must_use]
+    pub fn total_xp_earned(&self) -> u64 {
+        self.total_xp_earned
+    }
+
+    /// When the scenario was first attempted.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use helix_trainer::ids::ScenarioId;
+    /// # use helix_trainer::learning::{CompletionQuality, ScenarioCompletion, ScenarioMastery};
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let id = ScenarioId::parse("test")?;
+    /// let completion = ScenarioCompletion::new(id, 100, CompletionQuality::Perfect, 50, now);
+    /// assert_eq!(completion.first_attempt(), now.instant());
+    /// # Ok::<(), helix_trainer::ids::IdError>(())
+    /// ```
+    #[must_use]
+    pub fn first_attempt(&self) -> DateTime<Utc> {
+        self.first_attempt
+    }
+
+    /// When the scenario was last attempted.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use helix_trainer::ids::ScenarioId;
+    /// # use helix_trainer::learning::{CompletionQuality, ScenarioCompletion, ScenarioMastery};
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let id = ScenarioId::parse("test")?;
+    /// let completion = ScenarioCompletion::new(id, 100, CompletionQuality::Perfect, 50, now);
+    /// assert_eq!(completion.last_attempt(), now.instant());
+    /// # Ok::<(), helix_trainer::ids::IdError>(())
+    /// ```
+    #[must_use]
+    pub fn last_attempt(&self) -> DateTime<Utc> {
+        self.last_attempt
+    }
+
+    /// Mastery tier derived from the counters.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use helix_trainer::ids::ScenarioId;
+    /// # use helix_trainer::learning::{CompletionQuality, ScenarioCompletion, ScenarioMastery};
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let id = ScenarioId::parse("test")?;
+    /// let completion = ScenarioCompletion::new(id, 100, CompletionQuality::Perfect, 50, now);
+    /// assert_eq!(completion.mastery_level(), ScenarioMastery::Learning);
+    /// # Ok::<(), helix_trainer::ids::IdError>(())
+    /// ```
+    #[must_use]
+    pub fn mastery_level(&self) -> ScenarioMastery {
+        self.mastery_level
+    }
+
+    /// Attempts made on [`Self::last_attempt_date`], at most [`Self::attempts`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use helix_trainer::ids::ScenarioId;
+    /// # use helix_trainer::learning::{CompletionQuality, ScenarioCompletion, ScenarioMastery};
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let id = ScenarioId::parse("test")?;
+    /// let completion = ScenarioCompletion::new(id, 100, CompletionQuality::Perfect, 50, now);
+    /// assert_eq!(completion.attempts_today(), 1);
+    /// # Ok::<(), helix_trainer::ids::IdError>(())
+    /// ```
+    #[must_use]
+    pub fn attempts_today(&self) -> u32 {
+        self.attempts_today
+    }
+
+    /// Player day of the last attempt, used to detect the day change.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use helix_trainer::ids::ScenarioId;
+    /// # use helix_trainer::learning::{CompletionQuality, ScenarioCompletion, ScenarioMastery};
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let id = ScenarioId::parse("test")?;
+    /// let completion = ScenarioCompletion::new(id, 100, CompletionQuality::Perfect, 50, now);
+    /// assert_eq!(completion.last_attempt_date(), now.day());
+    /// # Ok::<(), helix_trainer::ids::IdError>(())
+    /// ```
+    #[must_use]
+    pub fn last_attempt_date(&self) -> PlayerDay {
+        self.last_attempt_date
+    }
+
     /// Record a new attempt and update mastery
     ///
     /// # Examples
@@ -220,8 +440,8 @@ impl ScenarioCompletion {
     ///
     /// let mut completion = ScenarioCompletion::new(ScenarioId::parse("test")?, 80, helix_trainer::learning::CompletionQuality::Imperfect, 40, now);
     /// completion.record_attempt(100, helix_trainer::learning::CompletionQuality::Perfect, 50, now);
-    /// assert_eq!(completion.attempts, 2);
-    /// assert_eq!(completion.best_score, 100);
+    /// assert_eq!(completion.attempts(), 2);
+    /// assert_eq!(completion.best_score(), 100);
     /// # Ok::<(), helix_trainer::ids::IdError>(())
     /// ```
     pub fn record_attempt(
@@ -261,7 +481,7 @@ impl ScenarioCompletion {
     ///
     /// let completion = ScenarioCompletion::new(ScenarioId::parse("test")?, 50, helix_trainer::learning::CompletionQuality::Imperfect, 25, now);
     /// // Second attempt today (after construction)
-    /// assert_eq!(completion.xp_multiplier(completion.last_attempt_date), 0.7);
+    /// assert_eq!(completion.xp_multiplier(completion.last_attempt_date()), 0.7);
     /// # Ok::<(), helix_trainer::ids::IdError>(())
     /// ```
     pub fn xp_multiplier(&self, today: PlayerDay) -> f64 {
@@ -1061,5 +1281,38 @@ mod tests {
         let far = history.get(&crate::testing::sid("far")).unwrap();
         assert_eq!(near.last_attempt_date.days_since(today), 2);
         assert_eq!(far.last_attempt_date, today);
+    }
+
+    fn stored(attempts: u32, perfect_count: u32, attempts_today: u32) -> ScenarioCompletion {
+        serde_json::from_value(serde_json::json!({
+            "scenario_id": "test",
+            "attempts": attempts,
+            "best_score": 100,
+            "perfect_count": perfect_count,
+            "total_xp_earned": 80,
+            "first_attempt": "2026-01-12T10:00:00Z",
+            "last_attempt": "2026-01-10T10:00:00Z",
+            "mastery_level": "Mastered",
+            "attempts_today": attempts_today,
+            "last_attempt_date": "2026-01-10"
+        }))
+        .expect("entry loads")
+    }
+
+    #[test]
+    fn loading_repairs_counters_and_timestamps_and_derives_mastery() {
+        let completion = stored(1, 7, 9);
+
+        assert_eq!(completion.perfect_count(), 1);
+        assert_eq!(completion.attempts_today(), 1);
+        assert_eq!(completion.first_attempt(), completion.last_attempt());
+        assert_eq!(completion.mastery_level(), ScenarioMastery::Learning);
+    }
+
+    #[test]
+    fn serialized_entry_keeps_the_mastery_key() {
+        let json = serde_json::to_value(stored(2, 2, 0)).expect("serialize");
+
+        assert_eq!(json["mastery_level"], "Mastered");
     }
 }

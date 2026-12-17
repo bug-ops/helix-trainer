@@ -128,11 +128,15 @@ pub fn quest_name(quest: &Quest) -> String {
 /// One-line goal of a quest, with its targets filled in from the quest parameters.
 pub fn quest_description(quest: &Quest) -> String {
     let key = format!("quests.{}.description", quest.id.as_str());
-    match &quest.quest_type {
-        QuestType::CommandPractice {
-            command, target, ..
-        } => t!(key.as_str(), command = command.as_str(), target = target),
-        QuestType::ScenarioCompletion { target, .. } => t!(key.as_str(), target = target),
+    match quest.quest_type() {
+        QuestType::CommandPractice { command, progress } => t!(
+            key.as_str(),
+            command = command.as_str(),
+            target = progress.target()
+        ),
+        QuestType::ScenarioCompletion { progress } => {
+            t!(key.as_str(), target = progress.target())
+        }
         QuestType::SpeedRun {
             scenario_id,
             time_limit,
@@ -141,8 +145,8 @@ pub fn quest_description(quest: &Quest) -> String {
             scenario = scenario_id.as_str(),
             seconds = time_limit.as_secs()
         ),
-        QuestType::TimeInvested { target_minutes, .. } => {
-            t!(key.as_str(), minutes = target_minutes)
+        QuestType::TimeInvested { progress } => {
+            t!(key.as_str(), minutes = progress.target())
         }
         QuestType::Exploration {
             target_commands, ..

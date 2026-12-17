@@ -682,8 +682,7 @@ mod tests {
                 qid(&format!("quest_{i}")),
                 QuestType::CommandPractice {
                     command: ncmd("x"),
-                    target: 1,
-                    current: 0,
+                    progress: crate::testing::progress(1, 0),
                 },
                 QuestDifficulty::Easy,
             ));

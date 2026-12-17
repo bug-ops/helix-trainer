@@ -180,17 +180,11 @@ pub(crate) fn award_quest_completion_xp(
 }
 
 /// Get current progress value from quest type
-#[expect(
-    clippy::match_same_arms,
-    reason = "arms stay apart to document each case"
-)]
 fn get_quest_current_progress(quest_type: &QuestType) -> u32 {
     match quest_type {
-        QuestType::CommandPractice { current, .. } => *current,
-        QuestType::ScenarioCompletion { current, .. } => *current,
-        QuestType::TimeInvested {
-            current_minutes, ..
-        } => *current_minutes,
+        QuestType::CommandPractice { progress, .. }
+        | QuestType::ScenarioCompletion { progress }
+        | QuestType::TimeInvested { progress } => progress.current(),
         QuestType::Exploration { commands_used, .. } => {
             u32::try_from(commands_used.len()).unwrap_or(u32::MAX)
         }
@@ -232,7 +226,7 @@ pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> Ques
         profile
             .daily_quests()
             .iter()
-            .map(|q| (q.id.clone(), get_quest_current_progress(&q.quest_type)))
+            .map(|q| (q.id.clone(), get_quest_current_progress(q.quest_type())))
             .collect()
     };
 
@@ -250,11 +244,11 @@ pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> Ques
         let profile = &state.progress.profile;
         for quest in profile.daily_quests() {
             let old = progress_before.get(&quest.id).copied().unwrap_or(0);
-            let new = get_quest_current_progress(&quest.quest_type);
+            let new = get_quest_current_progress(quest.quest_type());
 
             if new > old {
                 changes.push(QuestProgressChange {
-                    quest_description: super::format_quest_description(&quest.quest_type),
+                    quest_description: super::format_quest_description(quest.quest_type()),
                     old_progress: old,
                     new_progress: new,
                 });
@@ -276,12 +270,14 @@ pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> Ques
 /// Format quest type as readable description
 pub(crate) fn format_quest_description(quest_type: &QuestType) -> String {
     match quest_type {
-        QuestType::CommandPractice {
-            command, target, ..
-        } => format!("Use '{command}' {target} times"),
-        QuestType::ScenarioCompletion { target, .. } => format!("Complete {target} scenarios"),
+        QuestType::CommandPractice { command, progress } => {
+            format!("Use '{command}' {} times", progress.target())
+        }
+        QuestType::ScenarioCompletion { progress } => {
+            format!("Complete {} scenarios", progress.target())
+        }
         QuestType::SpeedRun { scenario_id, .. } => format!("Speed run: {scenario_id}"),
-        QuestType::TimeInvested { target_minutes, .. } => format!("Practice {target_minutes} min"),
+        QuestType::TimeInvested { progress } => format!("Practice {} min", progress.target()),
         QuestType::Exploration {
             target_commands, ..
         } => format!("Try {target_commands} commands"),

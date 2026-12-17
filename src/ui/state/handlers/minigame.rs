@@ -572,8 +572,7 @@ mod tests {
                 qid("cmd_h_easy"),
                 QuestType::CommandPractice {
                     command: ncmd("h"),
-                    target: 1,
-                    current: 0,
+                    progress: crate::testing::progress(1, 0),
                 },
                 50,
             )]);
@@ -636,8 +635,7 @@ mod tests {
                 qid("cmd_h_easy"),
                 QuestType::CommandPractice {
                     command: ncmd("h"),
-                    target: 1,
-                    current: 0,
+                    progress: crate::testing::progress(1, 0),
                 },
                 1,
             )]);
@@ -1037,8 +1035,7 @@ mod tests {
                 qid("cmd_practice"),
                 QuestType::CommandPractice {
                     command: ncmd("j"),
-                    target: 5,
-                    current: 0,
+                    progress: crate::testing::progress(5, 0),
                 },
                 100,
             )]);
@@ -1047,10 +1044,10 @@ mod tests {
         // Check initial quest progress
         let initial_cmd_progress = {
             let profile = &state.progress.profile;
-            if let QuestType::CommandPractice { current, .. } =
-                &profile.daily_quests()[0].quest_type
+            if let QuestType::CommandPractice { progress, .. } =
+                profile.daily_quests()[0].quest_type()
             {
-                *current
+                progress.current()
             } else {
                 0
             }
@@ -1069,10 +1066,10 @@ mod tests {
         // Check that command quest was updated
         let cmd_progress_after = {
             let profile = &state.progress.profile;
-            if let QuestType::CommandPractice { current, .. } =
-                &profile.daily_quests()[0].quest_type
+            if let QuestType::CommandPractice { progress, .. } =
+                profile.daily_quests()[0].quest_type()
             {
-                *current
+                progress.current()
             } else {
                 0
             }
@@ -1106,8 +1103,7 @@ mod tests {
                 qid(id),
                 QuestType::CommandPractice {
                     command: ncmd(key),
-                    target: 5,
-                    current: 0,
+                    progress: crate::testing::progress(5, 0),
                 },
                 100,
             )
@@ -1131,13 +1127,13 @@ mod tests {
         )
         .unwrap();
 
-        let progress = |index: usize| match &state.progress.profile.daily_quests()[index].quest_type
+        let current = |index: usize| match state.progress.profile.daily_quests()[index].quest_type()
         {
-            QuestType::CommandPractice { current, .. } => *current,
+            QuestType::CommandPractice { progress, .. } => progress.current(),
             other => panic!("unexpected quest {other:?}"),
         };
-        assert_eq!(progress(0), 1, "the Insert entry command counts");
-        assert_eq!(progress(1), 0, "typed text does not count");
+        assert_eq!(current(0), 1, "the Insert entry command counts");
+        assert_eq!(current(1), 0, "typed text does not count");
         assert!(!state.progress.commands_used_today.contains("j"));
     }
 

@@ -122,7 +122,8 @@ fn legacy_quest_completion_loads_into_the_quest_status() {
 fn legacy_quest_commands_keep_their_normalized_form() {
     let profile = load_legacy_profile();
 
-    let QuestType::Exploration { commands_used, .. } = &profile.daily_quests()[1].quest_type else {
+    let QuestType::Exploration { commands_used, .. } = &profile.daily_quests()[1].quest_type()
+    else {
         panic!("expected the exploration quest");
     };
     assert!(commands_used.contains(&NormalizedCommand::from_raw("3h").unwrap()));
@@ -372,4 +373,37 @@ fn a_consistent_profile_loads_unchanged() {
 
     assert!(loaded.longest_streak() >= loaded.current_streak());
     assert!(loaded.scenarios_completed() >= loaded.perfect_scenarios());
+}
+
+/// FR-008/FR-010 (#704): counters that break an invariant are repaired on load, and the
+/// repaired profile keeps the persisted layout.
+#[test]
+fn out_of_invariant_history_and_quest_counters_are_repaired_on_load() {
+    let mut json = legacy_profile_json();
+    let entry = &mut json["scenario_history"]["completions"]["delete_line_001"];
+    entry["perfect_count"] = 9.into();
+    entry["attempts_today"] = 9.into();
+    entry["first_attempt"] = "2026-01-20T10:00:00Z".into();
+    json["daily_quests"][0]["quest_type"] =
+        json!({"CommandPractice": {"command": "x", "target": 0, "current": 0}});
+    json["daily_quests"][1]["quest_type"] =
+        json!({"ScenarioCompletion": {"target": 3, "current": 7}});
+
+    let profile = load_profile_json(&json);
+
+    let id = ScenarioId::parse("delete_line_001").unwrap();
+    let history = profile.scenario_history().get(&id).unwrap();
+    assert_eq!(history.perfect_count(), 2);
+    assert_eq!(history.attempts_today(), 2);
+    assert_eq!(history.first_attempt(), history.last_attempt());
+
+    let written = serde_json::to_value(&profile).unwrap();
+    assert_eq!(
+        written["daily_quests"][0]["quest_type"],
+        json!({"CommandPractice": {"command": "x", "target": 1, "current": 0}})
+    );
+    assert_eq!(
+        written["daily_quests"][1]["quest_type"],
+        json!({"ScenarioCompletion": {"target": 3, "current": 3}})
+    );
 }

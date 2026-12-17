@@ -15,9 +15,6 @@ use crate::ids::ScenarioId;
 use crate::numeric::{Rounding, scale_u64};
 use crate::time::{Moment, PlayerDay};
 
-/// Maximum recursion depth for repeat command protection
-const MAX_REPEAT_DEPTH: u32 = 100;
-
 /// Maximum number of scenarios to track in history (prevents unbounded growth)
 /// Current application has ~20 scenarios, this allows room for 500x growth
 const MAX_SCENARIOS_TRACKED: usize = 10_000;
@@ -190,11 +187,6 @@ impl ScenarioCompletion {
     /// # Ok::<(), helix_trainer::ids::IdError>(())
     /// ```
     pub fn record_attempt(&mut self, score: u32, xp_earned: u64, now: Moment) {
-        // Prevent infinite recursion with depth protection
-        if self.attempts >= MAX_REPEAT_DEPTH {
-            return;
-        }
-
         // Single `now` read shared with check_and_reset_daily (previously two independent
         // Utc::now() calls, which could straddle a midnight boundary); this also fixes a
         // latent race where the daily counter reset used a different instant than the attempt.
@@ -214,7 +206,7 @@ impl ScenarioCompletion {
         self.update_mastery();
     }
 
-    /// Calculate XP multiplier based on mastery and session count
+    /// Calculate the XP multiplier of an attempt made on `today`
     ///
     /// # Examples
     ///
@@ -224,11 +216,12 @@ impl ScenarioCompletion {
     /// use helix_trainer::learning::ScenarioCompletion;
     ///
     /// let completion = ScenarioCompletion::new(ScenarioId::parse("test")?, 50, 25, helix_trainer::time::Moment::local(Utc::now()));
-    /// assert_eq!(completion.xp_multiplier(), 0.7); // Second attempt today (after construction)
+    /// // Second attempt today (after construction)
+    /// assert_eq!(completion.xp_multiplier(completion.last_attempt_date), 0.7);
     /// # Ok::<(), helix_trainer::ids::IdError>(())
     /// ```
-    pub fn xp_multiplier(&self) -> f64 {
-        self.mastery_factor() * self.repeat_penalty()
+    pub fn xp_multiplier(&self, today: PlayerDay) -> f64 {
+        self.mastery_factor() * self.repeat_penalty(today)
     }
 
     /// Get XP multiplier from mastery level only
@@ -241,9 +234,15 @@ impl ScenarioCompletion {
 
     /// Get XP multiplier from session repeat penalty only
     ///
-    /// Returns factor based on attempts today: 1st = 1.0, 2nd-3rd = 0.7, 4th+ = 0.3
-    pub fn repeat_penalty(&self) -> f64 {
-        match self.attempts_today {
+    /// Returns factor based on the attempts already made on `today`:
+    /// 1st = 1.0, 2nd-3rd = 0.7, 4th+ = 0.3
+    pub fn repeat_penalty(&self, today: PlayerDay) -> f64 {
+        let attempts_today = if today > self.last_attempt_date {
+            0
+        } else {
+            self.attempts_today
+        };
+        match attempts_today {
             0 => REPEAT_PENALTY_NONE,
             1 | 2 => REPEAT_PENALTY_LIGHT,
             _ => REPEAT_PENALTY_HEAVY,
@@ -366,7 +365,7 @@ impl ScenarioHistory {
         let multiplier = self
             .completions
             .get(scenario_id)
-            .map_or(1.0, ScenarioCompletion::xp_multiplier); // First attempt = full XP
+            .map_or(1.0, |c| c.xp_multiplier(now.day())); // First attempt = full XP
 
         let actual_xp = scale_xp(base_xp, multiplier);
 
@@ -484,7 +483,7 @@ mod tests {
         let completion =
             ScenarioCompletion::new(sid("test"), 80, 40, crate::time::Moment::local(Utc::now()));
         // After new(), attempts_today = 1, so next call gets session penalty
-        assert_eq!(completion.xp_multiplier(), 0.7); // Second attempt today (1.0 * 0.7)
+        assert_eq!(completion.xp_multiplier(completion.last_attempt_date), 0.7); // Second attempt today (1.0 * 0.7)
     }
 
     #[test]
@@ -496,17 +495,17 @@ mod tests {
         // First attempt already recorded in new(), attempts_today = 1
         assert_eq!(completion.attempts_today, 1);
         assert_eq!(completion.mastery_level, ScenarioMastery::Learning);
-        assert_eq!(completion.xp_multiplier(), 0.7); // Second today (1.0 * 0.7)
+        assert_eq!(completion.xp_multiplier(completion.last_attempt_date), 0.7); // Second today (1.0 * 0.7)
 
         completion.record_attempt(85, 35, crate::time::Moment::local(Utc::now()));
         assert_eq!(completion.attempts_today, 2);
         assert_eq!(completion.mastery_level, ScenarioMastery::Learning);
-        assert_eq!(completion.xp_multiplier(), 0.7); // Third today (1.0 * 0.7)
+        assert_eq!(completion.xp_multiplier(completion.last_attempt_date), 0.7); // Third today (1.0 * 0.7)
 
         completion.record_attempt(88, 30, crate::time::Moment::local(Utc::now())); // Keep < 90 to stay in learning
         assert_eq!(completion.attempts_today, 3);
         assert_eq!(completion.mastery_level, ScenarioMastery::Learning);
-        assert_eq!(completion.xp_multiplier(), 0.3); // Fourth today (1.0 * 0.3)
+        assert_eq!(completion.xp_multiplier(completion.last_attempt_date), 0.3); // Fourth today (1.0 * 0.3)
     }
 
     #[test]
@@ -519,7 +518,7 @@ mod tests {
         // attempts_today = 2, so session_mult = 0.7
         // mastery_mult = 0.2
         // total = 0.2 * 0.7 = 0.14
-        let multiplier = completion.xp_multiplier();
+        let multiplier = completion.xp_multiplier(completion.last_attempt_date);
         assert!((multiplier - 0.14).abs() < 0.001); // Allow small floating point error
     }
 
@@ -645,29 +644,11 @@ mod tests {
         completion.record_attempt(80, 1000, crate::time::Moment::local(Utc::now())); // Use non-perfect to avoid mastery
         assert_eq!(completion.total_xp_earned, u64::MAX);
 
-        // Test attempts saturation (but MAX_REPEAT_DEPTH = 100 prevents this)
-        // Once attempts >= 100, record_attempt returns early
-        completion.attempts = 50;
+        completion.attempts = u32::MAX;
+        completion.attempts_today = u32::MAX;
         completion.record_attempt(80, 100, crate::time::Moment::local(Utc::now()));
-        assert_eq!(completion.attempts, 51); // Increments normally
-
-        completion.attempts = MAX_REPEAT_DEPTH - 1;
-        completion.record_attempt(80, 100, crate::time::Moment::local(Utc::now()));
-        assert_eq!(completion.attempts, MAX_REPEAT_DEPTH); // Reaches limit
-
-        completion.record_attempt(80, 100, crate::time::Moment::local(Utc::now()));
-        assert_eq!(completion.attempts, MAX_REPEAT_DEPTH); // Blocked by MAX_REPEAT_DEPTH
-    }
-
-    #[test]
-    fn test_max_repeat_depth_protection() {
-        let mut completion =
-            ScenarioCompletion::new(sid("test"), 100, 50, crate::time::Moment::local(Utc::now()));
-        completion.attempts = MAX_REPEAT_DEPTH;
-
-        // Should not increment beyond MAX_REPEAT_DEPTH
-        completion.record_attempt(100, 50, crate::time::Moment::local(Utc::now()));
-        assert_eq!(completion.attempts, MAX_REPEAT_DEPTH);
+        assert_eq!(completion.attempts, u32::MAX);
+        assert_eq!(completion.attempts_today, u32::MAX);
     }
 
     #[test]

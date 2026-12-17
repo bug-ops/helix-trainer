@@ -103,7 +103,11 @@ impl ScenarioCompletionService {
             .scenario_history()
             .get(scenario_id)
             .map_or((ScenarioMastery::Learning, 1.0, 1.0), |c| {
-                (c.mastery_level, c.mastery_factor(), c.repeat_penalty())
+                (
+                    c.mastery_level,
+                    c.mastery_factor(),
+                    c.repeat_penalty(now.day()),
+                )
             });
 
         let actual_xp =

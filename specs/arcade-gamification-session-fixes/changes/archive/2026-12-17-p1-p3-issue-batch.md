@@ -7,7 +7,7 @@ tags:
   - gamification
   - minigame
 created: 2026-12-17
-status: draft
+status: implemented
 related:
   - "[[arcade-gamification-session-fixes/spec]]"
   - "[[constitution]]"
@@ -16,13 +16,13 @@ related:
 # Delta: One Completion Record for Training and Arcade
 
 > [!info] Change
-> **Issues**: #698. Open delta of [[arcade-gamification-session-fixes/spec]]; applied to it and archived at spec sync.
+> **Issues**: #698. Merged into [[arcade-gamification-session-fixes/spec]] on 2026-12-17.
 
 ## ADDED
 
 ### FR-038
 
-THE SYSTEM SHALL derive one completion record from the scenario, the recorded actions and the duration, and SHALL apply it in both training and arcade mode through one service in this order: scenario history, XP, profile completion counters, speed and difficulty statistics, `commands_executed`, FSRS ([[fsrs-review-rating-and-session/changes/p1-p3-issue-batch]]), achievements (after all counters).
+THE SYSTEM SHALL derive one completion record from the scenario, the recorded actions and the duration, and SHALL apply it in both training and arcade mode through one service in this order: scenario history, XP, profile completion counters, speed and difficulty statistics, `commands_executed`, FSRS ([[fsrs-review-rating-and-session/changes/archive/2026-12-17-p1-p3-issue-batch]]), achievements (after all counters).
 
 **Priority**: must
 

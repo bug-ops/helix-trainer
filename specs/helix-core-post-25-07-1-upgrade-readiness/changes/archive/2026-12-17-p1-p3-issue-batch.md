@@ -7,7 +7,7 @@ tags:
   - helix-core
   - input
 created: 2026-12-17
-status: draft
+status: implemented
 related:
   - "[[helix-core-post-25-07-1-upgrade-readiness/spec]]"
   - "[[constitution]]"
@@ -16,7 +16,7 @@ related:
 # Delta: Simulator Fidelity for Multi-Cursor, Counts, Text Objects, Comments and Differential CI
 
 > [!info] Change
-> **Issues**: #714, #715, #716, #717, #673, #671, #725. Open delta of [[helix-core-post-25-07-1-upgrade-readiness/spec]]; applied to it and archived at spec sync.
+> **Issues**: #714, #715, #716, #717, #673, #671, #725. Merged into [[helix-core-post-25-07-1-upgrade-readiness/spec]] on 2026-12-17.
 
 ## ADDED
 
@@ -93,4 +93,6 @@ None.
 
 ## Deviations
 
-None yet.
+- #671: the `//` fallback differs from the helix-core default `#`; block-comment tokens are not supported (follow-up #736).
+- #716: counted text objects and surround run once (follow-up #737). A count before a register prefix is dropped, which matches hx.
+- Divergences found during this batch and left open: `c` on an empty line (#734), `_` (#742), `m m` inside a pair (#743).

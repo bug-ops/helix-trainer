@@ -97,7 +97,54 @@ THEN  they are identical (one-off check) and `cargo nextest run scenario` passes
 - Keep a fallback precedence order or a `(0, 0)` default for a missing cursor
 - Edit specs by hand outside the `sdd` agent workflow
 
-## 6. See Also
+## 6. Point Targets Use the Block Cursor (#712, 2026-12-17)
+
+### FR-006
+
+A `Point` target SHALL be satisfied only WHEN both hold: the block cursor of the primary range (helix-core `Range::cursor`) is on the target, AND the primary range covers at most one grapheme. A `Points` target applies the same two conditions to every range, compared order-independently (user decision 2026-12-17). Selection direction and width beyond this are not compared. `Range` and `Ranges` targets are unchanged.
+
+**Priority**: must
+
+### FR-007
+
+THE training progress indicator SHALL measure cursor distance from the same block cursor.
+
+**Priority**: must
+
+### FR-008
+
+THE scenarios whose canonical solution ends with a wider selection SHALL use `selection` targets with the hx 25.07.1 end range (character offsets `from..to`):
+
+| Scenario | Range |
+|---|---|
+| `combined_move_005` | 0..3 |
+| `append_mode_001` | 20..22 |
+| `repeat_insert_001` | 4..7 |
+| `writing_link_construction_001` | 4..24 |
+| `find_prev_char_001` | 16..21 |
+| `till_prev_char_001` | 20..26 |
+
+An alternative solution that ends with another selection does not complete these scenarios (accepted).
+
+**Priority**: must
+
+### Acceptance criteria
+
+```
+GIVEN training scenario "Navigate multiline code"
+WHEN the player presses x x
+THEN the scenario is not completed
+
+GIVEN find_prev_char_001
+WHEN the player presses h four times (block cursor on the old target, point selection)
+THEN the scenario is not completed
+
+GIVEN all bundled scenarios
+WHEN each canonical solution runs
+THEN every scenario completes
+```
+
+## 7. See Also
 
 - [[constitution]] - type-safety principle
 - [[duplicate-scenario-ids/spec]] - other scenario load-time guards

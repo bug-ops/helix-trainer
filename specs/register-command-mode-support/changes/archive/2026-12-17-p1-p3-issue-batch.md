@@ -6,7 +6,7 @@ tags:
   - delta
   - helix-core
 created: 2026-12-17
-status: draft
+status: implemented
 related:
   - "[[register-command-mode-support/spec]]"
   - "[[constitution]]"
@@ -15,7 +15,7 @@ related:
 # Delta: Dot Repeat Writes to the Default Register
 
 > [!info] Change
-> **Issues**: #673. Open delta of [[register-command-mode-support/spec]]; applied to it and archived at spec sync.
+> **Issues**: #673. Merged into [[register-command-mode-support/spec]] on 2026-12-17.
 
 ## ADDED
 

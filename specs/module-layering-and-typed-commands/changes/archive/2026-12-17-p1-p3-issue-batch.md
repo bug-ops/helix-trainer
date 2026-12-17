@@ -7,7 +7,7 @@ tags:
   - input
   - helix-core
 created: 2026-12-17
-status: draft
+status: implemented
 related:
   - "[[module-layering-and-typed-commands/spec]]"
   - "[[constitution]]"
@@ -16,7 +16,7 @@ related:
 # Delta: Counts Reach Commands and Recorders Store Typed Actions
 
 > [!info] Change
-> **Issues**: #716, #701. Open delta of [[module-layering-and-typed-commands/spec]]; applied to it and archived at spec sync.
+> **Issues**: #716, #701. Merged into [[module-layering-and-typed-commands/spec]] on 2026-12-17.
 
 ## ADDED
 
@@ -32,7 +32,7 @@ THE macro recorder, the dot-repeat recorder and the count path SHALL keep typed 
 
 **Old:** ONE user-approved, documented exception: after #555 a count typed before a command that does not accept one (`.`, `r`, surround, text objects, prompts, command-line mode, `Escape`) is `CountNotAccepted`, and a count before `Q` or before register operations is ignored. ... This is a KNOWN DIVERGENCE from hx ...
 
-**New:** A count never rejects a command; its behavior follows FR-025 and FR-070 of [[helix-core-post-25-07-1-upgrade-readiness/changes/p1-p3-issue-batch]]. The only remaining known divergence is that counted text objects and counted surround run once.
+**New:** A count never rejects a command; its behavior follows FR-025 and FR-070 of [[helix-core-post-25-07-1-upgrade-readiness/changes/archive/2026-12-17-p1-p3-issue-batch]]. The only remaining known divergence is that counted text objects and counted surround run once.
 
 ## REMOVED
 

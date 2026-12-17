@@ -6,7 +6,7 @@ tags:
   - delta
   - gamification
 created: 2026-12-17
-status: draft
+status: implemented
 related:
   - "[[local-day-boundary-for-daily-rules/spec]]"
   - "[[constitution]]"
@@ -15,7 +15,7 @@ related:
 # Delta: Daily Checkpoints and a Persisted First-of-Day Bonus
 
 > [!info] Change
-> **Issues**: #713, #699 (and a consequence of #698). Open delta of [[local-day-boundary-for-daily-rules/spec]]; applied to it and archived at spec sync.
+> **Issues**: #713, #699 (and a consequence of #698). Merged into [[local-day-boundary-for-daily-rules/spec]] on 2026-12-17.
 
 ## ADDED
 
@@ -33,13 +33,13 @@ A daily checkpoint SHALL, only while the profile is writable, evaluate the strea
 
 ### FR-013
 
-THE streak SHALL grow only for a `PlayerDay` with at least one completed quest, exactly once per day, at the moment the quest completes. Launch, mode selection and a scenario completion that completes no quest never increment it. The last counted day is persisted as `last_streak_day` (optional `YYYY-MM-DD`; absent means none counted); it only moves forward (FR-003) and the FR-003 load clamp applies to it. BEFORE a quest refresh clears completed quests, the day they belong to is counted if it has not been (profiles written by earlier versions).
+THE streak SHALL grow only for a `PlayerDay` with at least one completed quest, exactly once per day, at the moment the quest completes, and streak achievements are checked when a day is credited. Launch, mode selection and a scenario completion that completes no quest never increment it. The last counted day is persisted as `last_streak_day` (optional `YYYY-MM-DD`; absent means none counted); it only moves forward (FR-003) and the FR-003 load clamp applies to it. BEFORE a quest refresh clears completed quests, the day they belong to is counted if it has not been (profiles written by earlier versions).
 
 **Priority**: must
 
 ### Note on the repeat penalty
 
-Arcade completions now count in the scenario history `attempts_today` and `perfect_count` ([[arcade-gamification-session-fixes/changes/p1-p3-issue-batch]]), so they change the next training XP for that scenario (repeat penalty, mastery factor). This is intended (user decision 2026-12-17).
+Arcade completions now count in the scenario history `attempts_today` and `perfect_count` ([[arcade-gamification-session-fixes/changes/archive/2026-12-17-p1-p3-issue-batch]]), so they change the next training XP for that scenario (repeat penalty, mastery factor). This is intended (user decision 2026-12-17).
 
 ### Acceptance criteria
 
@@ -89,3 +89,5 @@ None.
 ## Deviations
 
 - #713 (architect-approved): the daily checkpoint also runs in `apply_quest_event` on the first quest event of a new day; FR-008 lists it.
+- Streak achievements are checked when a quest day is credited (af07a98); FR-013 states it.
+- Known limitation, predating this batch: the streak gap is measured from `last_activity`, so daily launches without a completed quest never break the streak (follow-up #739).

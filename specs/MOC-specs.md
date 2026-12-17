@@ -36,22 +36,22 @@ The 2026-11-11 batch of 33 issues (PR for #607) amends [[helix-core-post-25-07-1
 
 The 2026-11-13 batch for the typed-position issues (#635, #647, #650, #652, #655, #658, #659, #660; #651 amends one requirement) extends [[sound-setting-persistence/spec]] (section 6: `Volume`, #659), [[regex-selection-and-macro-commands/spec]] (section 12: no macro truncation, #635), [[register-command-mode-support/spec]] (section 13: typed and read-only registers, #658), [[arcade-gamification-session-fixes/spec]] (section 11: typed quest events and one source of quest completion, #650, #652; negative-gap row amended), [[optimal-count-action-counter-unit/spec]] (section 8 and the FR-008 amendment: #655, #651), [[data-and-runtime-hardening/spec]] (FR-155) and [[profile-screen-xp-progress-label/spec]] (SC-002); it adds [[local-day-boundary-for-daily-rules/spec]] (#660, local midnight) and [[profile-invariants-and-private-fields/spec]] (#647). No spec change was needed for #648, #649, #651 (beyond FR-008), #653, #654, #656, #657, #662-#665.
 
-The 2026-12-17 P1-P3 issue batch (30 issues) adds one open delta per changed capability; #697, #700, #702, #703, #705, #707, #708, #709, #710 and #726 need no spec change.
+The 2026-12-17 P1-P3 issue batch (30 issues) adds one delta per changed capability (merged into its spec and archived on 2026-12-17; excluded scope is tracked in #734-#743); #697, #700, #702, #703, #705, #707, #708, #709, #710 and #726 need no spec change.
 
 | Delta | Issues |
 |---|---|
-| [[challenge-attempt-limit-not-enforced/changes/p1-p3-issue-batch\|challenge-attempt-limit-not-enforced]] | #724 |
-| [[local-day-boundary-for-daily-rules/changes/p1-p3-issue-batch\|local-day-boundary-for-daily-rules]] | #713, #699 |
-| [[arcade-gamification-session-fixes/changes/p1-p3-issue-batch\|arcade-gamification-session-fixes]] | #698 |
-| [[fsrs-review-rating-and-session/changes/p1-p3-issue-batch\|fsrs-review-rating-and-session]] | #698 |
-| [[profile-invariants-and-private-fields/changes/p1-p3-issue-batch\|profile-invariants-and-private-fields]] | #704 |
-| [[data-and-runtime-hardening/changes/p1-p3-issue-batch\|data-and-runtime-hardening]] | #706, #711, #695, #681, #692 |
-| [[scenario-cursor-spec/changes/p1-p3-issue-batch\|scenario-cursor-spec]] | #712 |
-| [[helix-core-post-25-07-1-upgrade-readiness/changes/p1-p3-issue-batch\|helix-core-post-25-07-1-upgrade-readiness]] | #714-#717, #673, #671, #725 |
-| [[register-command-mode-support/changes/p1-p3-issue-batch\|register-command-mode-support]] | #673 |
-| [[module-layering-and-typed-commands/changes/p1-p3-issue-batch\|module-layering-and-typed-commands]] | #716, #701 |
-| [[key-history-popup-training-overlap/changes/p1-p3-issue-batch\|key-history-popup-training-overlap]] | #719 |
-| [[code-health-modern-apis-and-tech-debt/changes/p1-p3-issue-batch\|code-health-modern-apis-and-tech-debt]] | #692 |
+| [[challenge-attempt-limit-not-enforced/changes/archive/2026-12-17-p1-p3-issue-batch\|challenge-attempt-limit-not-enforced]] | #724 |
+| [[local-day-boundary-for-daily-rules/changes/archive/2026-12-17-p1-p3-issue-batch\|local-day-boundary-for-daily-rules]] | #713, #699 |
+| [[arcade-gamification-session-fixes/changes/archive/2026-12-17-p1-p3-issue-batch\|arcade-gamification-session-fixes]] | #698 |
+| [[fsrs-review-rating-and-session/changes/archive/2026-12-17-p1-p3-issue-batch\|fsrs-review-rating-and-session]] | #698 |
+| [[profile-invariants-and-private-fields/changes/archive/2026-12-17-p1-p3-issue-batch\|profile-invariants-and-private-fields]] | #704 |
+| [[data-and-runtime-hardening/changes/archive/2026-12-17-p1-p3-issue-batch\|data-and-runtime-hardening]] | #706, #711, #695, #681, #692 |
+| [[scenario-cursor-spec/changes/archive/2026-12-17-p1-p3-issue-batch\|scenario-cursor-spec]] | #712 |
+| [[helix-core-post-25-07-1-upgrade-readiness/changes/archive/2026-12-17-p1-p3-issue-batch\|helix-core-post-25-07-1-upgrade-readiness]] | #714-#717, #673, #671, #725 |
+| [[register-command-mode-support/changes/archive/2026-12-17-p1-p3-issue-batch\|register-command-mode-support]] | #673 |
+| [[module-layering-and-typed-commands/changes/archive/2026-12-17-p1-p3-issue-batch\|module-layering-and-typed-commands]] | #716, #701 |
+| [[key-history-popup-training-overlap/changes/archive/2026-12-17-p1-p3-issue-batch\|key-history-popup-training-overlap]] | #719 |
+| [[code-health-modern-apis-and-tech-debt/changes/archive/2026-12-17-p1-p3-issue-batch\|code-health-modern-apis-and-tech-debt]] | #692 |
 
 | Feature | Phase | Status |
 |---------|-------|--------|

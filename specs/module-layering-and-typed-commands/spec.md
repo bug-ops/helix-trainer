@@ -39,7 +39,7 @@ One closed typed command from input to simulator, one shared resolution pipeline
 ### Out of Scope
 
 - Typed Insert-mode keys (the Insert path carries typed text as `GameplayKey::Typed`, FR-002, and never parses it)
-- Any change to what a command does, with ONE user-approved, documented exception: after #555 a count typed before a command that does not accept one (`.`, `r`, surround, text objects, prompts, command-line mode, `Escape`) is `CountNotAccepted`, and a count before `Q` or before register operations is ignored. Before #555 `.` and similar commands repeated. This is a KNOWN DIVERGENCE from hx, which repeats `.` and `Q` N times and passes the count to `mi` and `ma` (helix-term `ui/editor.rs` 929-930, `commands.rs` 6618-6620). The UI cannot produce any of these counts today (`is_count_compatible_command` excludes them), so only the crate-internal API is affected; no code change in this PR
+- Any change to what a command does. A count never rejects a command; its behavior follows FR-025 and FR-070 of [[helix-core-post-25-07-1-upgrade-readiness/spec]] (#716). The only remaining known divergence is that counted text objects and counted surround run once
 
 ## 2. Functional Requirements
 
@@ -126,7 +126,15 @@ Follow-up batch (2026-11-11, PR for #607): FR-002 (#614), FR-010 (#606) and FR-0
 - Add a forwarding re-export, any new allow-list entry (the four `security` edges of FR-008 only shrink), or an `input -> ui` edge
 - Edit specs by hand outside the `sdd` agent workflow
 
-## 7. See Also
+## 7. Typed Recorders (#701, 2026-12-17)
+
+### FR-014
+
+THE macro recorder, the dot-repeat recorder and the count path SHALL keep typed values (`RecordedAction`, `InsertEntryCommand`, a typed count) and SHALL NOT render a command to a string and parse it again.
+
+**Priority**: must
+
+## 8. See Also
 
 - [[constitution]] - layer order table and no-shims rule
 - [[helix-core-post-25-07-1-upgrade-readiness/spec]] - FR-042 (`Ctrl-c`) and FR-058 (`Ctrl-r`)

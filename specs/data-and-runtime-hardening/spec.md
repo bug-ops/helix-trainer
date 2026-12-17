@@ -62,7 +62,7 @@ A failed profile load never destroys the file on disk; reads are bounded and rej
 | FR-005 | WHEN the file does not exist THE SYSTEM SHALL create a new default profile and save normally (first launch) | must |
 | FR-006 | WHEN quarantining an unreadable profile and a byte-identical `profile.json.corrupt-*` file already exists THE SYSTEM SHALL NOT create another copy and SHALL report the existing backup path in `QuarantineOutcome` (#518) | must |
 | FR-007 | WHILE the profile is `Quarantined` with a backup that exists on disk THE BANNER SHALL offer one action, **Start fresh** (bound to `Ctrl-N`, shown only for `Quarantined(BackedUp(_))`): the backup is kept, a new default profile is written, and `ProfilePersistence` becomes `Writable`; the action is a state-model message that yields an effect executed by the event loop (no I/O in `update()`); WHEN no backup exists (the copy failed) THE ACTION SHALL NOT be offered, so unreadable data is never overwritten without a copy (#518) | must |
-| FR-008 | THE BACKUP DEDUPE of FR-006 SHALL consider only regular files as existing backups (never symlinks, FIFOs or other special files) and SHALL reject a candidate that is the source file's own inode; temporary files (backup and save) SHALL be created with `O_EXCL` semantics (create-new); the profile lock file SHALL be read through the capped reader of FR-010 | must |
+| FR-008 | THE BACKUP DEDUPE of FR-006 SHALL consider only regular files as existing backups (never symlinks, FIFOs or other special files) and SHALL reject a candidate that is the source file's own inode; temporary files (backup and save) SHALL be created with `O_EXCL` semantics (create-new). The lock file is never read (FR-170) | must |
 
 ### 2.2 Bounded reads (#441)
 
@@ -264,9 +264,9 @@ THEN  raw mode is off and the alternate screen is left before the previous hook 
 
 | ID | Requirement | Priority |
 |----|------------|----------|
-| FR-130 | THE modules `gamification`, `learning` and `config` SHALL enable `clippy::arithmetic_side_effects`, `clippy::indexing_slicing`, `clippy::unwrap_used` and `clippy::expect_used` as warnings for non-test code (module-level `cfg_attr(not(test), warn(..))`); every hit is fixed or carries a local `expect` with a reason | must |
-| FR-131 | A property test SHALL mutate a valid profile JSON (integer leaves set to 0 and `MAX`, extreme chrono dates, unknown fields), load it from a temporary file, and on every successful load run `record_attempt`, streak update, achievement check, quest generation and the XP progress computation without panicking; case count is bounded for CI | must |
-| FR-132 | WHEN `ScenarioCollection` sorts or filters scenarios THE SYSTEM SHALL NOT panic on arithmetic overflow or a stale index (out-of-range indices are skipped); a card's `due` date SHALL saturate to `DateTime::MAX_UTC` instead of panicking when the computed interval overflows | must |
+| FR-130 | THE crate SHALL configure lints in the manifest: `unwrap_used` and `expect_used` warn crate-wide with test exemptions in `clippy.toml`, `allow_attributes` and `allow_attributes_without_reason` are denied, and `.cargo/config.toml` denies build warnings. cargo-mutants runs with `cap_lints = true`. `gamification`, `learning` and `config` keep `arithmetic_side_effects` and `indexing_slicing`. Every hit is fixed or carries a local `expect` with a reason; benches and examples are covered too | must |
+| FR-131 | A property test SHALL mutate a valid profile JSON (integer leaves set to 0 and `MAX`, date-library extremes, unknown fields), load it from a temporary file, and on every successful load run `record_attempt`, streak update, achievement check, quest generation and the XP progress computation without panicking; case count is bounded for CI | must |
+| FR-132 | WHEN `ScenarioCollection` sorts or filters scenarios THE SYSTEM SHALL NOT panic on arithmetic overflow or a stale index (out-of-range indices are skipped); a card's `due` date SHALL saturate to the maximum instant of the date library instead of panicking when the computed interval overflows | must |
 
 ### 7.6 Level display overflow (#523)
 
@@ -367,7 +367,43 @@ THEN  those cards are dropped and counted in a warning, the rest of the profile 
 | FR-162 | THE main gate SHALL also verify that the fuzz crate still compiles (`cargo check --manifest-path fuzz/Cargo.toml`), so a change of a loader API (for example the error type move of [[module-layering-and-typed-commands/spec]] FR-010, #606) cannot silently break the fuzz targets | must |
 | FR-163 | WHEN FR-132 sorting by progress or by mastery is measured THE comparators SHALL use a cached sort key (`sort_by_cached_key`, stable) while keeping the no-panic guarantee of FR-132. Acceptance, measured in a quiet window with the `filtering_sorting` bench on three trees built in separate scratch directories with separate target directories (the tree before the comparator rewrite of #545, current `main`, and the change): the change is no slower than the pre-rewrite tree plus 3%. A failing measurement reopens #539 before the PR is merged | should |
 
-## 9. See Also
+## 9. Instance Lock, Document Cap and Signals (#706, #711, #695, 2026-12-17)
+
+### FR-170
+
+THE single-instance warning SHALL use an OS advisory lock (`File::try_lock`) on `profile.json.lock`, held for the lifetime of the storage and its clones and released when the last clone drops or the process exits. No process id is written or read, no subprocess is spawned, and saving does not touch the lock. The file is opened with mode `0600` without truncation. A lock that would block reports "another instance is running" (the message names no pid); any other lock error is logged at `warn` and treated as acquired. Repeated acquisition through one storage or its clones succeeds. Deleting the profile keeps the lock file.
+
+**Priority**: must
+
+### FR-171
+
+THE live document SHALL be capped at 1,000,000 characters. A command that would exceed the cap is refused with a typed `DocumentTooLarge` error shown to the player. The refusal is command-atomic (including a counted command and a macro replay): document, selection, mode, undo and redo history, registers, repeat buffer and macro recorder equal their state before the command, and no action is recorded. The guarantee is given by `AnyModeSimulator`, which the application uses; a typed `HelixSimulator` change near the cap may have applied its deletion before reporting the error.
+
+**Priority**: must
+
+### FR-172
+
+WHERE the platform is Unix, WHEN the process receives SIGTERM or SIGHUP THE SYSTEM SHALL quit as for a normal quit: the profile is saved (subject to FR-001) and the terminal is restored.
+
+**Priority**: must
+
+### Acceptance criteria
+
+```
+GIVEN one running trainer
+WHEN a second one starts on the same data directory
+THEN the second warns, and after the first exits or crashes a new start does not warn
+
+GIVEN a document near the cap
+WHEN a counted paste would cross it
+THEN an error is shown and the state equals the state before the command
+
+GIVEN a running trainer
+WHEN it receives SIGTERM
+THEN the terminal leaves the alternate screen and the profile is saved
+```
+
+## 10. See Also
 
 - [[constitution]] - Section V (security, recoverable errors)
 - [[custom-helix-keymap-support/spec]] - keymap config path; shares the XDG resolver (FR-080)

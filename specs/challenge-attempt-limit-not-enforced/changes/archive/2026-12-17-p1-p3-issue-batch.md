@@ -6,7 +6,7 @@ tags:
   - delta
   - minigame
 created: 2026-12-17
-status: draft
+status: implemented
 related:
   - "[[challenge-attempt-limit-not-enforced/spec]]"
   - "[[constitution]]"
@@ -15,7 +15,7 @@ related:
 # Delta: A Run Ends When the Scenario Lineup Is Exhausted
 
 > [!info] Change
-> **Issues**: #724. Open delta of [[challenge-attempt-limit-not-enforced/spec]]; applied to it and archived at spec sync.
+> **Issues**: #724. Merged into [[challenge-attempt-limit-not-enforced/spec]] on 2026-12-17.
 
 ## ADDED
 
@@ -66,3 +66,4 @@ None.
 ## Deviations
 
 - #726 (architect-approved): mini-game sessions take the application's monotonic clock through a crate-private `with_clock`; production behavior is unchanged.
+- A scenario timed out with lives left records no FSRS failure (follow-up #740).

@@ -7,7 +7,7 @@ tags:
   - learning
   - gamification
 created: 2026-12-17
-status: draft
+status: implemented
 related:
   - "[[profile-invariants-and-private-fields/spec]]"
   - "[[constitution]]"
@@ -16,7 +16,7 @@ related:
 # Delta: Scenario History and Quest Progress Keep Their Invariants
 
 > [!info] Change
-> **Issues**: #704. Open delta of [[profile-invariants-and-private-fields/spec]]; applied to it and archived at spec sync.
+> **Issues**: #704. Merged into [[profile-invariants-and-private-fields/spec]] on 2026-12-17.
 
 ## ADDED
 

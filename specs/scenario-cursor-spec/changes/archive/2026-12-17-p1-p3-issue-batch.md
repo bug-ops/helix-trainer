@@ -7,7 +7,7 @@ tags:
   - scenarios
   - helix-core
 created: 2026-12-17
-status: draft
+status: implemented
 related:
   - "[[scenario-cursor-spec/spec]]"
   - "[[constitution]]"
@@ -16,7 +16,7 @@ related:
 # Delta: A Point Target Means the Block Cursor on One Grapheme
 
 > [!info] Change
-> **Issues**: #712. Open delta of [[scenario-cursor-spec/spec]]; applied to it and archived at spec sync.
+> **Issues**: #712. Merged into [[scenario-cursor-spec/spec]] on 2026-12-17.
 
 ## ADDED
 

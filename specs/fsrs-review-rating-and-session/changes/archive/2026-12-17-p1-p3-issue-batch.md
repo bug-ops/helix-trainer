@@ -6,7 +6,7 @@ tags:
   - delta
   - learning
 created: 2026-12-17
-status: draft
+status: implemented
 related:
   - "[[fsrs-review-rating-and-session/spec]]"
   - "[[constitution]]"
@@ -15,7 +15,7 @@ related:
 # Delta: Arcade Ratings Use the Training Reference and the Scheduler
 
 > [!info] Change
-> **Issues**: #698. Open delta of [[fsrs-review-rating-and-session/spec]]; applied to it and archived at spec sync.
+> **Issues**: #698. Merged into [[fsrs-review-rating-and-session/spec]] on 2026-12-17.
 
 ## ADDED
 
@@ -27,7 +27,7 @@ None.
 
 **Old:** THE training path (completing a scenario) SHALL rate each command against `ReferenceTime = optimal_count x PER_ACTION_BUDGET` ... and the `0.8 x average duration` reference is removed.
 
-**New:** EVERY scenario path (training completion, arcade completion, and the failure recorded for an unfinished arcade scenario at game over) SHALL rate each distinct command once against `ReferenceTime = optimal_count x PER_ACTION_BUDGET`, through the `Scheduler`. No reference is derived from a time limit or from the measured duration.
+**New:** EVERY scenario path (training completion, arcade completion, and the failure recorded for an unfinished arcade scenario at game over) SHALL rate each distinct command once against `ReferenceTime = optimal_count x PER_ACTION_BUDGET`, through the `Scheduler`. An unfinished scenario is one left unsolved when the run ends by lives or session time-up; only the commands performed are rated, so one left with none records nothing. No reference is derived from a time limit or from the measured duration.
 
 ### FR-008
 
@@ -42,4 +42,4 @@ None.
 
 ## Deviations
 
-None yet.
+- #698 (implemented in ea5dbd0): the failure record covers only the scenario left unsolved at run end; a timeout with lives left records none (follow-up #740).

@@ -7,7 +7,7 @@ tags:
   - persistence
   - runtime
 created: 2026-12-17
-status: draft
+status: implemented
 related:
   - "[[data-and-runtime-hardening/spec]]"
   - "[[constitution]]"
@@ -16,19 +16,19 @@ related:
 # Delta: Instance Lock, Document Cap, Signals and Crate-Wide Lints
 
 > [!info] Change
-> **Issues**: #706, #711, #695, #681, #692. Open delta of [[data-and-runtime-hardening/spec]]; applied to it and archived at spec sync.
+> **Issues**: #706, #711, #695, #681, #692. Merged into [[data-and-runtime-hardening/spec]] on 2026-12-17.
 
 ## ADDED
 
 ### FR-170
 
-THE single-instance warning SHALL use an OS advisory lock (`File::try_lock`) on `profile.json.lock`, held for the lifetime of the storage and its clones and released when the last clone drops or the process exits. No process id is written or read, no subprocess is spawned, and saving does not touch the lock. The file is opened with mode `0600` without truncation. A lock that would block reports "another instance is running" (the message names no pid); any other lock error is logged at `warn` and treated as acquired. Repeated acquisition through one storage or its clones succeeds.
+THE single-instance warning SHALL use an OS advisory lock (`File::try_lock`) on `profile.json.lock`, held for the lifetime of the storage and its clones and released when the last clone drops or the process exits. No process id is written or read, no subprocess is spawned, and saving does not touch the lock. The file is opened with mode `0600` without truncation. A lock that would block reports "another instance is running" (the message names no pid); any other lock error is logged at `warn` and treated as acquired. Repeated acquisition through one storage or its clones succeeds. Deleting the profile keeps the lock file.
 
 **Priority**: must
 
 ### FR-171
 
-THE live document SHALL be capped at 1,000,000 characters. A command that would exceed the cap is refused with a typed `DocumentTooLarge` error shown to the player. The refusal is command-atomic (including a counted command and a macro replay): document, selection, mode, undo and redo history, registers, repeat buffer and macro recorder equal their state before the command, and no action is recorded.
+THE live document SHALL be capped at 1,000,000 characters. A command that would exceed the cap is refused with a typed `DocumentTooLarge` error shown to the player. The refusal is command-atomic (including a counted command and a macro replay): document, selection, mode, undo and redo history, registers, repeat buffer and macro recorder equal their state before the command, and no action is recorded. The guarantee is given by `AnyModeSimulator`, which the application uses; a typed `HelixSimulator` change near the cap may have applied its deletion before reporting the error.
 
 **Priority**: must
 
@@ -89,3 +89,5 @@ None.
 
 - #711 (architect-approved): `HelixSimulator` and `AnyModeSimulator` implement public `Clone`; FR-171's command-atomic refusal is implemented by a whole-state clone checkpoint.
 - #681 (architect-approved): cargo-mutants is configured with `cap_lints = true`; FR-130 states it.
+- The command-atomic guarantee of FR-171 holds through `AnyModeSimulator`, not for typed `HelixSimulator` changes.
+- The cap bounds document size, not replay work: counted `q` and `.` can still be expensive (#672).

@@ -6,7 +6,7 @@ tags:
   - delta
   - ui
 created: 2026-12-17
-status: draft
+status: implemented
 related:
   - "[[key-history-popup-training-overlap/spec]]"
   - "[[constitution]]"
@@ -15,7 +15,7 @@ related:
 # Delta: Every Recorded Key Is Visible
 
 > [!info] Change
-> **Issues**: #719. Open delta of [[key-history-popup-training-overlap/spec]]; applied to it and archived at spec sync.
+> **Issues**: #719. Merged into [[key-history-popup-training-overlap/spec]] on 2026-12-17.
 
 ## ADDED
 

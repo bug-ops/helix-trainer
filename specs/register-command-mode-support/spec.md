@@ -404,7 +404,7 @@ THEN  the pending-register preview shows the same text as before this change
 | Scenario | Expected Behavior |
 |----------|-------------------|
 | `""y` and `y` | Identical (both the unnamed register; one representation) |
-| `.` (repeat) of a register-scoped command | Repeats with the same typed register |
+| `.` (repeat) of a register-scoped command | Replays into the default register `"`, as hx 25.07.1; the originally named register is not written again (#673) |
 | Macro replay of `"%p` | Computed at replay time from the then-current editor state |
 | `"*`, `"+`, `"/` | Plain named storage (hx gives them special read or write behavior: open residual, P4 follow-up) |
 

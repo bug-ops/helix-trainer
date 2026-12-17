@@ -511,7 +511,44 @@ THEN  the streak increments and the freeze-eligibility check sees the same count
 | SC-018 | Handler tests for FR-030..FR-036 including the double-completion case; `rg "scenario_completed: bool\|snapshot_quest_completion\|completed_quests_today" src/` | Pass; 0 matches outside the legacy-load shim |
 | SC-019 | Legacy-profile fixture of the acceptance criterion above | Pass |
 
-## 12. See Also
+## 12. One Completion Record (#698, 2026-12-17)
+
+### FR-038
+
+THE SYSTEM SHALL derive one completion record from the scenario, the recorded actions and the duration, and SHALL apply it in both training and arcade mode through one service in this order: scenario history, XP, profile completion counters, speed and difficulty statistics, `commands_executed`, FSRS ([[fsrs-review-rating-and-session/spec]]), achievements (after all counters).
+
+**Priority**: must
+
+### FR-039
+
+A completion SHALL be "perfect" WHEN its score equals the maximum points, so the scenario's action tolerance counts in both modes. Scenario history, achievements and profile counters read the same typed quality (`Perfect` or `Imperfect`).
+
+**Priority**: must
+
+### FR-040
+
+Arcade completions SHALL, as training completions do, add to `commands_executed`, raise mastery level-up notifications and write scenario history (`attempts`, `attempts_today`, `perfect_count`). Arcade XP stays the arcade value, unscaled by history; training XP stays the history-scaled base. User decision 2026-12-17: the resulting effect on the next training XP of that scenario is intended.
+
+**Priority**: must
+
+### FR-041
+
+THE SYSTEM SHALL NOT backfill profiles written by earlier versions with arcade completions that were never recorded.
+
+**Priority**: must
+
+### Acceptance criteria
+
+```
+GIVEN a scenario with tolerance above zero
+WHEN it is solved in arcade within tolerance
+THEN it counts as perfect, as the same keys do in training
+
+GIVEN an arcade completion that raises a command's mastery level
+THEN a mastery notification is shown and commands_executed grows by the action count
+```
+
+## 13. See Also
 
 - [[constitution]] — project principles
 - [[local-day-boundary-for-daily-rules/spec]] — local-midnight day rule (#660)

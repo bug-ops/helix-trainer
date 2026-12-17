@@ -521,6 +521,9 @@ pub fn flip_selections<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(),
 }
 
 /// Move every range with `motion`, extending in Select mode as `hx` does
+///
+/// `hx` ranges are at least one grapheme wide, which the helix-core paragraph
+/// motions rely on, so point cursors are widened first.
 fn move_paragraph<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: usize,
@@ -535,7 +538,7 @@ fn move_paragraph<M: EditorMode>(
     sim.selection = sim
         .selection
         .clone()
-        .transform(|range| motion(slice, range, count, movement));
+        .transform(|range| motion(slice, range.min_width_1(slice), count, movement));
 }
 
 /// Move to previous paragraph (Helix '[p' command)
@@ -960,5 +963,13 @@ mod tests {
         sim.selection = Selection::point(4);
         goto_first_nonwhitespace(&mut sim).unwrap();
         assert_eq!(bounds(&sim), (4, 4));
+    }
+
+    #[test]
+    fn test_prev_paragraph_includes_the_cursor_character() {
+        let mut sim = HelixSimulator::new("one\n\ntwo".to_string());
+        sim.selection = Selection::point(6);
+        goto_prev_paragraph(&mut sim, 1).unwrap();
+        assert_eq!(bounds(&sim), (7, 5));
     }
 }

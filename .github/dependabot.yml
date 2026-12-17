@@ -14,6 +14,19 @@ updates:
       - "dependencies"
       - "rust"
 
+  # The fuzz crate is its own workspace with its own lockfile
+  - package-ecosystem: "cargo"
+    directory: "/fuzz"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps"
+    labels:
+      - "dependencies"
+      - "rust"
+
   # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"

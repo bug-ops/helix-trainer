@@ -1,7 +1,12 @@
 # Cross-compilation configuration for ARM Linux targets
 # Installs ALSA development libraries required for rodio audio
+#
+# Images are pinned by digest so a published binary cannot change build environment
+# without a repository change. .github/workflows/cross-image-digests.yml refreshes them
+# from the cross version that release.yml installs.
 
 [target.aarch64-unknown-linux-gnu]
+image = "ghcr.io/cross-rs/aarch64-unknown-linux-gnu@sha256:7f8308a8734d9fcd2ebbe9a3e4bdea74af293f0799d80c3cc341e340cda49a4c"
 pre-build = [
     "dpkg --add-architecture $CROSS_DEB_ARCH",
     "apt-get update",
@@ -9,6 +14,7 @@ pre-build = [
 ]
 
 [target.aarch64-unknown-linux-musl]
+image = "ghcr.io/cross-rs/aarch64-unknown-linux-musl@sha256:702154f52b2d8091671aa2c84d5582d849f949977228c735ff8462f93cc0e1e4"
 pre-build = [
     "apt-get update",
     "apt-get install -y musl-tools"

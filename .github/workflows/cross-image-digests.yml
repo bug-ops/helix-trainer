@@ -1,0 +1,70 @@
+name: Cross Image Digests
+
+# Dependabot cannot read Cross.toml, so this refreshes its pinned image digests
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Refresh Cross.toml digests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      BRANCH: chore/cross-image-digests
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve image digests
+        run: |
+          set -euo pipefail
+          version=$(sed -nE 's/.*cargo install cross .*--version ([0-9.]+).*/\1/p' .github/workflows/release.yml)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no single cross version in release.yml"; exit 1; }
+          mapfile -t triples < <(sed -nE 's/^\[target\.(.+)\]$/\1/p' Cross.toml)
+          ((${#triples[@]})) || { echo "::error::no targets in Cross.toml"; exit 1; }
+          for triple in "${triples[@]}"; do
+            image="ghcr.io/cross-rs/$triple"
+            digest=$(docker buildx imagetools inspect "$image:$version" --format '{{.Manifest.Digest}}')
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::bad digest for $image:$version"; exit 1; }
+            sed -i -E "s|$image@sha256:[0-9a-f]+|$image@$digest|" Cross.toml
+            grep -qF "image = \"$image@$digest\"" Cross.toml || { echo "::error::no image line for $triple"; exit 1; }
+          done
+
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- Cross.toml; then
+            exit 0
+          fi
+
+          remote=$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)
+          if [[ -n $remote ]]; then
+            git fetch --depth=1 origin "$BRANCH"
+          fi
+
+          if [[ -z $remote ]] || ! git diff --quiet FETCH_HEAD -- Cross.toml; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git checkout -B "$BRANCH"
+            git commit -m 'chore(deps): refresh cross image digests' -- Cross.toml
+            git push --force-with-lease="refs/heads/$BRANCH:$remote" origin "HEAD:refs/heads/$BRANCH"
+          fi
+
+          if [[ $(gh pr list --head "$BRANCH" --state open --json number --jq length) -eq 0 ]]; then
+            gh pr create --head "$BRANCH" --base main --label dependencies \
+              --title 'chore(deps): refresh cross image digests' \
+              --body 'Updates the digest-pinned images in Cross.toml. A pull request opened by GitHub Actions does not start CI: close and reopen it to run the checks.'
+          fi

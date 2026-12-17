@@ -1048,68 +1048,13 @@ impl<R: Rng> MiniGameSession<R> {
         self.stats.grace_remaining()
     }
 
-    /// Record commands from completed scenario for FSRS learning
+    /// The current scenario, unless the player already solved it
     ///
-    /// Records each command used with timing and success information.
-    /// This helps the FSRS system learn which commands need more practice.
-    ///
-    /// # Arguments
-    ///
-    /// * `tracker` - Performance tracker to record to
-    /// * `success` - Whether the scenario was completed successfully
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use helix_trainer::minigame::MiniGameSession;
-    /// use helix_trainer::learning::{AttemptOutcome, PerformanceTracker};
-    /// use helix_trainer::config::ScenarioLoader;
-    /// use std::sync::Arc;
-    ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
-    /// let mut session = MiniGameSession::new(scenarios, None);
-    /// let mut tracker = PerformanceTracker::new();
-    ///
-    /// // After scenario completion
-    /// session.record_to_fsrs(&mut tracker, AttemptOutcome::Succeeded);
-    /// # Ok::<(), helix_trainer::error::UserError>(())
-    /// ```
-    pub fn record_to_fsrs(
-        &self,
-        tracker: &mut crate::learning::PerformanceTracker,
-        outcome: AttemptOutcome,
-    ) {
-        if let Some(ref scenario) = self.current {
-            let elapsed = scenario.elapsed();
-            let actions = scenario.actions();
-            let action_count = actions.len();
-
-            if action_count == 0 {
-                return; // No actions to record
-            }
-
-            // Estimate time per command (divide total time by number of actions)
-            let time_per_command = elapsed / u32::try_from(action_count).unwrap_or(u32::MAX);
-
-            // Optimal time estimate: time_limit / action_count would be "perfect"
-            // We'll use optimal_count from scenario as reference
-            let optimal_count = scenario.scenario().scoring.optimal_count.get();
-            let optimal_time_per_command =
-                scenario.time_limit / u32::try_from(optimal_count).unwrap_or(u32::MAX);
-
-            // Same card ids as training mode, so arcade and training practice of one
-            // skill share a card; typed text and arguments never become cards.
-            let mut recorded_commands = std::collections::HashSet::new();
-            for command in actions.iter().filter_map(UserAction::command_id) {
-                if recorded_commands.insert(command) {
-                    tracker.record_attempt(
-                        command,
-                        time_per_command,
-                        outcome,
-                        optimal_time_per_command,
-                    );
-                }
-            }
+    /// This is what an ending or abandoned run counts as failed.
+    pub fn unfinished_scenario(&self) -> Option<&ActiveMiniScenario> {
+        match self.phase {
+            Phase::Transition { success: true, .. } => None,
+            _ => self.current.as_ref(),
         }
     }
 
@@ -1226,7 +1171,6 @@ mod tests {
     use crate::helix::Language;
     use crate::minigame::{ArcadeConfig, ChallengeConfig, SurvivalConfig};
     use crate::testing::ScenarioBuilder;
-    use crate::testing::cid;
     use crate::time::FakeMonotonicClock;
 
     fn seeded_session(
@@ -1566,79 +1510,6 @@ mod tests {
             let row = scenario.current_cursor().row();
             assert_eq!(row, 2, "Cursor should be on last line (row 2)");
         }
-    }
-
-    /// Regression test: `record_to_fsrs` is the one normalization call site
-    /// the original plan missed (per the critic's M2/M3 finding). Without
-    /// normalizing before dedup+record, `"ay` and `"by` would mint two
-    /// separate FSRS cards instead of collapsing to one `"y` card.
-    #[test]
-    fn test_record_to_fsrs_normalizes_register_ops_to_one_card() {
-        let scenario = ScenarioBuilder::new()
-            .id("test_register_fsrs")
-            .setup_content("alpha beta")
-            .target_content("zzz")
-            .optimal_count(1)
-            .difficulty(Difficulty::Beginner)
-            .build();
-
-        let scenarios = Arc::new(vec![scenario]);
-        let mut session = MiniGameSession::new(scenarios, None);
-        session.start();
-        session.tick_countdown();
-        session.tick_countdown();
-        session.tick_countdown();
-        assert!(session.state().is_playing());
-
-        session.handle_command("\"ay").unwrap();
-        session.handle_command("\"by").unwrap();
-
-        let mut tracker = PerformanceTracker::new();
-        session.record_to_fsrs(&mut tracker, AttemptOutcome::Succeeded);
-
-        assert!(
-            tracker.performance(&cid("\"y")).is_some(),
-            "expected the normalized '\"y' card to exist"
-        );
-        assert_eq!(
-            tracker.all_commands().len(),
-            1,
-            "raw register ops must not become their own cards"
-        );
-    }
-
-    #[test]
-    fn test_record_to_fsrs_skips_counts_arguments_and_typed_text() {
-        let scenario = ScenarioBuilder::new()
-            .id("test_reviewable_fsrs")
-            .setup_content("alpha beta")
-            .target_content("zzz")
-            .optimal_count(1)
-            .difficulty(Difficulty::Beginner)
-            .build();
-
-        let scenarios = Arc::new(vec![scenario]);
-        let mut session = MiniGameSession::new(scenarios, None);
-        session.start();
-        session.tick_countdown();
-        session.tick_countdown();
-        session.tick_countdown();
-        assert!(session.state().is_playing());
-
-        for cmd in ["2l", "fb", "i", "!", "Escape"] {
-            session.handle_command(cmd).unwrap();
-        }
-
-        let mut tracker = PerformanceTracker::new();
-        session.record_to_fsrs(&mut tracker, AttemptOutcome::Succeeded);
-
-        let mut cards: Vec<&str> = tracker
-            .all_commands()
-            .into_iter()
-            .map(crate::ids::CommandId::as_str)
-            .collect();
-        cards.sort_unstable();
-        assert_eq!(cards, ["f", "i", "l"]);
     }
 
     #[test]

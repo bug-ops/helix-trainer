@@ -35,6 +35,7 @@ fn base_profile() -> UserProfile {
     profile.scenario_history_mut().record_completion(
         &ScenarioId::parse("delete_line_001").unwrap(),
         100,
+        helix_trainer::learning::CompletionQuality::Perfect,
         50,
         moment(now),
     );
@@ -152,12 +153,20 @@ fn exercise_consumers(mut profile: UserProfile, clock_selector: usize) {
     );
 
     let id = ScenarioId::parse("delete_line_001").unwrap();
-    profile
-        .scenario_history_mut()
-        .record_completion(&id, u32::MAX, u64::MAX, moment(now));
-    profile
-        .scenario_history_mut()
-        .record_completion(&id, 100, u64::MAX, moment(now));
+    profile.scenario_history_mut().record_completion(
+        &id,
+        u32::MAX,
+        helix_trainer::learning::CompletionQuality::from_score(u32::MAX, 100),
+        u64::MAX,
+        moment(now),
+    );
+    profile.scenario_history_mut().record_completion(
+        &id,
+        100,
+        helix_trainer::learning::CompletionQuality::Perfect,
+        u64::MAX,
+        moment(now),
+    );
 
     StreakManager::update_streak(&mut profile, moment(now));
     AchievementEngine::check_and_unlock(&mut profile, &tracker);

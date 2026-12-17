@@ -15,6 +15,7 @@ use crate::constants::{
     XP_LEVEL_FORMULA_BASE, XP_LEVEL_FORMULA_EXPONENT,
 };
 use crate::ids::QuestId;
+use crate::learning::CompletionQuality;
 use crate::learning::PerformanceData;
 use crate::learning::ScenarioHistory;
 use crate::numeric::{self, Rounding};
@@ -437,9 +438,9 @@ impl UserProfile {
 
     /// Count a completed scenario, perfect or not; the completed count never falls below
     /// the perfect count.
-    pub fn record_scenario_completed(&mut self, perfect: bool) {
+    pub fn record_scenario_completed(&mut self, quality: CompletionQuality) {
         self.scenarios_completed = self.scenarios_completed.saturating_add(1);
-        if perfect {
+        if quality == CompletionQuality::Perfect {
             self.perfect_scenarios = self.perfect_scenarios.saturating_add(1);
         }
     }

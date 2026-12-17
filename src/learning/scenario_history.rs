@@ -103,6 +103,38 @@ impl super::traits::ProgressionTier for ScenarioMastery {
     }
 }
 
+/// Whether a completion earned the full score, the action tolerance included.
+///
+/// Scenario history, profile counters and achievements all read this one value.
+///
+/// # Examples
+///
+/// ```
+/// use helix_trainer::learning::CompletionQuality;
+///
+/// assert_eq!(CompletionQuality::from_score(100, 100), CompletionQuality::Perfect);
+/// assert_eq!(CompletionQuality::from_score(90, 100), CompletionQuality::Imperfect);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompletionQuality {
+    /// The score equals the maximum.
+    Perfect,
+    /// Points were lost.
+    Imperfect,
+}
+
+impl CompletionQuality {
+    /// The quality of a `score` out of `max_points`.
+    #[must_use]
+    pub fn from_score(score: u32, max_points: u32) -> Self {
+        if score >= max_points {
+            Self::Perfect
+        } else {
+            Self::Imperfect
+        }
+    }
+}
+
 /// Historical data for a single scenario
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScenarioCompletion {
@@ -147,12 +179,18 @@ impl ScenarioCompletion {
     /// use helix_trainer::learning::ScenarioCompletion;
     ///
     /// let id = ScenarioId::parse("delete_line_001")?;
-    /// let completion = ScenarioCompletion::new(id, 80, 40, now);
+    /// let completion = ScenarioCompletion::new(id, 80, helix_trainer::learning::CompletionQuality::Imperfect, 40, now);
     /// assert_eq!(completion.attempts, 1);
     /// assert_eq!(completion.best_score, 80);
     /// # Ok::<(), helix_trainer::ids::IdError>(())
     /// ```
-    pub fn new(scenario_id: ScenarioId, score: u32, xp_earned: u64, now: Moment) -> Self {
+    pub fn new(
+        scenario_id: ScenarioId,
+        score: u32,
+        quality: CompletionQuality,
+        xp_earned: u64,
+        now: Moment,
+    ) -> Self {
         let mut completion = Self {
             scenario_id,
             attempts: 0,
@@ -167,7 +205,7 @@ impl ScenarioCompletion {
         };
 
         // Record the first attempt
-        completion.record_attempt(score, xp_earned, now);
+        completion.record_attempt(score, quality, xp_earned, now);
         completion
     }
 
@@ -180,13 +218,19 @@ impl ScenarioCompletion {
     /// use helix_trainer::ids::ScenarioId;
     /// use helix_trainer::learning::ScenarioCompletion;
     ///
-    /// let mut completion = ScenarioCompletion::new(ScenarioId::parse("test")?, 80, 40, now);
-    /// completion.record_attempt(100, 50, now);
+    /// let mut completion = ScenarioCompletion::new(ScenarioId::parse("test")?, 80, helix_trainer::learning::CompletionQuality::Imperfect, 40, now);
+    /// completion.record_attempt(100, helix_trainer::learning::CompletionQuality::Perfect, 50, now);
     /// assert_eq!(completion.attempts, 2);
     /// assert_eq!(completion.best_score, 100);
     /// # Ok::<(), helix_trainer::ids::IdError>(())
     /// ```
-    pub fn record_attempt(&mut self, score: u32, xp_earned: u64, now: Moment) {
+    pub fn record_attempt(
+        &mut self,
+        score: u32,
+        quality: CompletionQuality,
+        xp_earned: u64,
+        now: Moment,
+    ) {
         // Single `now` read shared with check_and_reset_daily (previously two independent
         // Utc::now() calls, which could straddle a midnight boundary); this also fixes a
         // latent race where the daily counter reset used a different instant than the attempt.
@@ -196,7 +240,7 @@ impl ScenarioCompletion {
         self.attempts = self.attempts.saturating_add(1);
         self.attempts_today = self.attempts_today.saturating_add(1);
         self.best_score = self.best_score.max(score);
-        if score == 100 {
+        if quality == CompletionQuality::Perfect {
             self.perfect_count = self.perfect_count.saturating_add(1);
         }
         self.total_xp_earned = self.total_xp_earned.saturating_add(xp_earned);
@@ -215,7 +259,7 @@ impl ScenarioCompletion {
     /// use helix_trainer::ids::ScenarioId;
     /// use helix_trainer::learning::ScenarioCompletion;
     ///
-    /// let completion = ScenarioCompletion::new(ScenarioId::parse("test")?, 50, 25, now);
+    /// let completion = ScenarioCompletion::new(ScenarioId::parse("test")?, 50, helix_trainer::learning::CompletionQuality::Imperfect, 25, now);
     /// // Second attempt today (after construction)
     /// assert_eq!(completion.xp_multiplier(completion.last_attempt_date), 0.7);
     /// # Ok::<(), helix_trainer::ids::IdError>(())
@@ -320,8 +364,8 @@ impl ScenarioHistory {
     /// use helix_trainer::learning::ScenarioHistory;
     ///
     /// let mut history = ScenarioHistory::new();
-    /// history.record_completion(&ScenarioId::parse("a")?, 100, 50, now);
-    /// history.record_completion(&ScenarioId::parse("b")?, 80, 40, now);
+    /// history.record_completion(&ScenarioId::parse("a")?, 100, helix_trainer::learning::CompletionQuality::Perfect, 50, now);
+    /// history.record_completion(&ScenarioId::parse("b")?, 80, helix_trainer::learning::CompletionQuality::Imperfect, 40, now);
     /// assert_eq!(history.iter().count(), 2);
     /// # Ok::<(), helix_trainer::ids::IdError>(())
     /// ```
@@ -341,7 +385,7 @@ impl ScenarioHistory {
     /// use helix_trainer::learning::ScenarioHistory;
     ///
     /// let mut history = ScenarioHistory::new();
-    /// let xp = history.record_completion(&ScenarioId::parse("test")?, 100, 50, now);
+    /// let xp = history.record_completion(&ScenarioId::parse("test")?, 100, helix_trainer::learning::CompletionQuality::Perfect, 50, now);
     /// assert_eq!(xp, 50); // First attempt, full XP
     /// # Ok::<(), helix_trainer::ids::IdError>(())
     /// ```
@@ -349,15 +393,11 @@ impl ScenarioHistory {
         &mut self,
         scenario_id: &ScenarioId,
         score: u32,
+        quality: CompletionQuality,
         base_xp: u64,
         now: Moment,
     ) -> u64 {
-        // Check if we're at the limit and this is a new scenario
-        if !self.completions.contains_key(scenario_id)
-            && self.completions.len() >= MAX_SCENARIOS_TRACKED
-        {
-            // At capacity - silently ignore new scenarios (defense in depth)
-            // In practice, this should never happen with ~20 scenarios
+        if self.is_full_for(scenario_id) {
             return 0;
         }
 
@@ -368,14 +408,34 @@ impl ScenarioHistory {
             .map_or(1.0, |c| c.xp_multiplier(now.day())); // First attempt = full XP
 
         let actual_xp = scale_xp(base_xp, multiplier);
+        self.record_unscaled(scenario_id, score, quality, actual_xp, now);
+        actual_xp
+    }
 
-        // Record completion (creates new or updates existing)
+    /// Record a completion that earned exactly `xp`, with no mastery or repeat scaling
+    pub(crate) fn record_unscaled(
+        &mut self,
+        scenario_id: &ScenarioId,
+        score: u32,
+        quality: CompletionQuality,
+        xp: u64,
+        now: Moment,
+    ) {
+        if self.is_full_for(scenario_id) {
+            return;
+        }
         self.completions
             .entry(scenario_id.clone())
-            .and_modify(|c| c.record_attempt(score, actual_xp, now))
-            .or_insert_with(|| ScenarioCompletion::new(scenario_id.clone(), score, actual_xp, now));
+            .and_modify(|c| c.record_attempt(score, quality, xp, now))
+            .or_insert_with(|| {
+                ScenarioCompletion::new(scenario_id.clone(), score, quality, xp, now)
+            });
+    }
 
-        actual_xp
+    /// Whether a new scenario no longer fits (defense in depth; the library is far smaller)
+    fn is_full_for(&self, scenario_id: &ScenarioId) -> bool {
+        !self.completions.contains_key(scenario_id)
+            && self.completions.len() >= MAX_SCENARIOS_TRACKED
     }
 
     /// Get mastery statistics (count per level)
@@ -388,8 +448,8 @@ impl ScenarioHistory {
     /// use helix_trainer::learning::ScenarioHistory;
     ///
     /// let mut history = ScenarioHistory::new();
-    /// history.record_completion(&ScenarioId::parse("test1")?, 100, 50, now);
-    /// history.record_completion(&ScenarioId::parse("test2")?, 80, 40, now);
+    /// history.record_completion(&ScenarioId::parse("test1")?, 100, helix_trainer::learning::CompletionQuality::Perfect, 50, now);
+    /// history.record_completion(&ScenarioId::parse("test2")?, 80, helix_trainer::learning::CompletionQuality::Imperfect, 40, now);
     ///
     /// let stats = history.mastery_stats();
     /// assert_eq!(stats.learning, 2);
@@ -435,6 +495,7 @@ mod tests {
         let completion = ScenarioCompletion::new(
             sid("test_scenario"),
             85,
+            crate::learning::CompletionQuality::Imperfect,
             42,
             crate::testing::moment(Utc::now()),
         );
@@ -450,16 +511,31 @@ mod tests {
 
     #[test]
     fn test_mastery_progression_to_proficient() {
-        let mut completion =
-            ScenarioCompletion::new(sid("test"), 85, 40, crate::testing::moment(Utc::now()));
+        let mut completion = ScenarioCompletion::new(
+            sid("test"),
+            85,
+            crate::learning::CompletionQuality::Imperfect,
+            40,
+            crate::testing::moment(Utc::now()),
+        );
 
         // Need 3+ attempts AND 90+ score for proficient
         assert_eq!(completion.mastery_level, ScenarioMastery::Learning);
 
-        completion.record_attempt(92, 45, crate::testing::moment(Utc::now()));
+        completion.record_attempt(
+            92,
+            crate::learning::CompletionQuality::Imperfect,
+            45,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(completion.mastery_level, ScenarioMastery::Learning); // Only 2 attempts
 
-        completion.record_attempt(95, 47, crate::testing::moment(Utc::now()));
+        completion.record_attempt(
+            95,
+            crate::learning::CompletionQuality::Imperfect,
+            47,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(completion.mastery_level, ScenarioMastery::Proficient); // 3 attempts + 95 score
         assert_eq!(completion.attempts, 3);
         assert_eq!(completion.best_score, 95);
@@ -467,21 +543,36 @@ mod tests {
 
     #[test]
     fn test_mastery_progression_to_mastered() {
-        let mut completion =
-            ScenarioCompletion::new(sid("test"), 100, 50, crate::testing::moment(Utc::now()));
+        let mut completion = ScenarioCompletion::new(
+            sid("test"),
+            100,
+            crate::learning::CompletionQuality::Perfect,
+            50,
+            crate::testing::moment(Utc::now()),
+        );
 
         assert_eq!(completion.perfect_count, 1);
         assert_eq!(completion.mastery_level, ScenarioMastery::Learning); // Need 2 perfect
 
-        completion.record_attempt(100, 50, crate::testing::moment(Utc::now()));
+        completion.record_attempt(
+            100,
+            crate::learning::CompletionQuality::Perfect,
+            50,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(completion.perfect_count, 2);
         assert_eq!(completion.mastery_level, ScenarioMastery::Mastered);
     }
 
     #[test]
     fn test_xp_multiplier_learning_phase() {
-        let completion =
-            ScenarioCompletion::new(sid("test"), 80, 40, crate::testing::moment(Utc::now()));
+        let completion = ScenarioCompletion::new(
+            sid("test"),
+            80,
+            crate::learning::CompletionQuality::Imperfect,
+            40,
+            crate::testing::moment(Utc::now()),
+        );
         // After new(), attempts_today = 1, so next call gets session penalty
         assert_eq!(completion.xp_multiplier(completion.last_attempt_date), 0.7); // Second attempt today (1.0 * 0.7)
     }
@@ -489,20 +580,35 @@ mod tests {
     #[test]
     fn test_xp_multiplier_session_penalty() {
         // Use scores < 90 to avoid triggering proficiency (needs 90+ AND 3+ attempts)
-        let mut completion =
-            ScenarioCompletion::new(sid("test"), 80, 40, crate::testing::moment(Utc::now()));
+        let mut completion = ScenarioCompletion::new(
+            sid("test"),
+            80,
+            crate::learning::CompletionQuality::Imperfect,
+            40,
+            crate::testing::moment(Utc::now()),
+        );
 
         // First attempt already recorded in new(), attempts_today = 1
         assert_eq!(completion.attempts_today, 1);
         assert_eq!(completion.mastery_level, ScenarioMastery::Learning);
         assert_eq!(completion.xp_multiplier(completion.last_attempt_date), 0.7); // Second today (1.0 * 0.7)
 
-        completion.record_attempt(85, 35, crate::testing::moment(Utc::now()));
+        completion.record_attempt(
+            85,
+            crate::learning::CompletionQuality::Imperfect,
+            35,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(completion.attempts_today, 2);
         assert_eq!(completion.mastery_level, ScenarioMastery::Learning);
         assert_eq!(completion.xp_multiplier(completion.last_attempt_date), 0.7); // Third today (1.0 * 0.7)
 
-        completion.record_attempt(88, 30, crate::testing::moment(Utc::now())); // Keep < 90 to stay in learning
+        completion.record_attempt(
+            88,
+            crate::learning::CompletionQuality::Imperfect,
+            30,
+            crate::testing::moment(Utc::now()),
+        ); // Keep < 90 to stay in learning
         assert_eq!(completion.attempts_today, 3);
         assert_eq!(completion.mastery_level, ScenarioMastery::Learning);
         assert_eq!(completion.xp_multiplier(completion.last_attempt_date), 0.3); // Fourth today (1.0 * 0.3)
@@ -510,9 +616,19 @@ mod tests {
 
     #[test]
     fn test_xp_multiplier_mastered() {
-        let mut completion =
-            ScenarioCompletion::new(sid("test"), 100, 50, crate::testing::moment(Utc::now()));
-        completion.record_attempt(100, 10, crate::testing::moment(Utc::now())); // Now mastered (2 perfect)
+        let mut completion = ScenarioCompletion::new(
+            sid("test"),
+            100,
+            crate::learning::CompletionQuality::Perfect,
+            50,
+            crate::testing::moment(Utc::now()),
+        );
+        completion.record_attempt(
+            100,
+            crate::learning::CompletionQuality::Perfect,
+            10,
+            crate::testing::moment(Utc::now()),
+        ); // Now mastered (2 perfect)
 
         assert_eq!(completion.mastery_level, ScenarioMastery::Mastered);
         // attempts_today = 2, so session_mult = 0.7
@@ -526,8 +642,13 @@ mod tests {
     fn test_scenario_history_first_completion() {
         let mut history = ScenarioHistory::new();
 
-        let xp =
-            history.record_completion(&sid("test"), 100, 50, crate::testing::moment(Utc::now()));
+        let xp = history.record_completion(
+            &sid("test"),
+            100,
+            crate::learning::CompletionQuality::Perfect,
+            50,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(xp, 50); // First attempt, full XP
 
         let completion = history.get(&sid("test")).unwrap();
@@ -541,21 +662,36 @@ mod tests {
         let mut history = ScenarioHistory::new();
 
         // First attempt (creates new completion with attempts_today=1)
-        let xp1 =
-            history.record_completion(&sid("test"), 100, 50, crate::testing::moment(Utc::now()));
+        let xp1 = history.record_completion(
+            &sid("test"),
+            100,
+            crate::learning::CompletionQuality::Perfect,
+            50,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(xp1, 50); // Full XP (first attempt gets 1.0 multiplier)
 
         // Second attempt (attempts_today=1 before call, session_mult=0.7, still learning)
-        let xp2 =
-            history.record_completion(&sid("test"), 100, 50, crate::testing::moment(Utc::now()));
+        let xp2 = history.record_completion(
+            &sid("test"),
+            100,
+            crate::learning::CompletionQuality::Perfect,
+            50,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(xp2, 35); // 50 * 0.7 = 35 (session penalty)
 
         // Third attempt
         // After 2nd completion: perfect_count=2 (Mastered!), attempts_today=2
         // multiplier = mastery(0.2) * session(2->0.7) = 0.14
         // XP = 50 * 0.14 = 7.0 (rounded)
-        let xp3 =
-            history.record_completion(&sid("test"), 100, 50, crate::testing::moment(Utc::now()));
+        let xp3 = history.record_completion(
+            &sid("test"),
+            100,
+            crate::learning::CompletionQuality::Perfect,
+            50,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(xp3, 7);
     }
 
@@ -567,12 +703,14 @@ mod tests {
         history.record_completion(
             &sid("learning1"),
             80,
+            crate::learning::CompletionQuality::Imperfect,
             40,
             crate::testing::moment(Utc::now()),
         );
         history.record_completion(
             &sid("learning2"),
             50,
+            crate::learning::CompletionQuality::Imperfect,
             25,
             crate::testing::moment(Utc::now()),
         );
@@ -580,18 +718,21 @@ mod tests {
         history.record_completion(
             &sid("proficient"),
             90,
+            crate::learning::CompletionQuality::Imperfect,
             45,
             crate::testing::moment(Utc::now()),
         );
         history.record_completion(
             &sid("proficient"),
             92,
+            crate::learning::CompletionQuality::Imperfect,
             23,
             crate::testing::moment(Utc::now()),
         ); // 2nd attempt
         history.record_completion(
             &sid("proficient"),
             95,
+            crate::learning::CompletionQuality::Imperfect,
             24,
             crate::testing::moment(Utc::now()),
         ); // 3rd attempt -> proficient
@@ -599,12 +740,14 @@ mod tests {
         history.record_completion(
             &sid("mastered"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(Utc::now()),
         );
         history.record_completion(
             &sid("mastered"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             10,
             crate::testing::moment(Utc::now()),
         ); // 2nd perfect -> mastered
@@ -620,17 +763,28 @@ mod tests {
         let mut completion = ScenarioCompletion::new(
             sid("test"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             u64::MAX - 100,
             crate::testing::moment(Utc::now()),
         );
 
         // Should not panic on overflow (note: new() already added some XP)
-        completion.record_attempt(80, 1000, crate::testing::moment(Utc::now())); // Use non-perfect to avoid mastery
+        completion.record_attempt(
+            80,
+            crate::learning::CompletionQuality::Imperfect,
+            1000,
+            crate::testing::moment(Utc::now()),
+        ); // Use non-perfect to avoid mastery
         assert_eq!(completion.total_xp_earned, u64::MAX);
 
         completion.attempts = u32::MAX;
         completion.attempts_today = u32::MAX;
-        completion.record_attempt(80, 100, crate::testing::moment(Utc::now()));
+        completion.record_attempt(
+            80,
+            crate::learning::CompletionQuality::Imperfect,
+            100,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(completion.attempts, u32::MAX);
         assert_eq!(completion.attempts_today, u32::MAX);
     }
@@ -652,30 +806,65 @@ mod tests {
 
     #[test]
     fn test_best_score_tracking() {
-        let mut completion =
-            ScenarioCompletion::new(sid("test"), 70, 35, crate::testing::moment(Utc::now()));
+        let mut completion = ScenarioCompletion::new(
+            sid("test"),
+            70,
+            crate::learning::CompletionQuality::Imperfect,
+            35,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(completion.best_score, 70);
 
-        completion.record_attempt(85, 42, crate::testing::moment(Utc::now()));
+        completion.record_attempt(
+            85,
+            crate::learning::CompletionQuality::Imperfect,
+            42,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(completion.best_score, 85);
 
-        completion.record_attempt(80, 40, crate::testing::moment(Utc::now())); // Lower score
+        completion.record_attempt(
+            80,
+            crate::learning::CompletionQuality::Imperfect,
+            40,
+            crate::testing::moment(Utc::now()),
+        ); // Lower score
         assert_eq!(completion.best_score, 85); // Should stay at max
     }
 
     #[test]
     fn test_perfect_count_tracking() {
-        let mut completion =
-            ScenarioCompletion::new(sid("test"), 95, 47, crate::testing::moment(Utc::now()));
+        let mut completion = ScenarioCompletion::new(
+            sid("test"),
+            95,
+            crate::learning::CompletionQuality::Imperfect,
+            47,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(completion.perfect_count, 0);
 
-        completion.record_attempt(100, 50, crate::testing::moment(Utc::now()));
+        completion.record_attempt(
+            100,
+            crate::learning::CompletionQuality::Perfect,
+            50,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(completion.perfect_count, 1);
 
-        completion.record_attempt(98, 49, crate::testing::moment(Utc::now()));
+        completion.record_attempt(
+            98,
+            crate::learning::CompletionQuality::Imperfect,
+            49,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(completion.perfect_count, 1); // No change
 
-        completion.record_attempt(100, 10, crate::testing::moment(Utc::now()));
+        completion.record_attempt(
+            100,
+            crate::learning::CompletionQuality::Perfect,
+            10,
+            crate::testing::moment(Utc::now()),
+        );
         assert_eq!(completion.perfect_count, 2);
     }
 
@@ -703,6 +892,7 @@ mod tests {
             history.record_completion(
                 &sid(&format!("scenario_{i}")),
                 100,
+                crate::learning::CompletionQuality::Perfect,
                 50,
                 crate::testing::moment(Utc::now()),
             );
@@ -714,6 +904,7 @@ mod tests {
         let xp = history.record_completion(
             &sid("overflow_scenario"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(Utc::now()),
         );
@@ -724,6 +915,7 @@ mod tests {
         let xp2 = history.record_completion(
             &sid("scenario_0"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(Utc::now()),
         );
@@ -737,17 +929,32 @@ mod tests {
             .with_timezone(&Utc);
         let day_two = day_one + chrono::Duration::days(1);
 
-        let mut completion =
-            ScenarioCompletion::new(sid("test"), 80, 40, crate::testing::moment(day_one));
+        let mut completion = ScenarioCompletion::new(
+            sid("test"),
+            80,
+            crate::learning::CompletionQuality::Imperfect,
+            40,
+            crate::testing::moment(day_one),
+        );
         assert_eq!(completion.attempts_today, 1);
 
-        completion.record_attempt(80, 40, crate::testing::moment(day_one));
+        completion.record_attempt(
+            80,
+            crate::learning::CompletionQuality::Imperfect,
+            40,
+            crate::testing::moment(day_one),
+        );
         assert_eq!(
             completion.attempts_today, 2,
             "same day must accumulate, not reset"
         );
 
-        completion.record_attempt(80, 40, crate::testing::moment(day_two));
+        completion.record_attempt(
+            80,
+            crate::learning::CompletionQuality::Imperfect,
+            40,
+            crate::testing::moment(day_two),
+        );
         assert_eq!(
             completion.attempts_today, 1,
             "crossing the injected day boundary must reset the daily counter"
@@ -771,13 +978,28 @@ mod tests {
         };
 
         // 15:30 local; 16:30 local the same evening is already the next UTC date.
-        let mut completion =
-            ScenarioCompletion::new(sid("test"), 80, 40, at("2026-01-15T23:30:00Z"));
-        completion.record_attempt(80, 40, at("2026-01-16T00:30:00Z"));
+        let mut completion = ScenarioCompletion::new(
+            sid("test"),
+            80,
+            crate::learning::CompletionQuality::Imperfect,
+            40,
+            at("2026-01-15T23:30:00Z"),
+        );
+        completion.record_attempt(
+            80,
+            crate::learning::CompletionQuality::Imperfect,
+            40,
+            at("2026-01-16T00:30:00Z"),
+        );
         assert_eq!(completion.attempts_today, 2, "still the same local day");
 
         // 09:00 local the next day.
-        completion.record_attempt(80, 40, at("2026-01-16T17:00:00Z"));
+        completion.record_attempt(
+            80,
+            crate::learning::CompletionQuality::Imperfect,
+            40,
+            at("2026-01-16T17:00:00Z"),
+        );
         assert_eq!(completion.attempts_today, 1, "a new local day resets");
     }
 
@@ -787,13 +1009,23 @@ mod tests {
         let now = DateTime::parse_from_rfc3339("2026-01-15T12:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
-        let mut completion =
-            ScenarioCompletion::new(sid("test"), 80, 40, crate::testing::moment(now));
+        let mut completion = ScenarioCompletion::new(
+            sid("test"),
+            80,
+            crate::learning::CompletionQuality::Imperfect,
+            40,
+            crate::testing::moment(now),
+        );
         let tomorrow = completion.last_attempt_date;
         completion.last_attempt_date = PlayerDay::from_ymd(2026, 1, 16).unwrap();
         assert!(completion.last_attempt_date > tomorrow);
 
-        completion.record_attempt(80, 40, crate::testing::moment(now));
+        completion.record_attempt(
+            80,
+            crate::learning::CompletionQuality::Imperfect,
+            40,
+            crate::testing::moment(now),
+        );
 
         assert_eq!(completion.attempts_today, 2);
         assert_eq!(
@@ -812,7 +1044,13 @@ mod tests {
         let mut history = ScenarioHistory::new();
         for (id, ahead) in [("near", 2), ("far", 3)] {
             let sid = crate::testing::sid(id);
-            let _ = history.record_completion(&sid, 100, 10, clock.moment());
+            let _ = history.record_completion(
+                &sid,
+                100,
+                crate::learning::CompletionQuality::Perfect,
+                10,
+                clock.moment(),
+            );
             let day = PlayerDay::from_date(today.date() + chrono::Days::new(ahead));
             history.completions.get_mut(&sid).unwrap().last_attempt_date = day;
         }

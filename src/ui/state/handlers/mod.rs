@@ -3,6 +3,12 @@
 //! This module contains all message handlers, organized by functional domain.
 //! Each handler is a pure function that modifies `AppState` based on a message.
 
+use crate::game::services::CompletionEvent;
+use crate::ids::CommandId;
+use crate::learning::{MasteryLevel, ProgressionTier};
+use crate::ui::notification::{Notification, NotificationType};
+use crate::ui::state::UIState;
+
 // Re-export all handlers for use in the main update function
 pub(super) use category_filters::{
     handle_category_filter_down, handle_category_filter_select_all, handle_category_filter_toggle,
@@ -44,6 +50,24 @@ pub(super) enum SessionInput<'a> {
     Insert(&'a crate::helix::InsertInput),
     /// A parsed Normal-mode command, count included
     Command(&'a crate::helix::normal_command::NormalCommand),
+}
+
+/// Queue the mastery and achievement notifications of a recorded scenario.
+fn notify_progress(
+    ui: &mut UIState,
+    mastery_changes: Vec<(CommandId, MasteryLevel)>,
+    achievements: Vec<CompletionEvent>,
+) {
+    for (command, new_level) in mastery_changes {
+        ui.notifications
+            .push(Notification::new(NotificationType::MasteryLevelUp {
+                command: command.into_string(),
+                new_level: new_level.name().to_string(),
+            }));
+    }
+    for event in achievements {
+        ui.notifications.push(event.into());
+    }
 }
 
 mod category_filters;

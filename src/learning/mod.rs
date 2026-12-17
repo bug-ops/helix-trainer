@@ -29,7 +29,9 @@ pub use performance::{
     AttemptOutcome, CardState, CommandPerformance, MasteryChange, MasteryLevel, PerformanceData,
     PerformanceTracker, Rating, ReferenceTime,
 };
-pub use scenario_history::{MasteryStats, ScenarioCompletion, ScenarioHistory, ScenarioMastery};
+pub use scenario_history::{
+    CompletionQuality, MasteryStats, ScenarioCompletion, ScenarioHistory, ScenarioMastery,
+};
 pub use scheduler::{ReviewItem, Scheduler};
 pub use session::{ReviewOutcome, ReviewResult, ReviewSession, ReviewStep, SessionSummary};
 pub use traits::{Modifier, ProgressTracker, ProgressionTier};

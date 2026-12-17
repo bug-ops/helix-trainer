@@ -1161,6 +1161,7 @@ mod results_tests {
             .record_completion(
                 &scenario.id,
                 100,
+                crate::learning::CompletionQuality::Perfect,
                 50,
                 crate::testing::moment(chrono::Utc::now()),
             );
@@ -1213,6 +1214,7 @@ mod results_tests {
             .record_completion(
                 &scenario1.id,
                 100,
+                crate::learning::CompletionQuality::Perfect,
                 50,
                 crate::testing::moment(chrono::Utc::now()),
             );
@@ -1223,6 +1225,7 @@ mod results_tests {
             .record_completion(
                 &scenario2.id,
                 100,
+                crate::learning::CompletionQuality::Perfect,
                 50,
                 crate::testing::moment(chrono::Utc::now()),
             );

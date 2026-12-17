@@ -313,12 +313,14 @@ fn test_filter_by_completion_status() {
     profile.scenario_history_mut().record_completion(
         &sid("001"),
         100,
+        crate::learning::CompletionQuality::Perfect,
         50,
         crate::testing::moment(Utc::now()),
     );
     profile.scenario_history_mut().record_completion(
         &sid("003"),
         100,
+        crate::learning::CompletionQuality::Perfect,
         50,
         crate::testing::moment(Utc::now()),
     );
@@ -870,18 +872,21 @@ mod curriculum_stats_tests {
         profile.scenario_history_mut().record_completion(
             &sid("001"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(Utc::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("001"),
             80,
+            crate::learning::CompletionQuality::Imperfect,
             40,
             crate::testing::moment(Utc::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("001"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(Utc::now()),
         );
@@ -922,12 +927,14 @@ mod curriculum_stats_tests {
         profile.scenario_history_mut().record_completion(
             &sid("001"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(Utc::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("002"),
             50,
+            crate::learning::CompletionQuality::Imperfect,
             25,
             crate::testing::moment(Utc::now()),
         );
@@ -981,6 +988,7 @@ mod curriculum_stats_tests {
         profile.scenario_history_mut().record_completion(
             &sid("001"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(Utc::now()),
         );
@@ -1005,12 +1013,14 @@ mod curriculum_stats_tests {
         profile.scenario_history_mut().record_completion(
             &sid("001"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(Utc::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("002"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(Utc::now()),
         );
@@ -1025,18 +1035,21 @@ mod curriculum_stats_tests {
         profile.scenario_history_mut().record_completion(
             &sid("001"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(Utc::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("002"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(Utc::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("003"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(Utc::now()),
         );

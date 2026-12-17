@@ -3,12 +3,14 @@
 //! Handles starting, completing, retrying, and abandoning scenarios
 
 use super::apply_quest_event;
-use crate::config::Difficulty;
+use super::notify_progress;
 use crate::error::UserError;
 use crate::game::GameSession;
-use crate::game::services::ScenarioCompletionService;
+use crate::game::services::{
+    CompletionOutcome, CompletionRecord, CompletionXp, ScenarioCompletionService,
+};
 use crate::gamification::UserProfile;
-use crate::learning::{Analytics, AttemptOutcome, ProgressionTier, ReferenceTime};
+use crate::learning::Analytics;
 use crate::security::error_chain;
 use crate::ui::notification::{Notification, NotificationType};
 use crate::ui::state::Effect;
@@ -17,7 +19,6 @@ use crate::ui::state::{
     NextStep, QuestEvent, ResultsData, TaskData, TaskSession, TypedScreen, XPBreakdown,
 };
 use crate::ui::state::{CategoryProgress, MasteryInfo};
-use std::num::NonZeroUsize;
 
 /// Handle `StartScenario` message
 ///
@@ -53,56 +54,17 @@ pub(crate) fn handle_start_scenario(
     Ok(HandlerOutcome::Stay)
 }
 
-fn record_scenario_completion(
+/// Persist a training completion and tell the player what it changed
+fn finish_completion(
     ctx: &mut HandlerContext<'_>,
-    feedback: &crate::game::Feedback,
-    total_xp: u64,
+    outcome: CompletionOutcome,
     quest_leveled_up: bool,
-    difficulty: Option<Difficulty>,
 ) {
-    let is_perfect = feedback.score == feedback.max_points;
+    let leveled_up = outcome.leveled_up || quest_leveled_up;
 
-    // `total_xp` here is scenario XP only (quest XP was already applied separately by
-    // `award_quest_completion_xp`, see the call site below); OR in whether *that* call
-    // crossed a level threshold, since each `add_xp` call only reports its own crossing.
-    let leveled_up = ctx.progress.profile.add_xp(total_xp) || quest_leveled_up;
-    ScenarioCompletionService::update_profile_counters(&mut ctx.progress.profile, is_perfect);
-
-    // Speed achievements (SpeedDemon/Speedrunner/Flash) previously only fired from
-    // arcade play; Training mode has no `DifficultyController` to scale a time budget,
-    // but the same base per-difficulty budget `speed_time_ratio` uses is enough to
-    // judge a completion as a speed run here too.
-    ScenarioCompletionService::track_speed_and_difficulty(
-        &mut ctx.progress.profile,
-        feedback.duration,
-        difficulty,
-    );
-
-    ctx.progress.scenarios_completed_today += 1;
-
-    ctx.progress
-        .profile
-        .add_commands_executed(u32::try_from(feedback.user_actions.len()).unwrap_or(u32::MAX));
-    let commands = ScenarioCompletionService::extract_commands(feedback);
-    let mastery_changes = ScenarioCompletionService::record_fsrs_data_with_mastery(
-        &mut ctx.progress.scheduler,
-        &mut ctx.progress.performance_tracker,
-        &commands,
-        feedback.duration,
-        if feedback.score > 0 {
-            AttemptOutcome::Succeeded
-        } else {
-            AttemptOutcome::Failed
-        },
-        ReferenceTime::for_optimal_actions(
-            NonZeroUsize::new(feedback.optimal_actions).unwrap_or(NonZeroUsize::MIN),
-        ),
-    );
-
-    // Save after FSRS data has been recorded so `performance_data` reflects this
-    // scenario's review history, not the state before it.
+    // Saved after recording so `performance_data` reflects this completion.
     // (non-fatal error - log but continue, matches handle_minigame_game_over's policy)
-    if leveled_up {
+    if leveled_up || !outcome.achievements.is_empty() {
         ctx.ui.effects.push(Effect::SaveProfile);
     } else if let Err(e) = ctx.progress.save_debounced() {
         tracing::error!(
@@ -111,36 +73,10 @@ fn record_scenario_completion(
         );
     }
 
-    // Generate notifications for mastery level ups
-    for (command, new_level) in mastery_changes {
-        ctx.ui
-            .notifications
-            .push(Notification::new(NotificationType::MasteryLevelUp {
-                command: command.into_string(),
-                new_level: new_level.name().to_string(),
-            }));
-    }
+    notify_progress(ctx.ui, outcome.mastery_changes, outcome.achievements);
 
-    // Check and unlock any achievements newly satisfied by this completion
-    // (perfect/scenario counters and command mastery all just changed above)
-    let newly_unlocked_notifications = ScenarioCompletionService::check_and_notify_achievements(
-        &mut ctx.progress.profile,
-        &ctx.progress.performance_tracker,
-    );
-    if !newly_unlocked_notifications.is_empty() {
-        for event in newly_unlocked_notifications {
-            ctx.ui.notifications.push(event.into());
-        }
-        // Persist through the shared save path (non-fatal, matches the policy
-        // above) instead of a raw `storage.save`, which would skip the FSRS
-        // sync and leave `profile.performance_data` stale.
-        ctx.ui.effects.push(Effect::SaveProfile);
-    }
-
-    // Generate a notification for an account-level level up (distinct from the
-    // per-command mastery level ups above). Pushed last so it lands inside the
-    // notification queue's fixed-size visible window even when mastery or
-    // achievement notifications also fire during this completion.
+    // Pushed last so it lands inside the notification queue's fixed-size visible window
+    // even when mastery or achievement notifications also fire.
     if let Some(notification) =
         ScenarioCompletionService::level_up_notification(leveled_up, ctx.progress.profile.level())
     {
@@ -185,7 +121,7 @@ pub(crate) fn handle_complete_scenario(state: &mut AppState) -> HandlerOutcome {
     let quest_update = apply_quest_event(
         state,
         QuestEvent::ScenarioCompleted {
-            id: scenario_id.clone(),
+            id: scenario_id,
             duration,
         },
     );
@@ -201,14 +137,24 @@ pub(crate) fn handle_complete_scenario(state: &mut AppState) -> HandlerOutcome {
     let is_first_today = ctx.progress.scenarios_completed_today == 0;
     let xp = ScenarioCompletionService::calculate_xp_components(&feedback, is_first_today);
 
+    let record = CompletionRecord::new(
+        completed_session.scenario(),
+        &feedback.user_actions,
+        feedback.duration,
+    );
+    ctx.progress.scenarios_completed_today += 1;
     let now = ctx.progress.moment();
-    let xp_scaling = ScenarioCompletionService::record_and_scale_xp(
+    let outcome = ScenarioCompletionService::record(
         &mut ctx.progress.profile,
-        &scenario_id,
-        feedback.score,
-        xp.total_base_xp,
+        &ctx.progress.scheduler,
+        &mut ctx.progress.performance_tracker,
+        &record,
+        CompletionXp::ScaledByHistory {
+            base_xp: xp.total_base_xp,
+        },
         now,
     );
+    let xp_scaling = &outcome.scaling;
 
     // Store mastery info for results display
     let mastery = MasteryInfo {
@@ -235,19 +181,9 @@ pub(crate) fn handle_complete_scenario(state: &mut AppState) -> HandlerOutcome {
         total_xp,
     };
 
-    // Record completion and award XP
-    // `quest_xp` was already applied to `profile.xp` inside `award_quest_completion_xp`
-    // via the `UpdateQuestProgress` dispatch above; only `actual_xp` still needs to be
-    // added here. `total_xp` (used above for the XP breakdown display) must not be
-    // passed to `record_scenario_completion`, or quest XP would be double-counted.
-    let scenario_difficulty = completed_session.scenario().metadata.difficulty;
-    record_scenario_completion(
-        &mut ctx,
-        &feedback,
-        xp_scaling.actual_xp,
-        quest_update.award.leveled_up,
-        scenario_difficulty,
-    );
+    // `quest_xp` was already applied to `profile.xp` by the quest event above, so
+    // `record` only added the scenario XP.
+    finish_completion(&mut ctx, outcome, quest_update.award.leveled_up);
 
     let mut results_data = ResultsData::from_completed(completed_session, feedback, scenario_index);
     // Populate with XP breakdown and quest changes
@@ -488,6 +424,7 @@ mod tests {
     use crate::config::{Difficulty, Scenario};
     use crate::game::GameSession;
     use crate::gamification::{ProfileStorage, QuestType, UserProfile};
+    use crate::learning::AttemptOutcome;
     use crate::learning::PerformanceTracker;
     use crate::testing::ScenarioBuilder;
     use crate::testing::{cid, qid, sid};
@@ -866,7 +803,7 @@ mod tests {
 
     /// Regression test for #290: completing a scenario must record its difficulty
     /// into `profile.difficulties_completed()` via the `difficulty` param threaded
-    /// through `record_scenario_completion`, not just update score-based counters.
+    /// through `ScenarioCompletionService::record`, not just update score-based counters.
     #[test]
     fn test_handle_complete_scenario_updates_difficulties_completed() {
         use crate::game::SessionAfterAction;
@@ -948,7 +885,7 @@ mod tests {
 
     /// Regression test for S2 (#290 follow-up): speed achievements (`SpeedDemon`/
     /// `Flash`) previously only unlocked from arcade play, since Training mode had no
-    /// concept of a per-scenario time budget. `record_scenario_completion` now derives
+    /// concept of a per-scenario time budget. `ScenarioCompletionService::record` now derives
     /// one from the scenario's difficulty via `gamification::speed_time_ratio`, so an
     /// immediate (near-zero elapsed) Training-mode completion also counts as a speed run.
     #[test]
@@ -1008,6 +945,25 @@ mod tests {
             })
     }
 
+    /// Record `feedback`'s actions as a training completion worth exactly `xp`.
+    fn record_training(ctx: &mut HandlerContext<'_>, feedback: &crate::game::Feedback, xp: u64) {
+        let record = CompletionRecord::new(
+            &create_test_scenario(),
+            &feedback.user_actions,
+            feedback.duration,
+        );
+        let now = ctx.progress.moment();
+        let outcome = ScenarioCompletionService::record(
+            &mut ctx.progress.profile,
+            &ctx.progress.scheduler,
+            &mut ctx.progress.performance_tracker,
+            &record,
+            CompletionXp::Fixed(xp),
+            now,
+        );
+        finish_completion(ctx, outcome, false);
+    }
+
     fn completed_feedback_with_commands() -> crate::game::Feedback {
         use crate::game::SessionAfterAction;
 
@@ -1043,7 +999,7 @@ mod tests {
             &mut state.progress,
             &state.config,
         );
-        record_scenario_completion(&mut ctx, &feedback, 1, false, None);
+        record_training(&mut ctx, &feedback, 1);
         crate::testing::run_queued_effects(ctx.ui, ctx.progress);
 
         assert_eq!(ctx.progress.profile.commands_executed(), before + 5);
@@ -1052,7 +1008,7 @@ mod tests {
         assert_eq!(cards, [&cid("f"), &cid("h"), &cid("i")]);
     }
 
-    /// Regression test for #273: the FSRS-recording step in `record_scenario_completion`
+    /// Regression test for #273: the FSRS-recording step in `ScenarioCompletionService::record`
     /// must run *before* the save, otherwise the persisted profile captures stale
     /// (pre-completion) tracker state even though the in-memory tracker is up to date.
     #[test]
@@ -1079,7 +1035,7 @@ mod tests {
 
         // Small XP amount that should not trigger a level-up, exercising the
         // save_debounced branch.
-        record_scenario_completion(&mut ctx, &feedback, 1, false, None);
+        record_training(&mut ctx, &feedback, 1);
         crate::testing::run_queued_effects(ctx.ui, ctx.progress);
 
         let persisted = ProfileStorage::with_path(&profile_path).load().unwrap();
@@ -1125,7 +1081,7 @@ mod tests {
 
         // Small XP amount that should not trigger a level-up, exercising the
         // skipped save_debounced branch alongside the achievement-unlock save.
-        record_scenario_completion(&mut ctx, &feedback, 1, false, None);
+        record_training(&mut ctx, &feedback, 1);
         crate::testing::run_queued_effects(ctx.ui, ctx.progress);
 
         assert!(
@@ -1169,7 +1125,7 @@ mod tests {
             &state.config,
         );
 
-        record_scenario_completion(&mut ctx, &feedback, 100, false, None);
+        record_training(&mut ctx, &feedback, 100);
 
         crate::testing::run_queued_effects(ctx.ui, ctx.progress);
         assert!(ctx.progress.profile.level() >= 2, "expected a level-up");
@@ -1235,7 +1191,7 @@ mod tests {
             &state.config,
         );
 
-        record_scenario_completion(&mut ctx, &feedback, 100, false, None);
+        record_training(&mut ctx, &feedback, 100);
 
         crate::testing::run_queued_effects(ctx.ui, ctx.progress);
         assert!(ctx.progress.profile.level() >= 2, "expected a level-up");
@@ -1264,7 +1220,7 @@ mod tests {
         );
 
         // Small XP amount that should not trigger a level-up.
-        record_scenario_completion(&mut ctx, &feedback, 1, false, None);
+        record_training(&mut ctx, &feedback, 1);
         crate::testing::run_queued_effects(ctx.ui, ctx.progress);
 
         assert!(
@@ -1278,7 +1234,7 @@ mod tests {
 
     /// Regression test for #292 finding F3 (impl-critic): quest XP and scenario XP are
     /// now applied via two separate `add_xp` calls (`award_quest_completion_xp` during
-    /// the `UpdateQuestProgress` dispatch, then `record_scenario_completion`'s own
+    /// the `UpdateQuestProgress` dispatch, then `ScenarioCompletionService::record`'s own
     /// `add_xp(actual_xp)`). Each `add_xp` call only reports whether *that* call crossed
     /// a level boundary, so a level-up caused purely by quest XP (with `actual_xp` alone
     /// not reaching the next threshold) must still be detected and notified - `leveled_up`
@@ -1329,7 +1285,7 @@ mod tests {
     /// `UpdateQuestProgress` dispatch inside `handle_complete_scenario`) already applies
     /// quest XP to `profile.xp` as a side effect. `collect_quest_bonuses` independently
     /// re-detects the same newly-completed quest for the XP breakdown display, and its
-    /// `quest_xp` must NOT be fed into `record_scenario_completion`'s `add_xp` a second
+    /// `quest_xp` must NOT be fed into `ScenarioCompletionService::record`'s `add_xp` a second
     /// time. Verifies total XP gained equals `actual_xp + quest_xp`, not `actual_xp + 2 *
     /// quest_xp`.
     #[test]
@@ -1872,6 +1828,7 @@ mod tests {
                 .record_completion(
                     &sid(id),
                     100,
+                    crate::learning::CompletionQuality::Perfect,
                     50,
                     crate::testing::moment(chrono::Utc::now()),
                 );
@@ -1912,6 +1869,7 @@ mod tests {
                 .record_completion(
                     &sid(id),
                     100,
+                    crate::learning::CompletionQuality::Perfect,
                     50,
                     crate::testing::moment(chrono::Utc::now()),
                 );
@@ -2032,6 +1990,7 @@ mod tests {
         profile.scenario_history_mut().record_completion(
             &sid("a"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(now),
         );
@@ -2053,6 +2012,7 @@ mod tests {
         profile.scenario_history_mut().record_completion(
             &sid("a"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(day_ten),
         );
@@ -2060,6 +2020,7 @@ mod tests {
         profile.scenario_history_mut().record_completion(
             &sid("a"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(day_one),
         );
@@ -2076,12 +2037,14 @@ mod tests {
         profile.scenario_history_mut().record_completion(
             &sid("a"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(day_one),
         );
         profile.scenario_history_mut().record_completion(
             &sid("b"),
             100,
+            crate::learning::CompletionQuality::Perfect,
             50,
             crate::testing::moment(day_four),
         );

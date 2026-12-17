@@ -5,14 +5,15 @@ use std::sync::Arc;
 use super::SessionInput;
 use super::apply_quest_event;
 use super::key_history;
+use super::notify_progress;
 use super::quests::{QuestXpAward, quest_command};
 use crate::config::Scenario;
 use crate::error::UserError;
-use crate::game::services::ScenarioCompletionService;
+use crate::game::services::{CompletionRecord, CompletionXp, ScenarioCompletionService};
 use crate::gamification::XPCalculator;
 use crate::helix::ModeKind;
 use crate::input::resolve::{Resolution, resolve_keys};
-use crate::learning::{AttemptOutcome, PerformanceTracker};
+use crate::learning::PerformanceTracker;
 use crate::minigame::MiniGameSession;
 use crate::sound::SoundEffect;
 use crate::ui::notification::{Notification, NotificationType};
@@ -119,80 +120,46 @@ fn execute_minigame_command(
     // Check for completion
     let mut scenario_xp = 0u64;
     let mut scenario_leveled_up = false;
-    if session.check_completion() {
+    let solved = session
+        .check_completion()
+        .then(|| session.current_scenario())
+        .flatten()
+        .map(|scenario| {
+            let record =
+                CompletionRecord::new(scenario.scenario(), scenario.actions(), scenario.elapsed());
+            (record, session.stats().streak())
+        });
+    if let Some((record, current_streak)) = solved {
         // Play success sound
         state
             .ui
             .effects
             .push(Effect::Play(SoundEffect::ScenarioComplete));
 
-        // Get current streak before advancing
-        let current_streak = session.stats().streak();
+        quest_award.absorb(
+            apply_quest_event(
+                state,
+                QuestEvent::ScenarioCompleted {
+                    id: record.scenario_id().clone(),
+                    duration: record.duration(),
+                },
+            )
+            .award,
+        );
 
-        // Record to FSRS before advancing (only if we have actions)
-        if let Some(scenario) = session.current_scenario() {
-            if !scenario.actions().is_empty() {
-                let tracker = &mut state.progress.performance_tracker;
-                session.record_to_fsrs(tracker, AttemptOutcome::Succeeded);
-            }
-
-            // Update quest progress for scenario completion (shared function)
-            let duration = scenario.elapsed();
-            let scenario_id = scenario.scenario().id.clone();
-            let scenario_difficulty = scenario.scenario().metadata.difficulty;
-            let optimal_count = scenario.scenario().scoring.optimal_count.get();
-            let actual_count = scenario.action_count().max(1);
-            // Efficiency-only, matching Training's `is_perfect` definition. This is
-            // deliberately looser than `PerformanceTier::Perfect` (efficiency AND
-            // time_ratio < 0.5) used for the in-round combo badge, so a completion
-            // the arcade UI only ever badges "Excellent" can still unlock
-            // FirstPerfect/Perfect10.
-            let is_perfect = actual_count <= optimal_count;
-
-            quest_award.absorb(
-                apply_quest_event(
-                    state,
-                    QuestEvent::ScenarioCompleted {
-                        id: scenario_id,
-                        duration,
-                    },
-                )
-                .award,
-            );
-
-            // Update mastery/perfect/completion counters the same way the training-mode
-            // completion path (`record_scenario_completion`) does, so
-            // Perfect10/Perfect100/Centurion/Veteran/Legend are reachable from arcade too.
-            ScenarioCompletionService::update_profile_counters(
-                &mut state.progress.profile,
-                is_perfect,
-            );
-
-            // Track exploration/speed signals for achievements (SpeedDemon, Speedrunner,
-            // Flash, Polyglot). Base per-difficulty budget, not the level-scaled arcade
-            // time_limit - see `speed_time_ratio`'s doc comment for why the two modes
-            // share one definition of "speed" instead of computing it independently.
-            ScenarioCompletionService::track_speed_and_difficulty(
-                &mut state.progress.profile,
-                duration,
-                scenario_difficulty,
-            );
-        }
-
-        // Check and unlock any achievements newly satisfied by this completion
-        // (mastery/exploration/speed counters all just changed above)
-        for event in ScenarioCompletionService::check_and_notify_achievements(
-            &mut state.progress.profile,
-            &state.progress.performance_tracker,
-        ) {
-            state.ui.notifications.push(event.into());
-        }
-
-        // Award XP for scenario completion in arcade mode
         // Base XP per scenario + bonus per streak level (encourages maintaining streaks)
         scenario_xp = XPCalculator::arcade_scenario_xp(current_streak);
-        let profile = &mut state.progress.profile;
-        scenario_leveled_up = profile.add_xp(scenario_xp);
+        let now = state.progress.moment();
+        let outcome = ScenarioCompletionService::record(
+            &mut state.progress.profile,
+            &state.progress.scheduler,
+            &mut state.progress.performance_tracker,
+            &record,
+            CompletionXp::Fixed(scenario_xp),
+            now,
+        );
+        scenario_leveled_up = outcome.leveled_up;
+        notify_progress(&mut state.ui, outcome.mastery_changes, outcome.achievements);
 
         // Re-borrow session after state modification
         if let Some(session) = state
@@ -219,7 +186,7 @@ fn execute_minigame_command(
 
     // Each `add_xp` call only reports whether *that* call crossed a level boundary, so
     // OR the scenario-completion and quest-completion outcomes together (mirrors the
-    // training-mode path in `record_scenario_completion`). Unlike that training-mode
+    // training-mode path in `ScenarioCompletionService::record`). Unlike that training-mode
     // path, this doesn't pair the notification with `save_immediate()` - arcade only
     // persists at game over, so a mid-session level-up is not durable until then.
     let leveled_up = scenario_leveled_up || quest_award.leveled_up;
@@ -369,9 +336,17 @@ pub(in crate::ui::state) fn handle_minigame_game_over(state: &mut AppState) {
     if let Some(session) = state.screen.minigame_data().map(|data| &*data.session) {
         let stats = session.stats();
 
-        // 1. Record final scenario to FSRS (if applicable)
-        let tracker = &mut state.progress.performance_tracker;
-        session.record_to_fsrs(tracker, AttemptOutcome::Failed); // Game over = failure on current scenario
+        // 1. A scenario left unsolved counts as failed practice
+        if let Some(scenario) = session.unfinished_scenario() {
+            let record =
+                CompletionRecord::new(scenario.scenario(), scenario.actions(), scenario.elapsed());
+            let changes = ScenarioCompletionService::record_failure(
+                &state.progress.scheduler,
+                &mut state.progress.performance_tracker,
+                &record,
+            );
+            notify_progress(&mut state.ui, changes, Vec::new());
+        }
 
         // 2. Calculate XP earned
         let xp = XPCalculator::minigame_xp(stats.score, stats.level(), stats.best_streak());
@@ -436,7 +411,7 @@ mod tests {
     use super::*;
     use crate::config::{Difficulty, Scenario};
     use crate::gamification::{ProfileStorage, UserProfile};
-    use crate::learning::PerformanceTracker;
+    use crate::learning::{AttemptOutcome, PerformanceTracker};
     use crate::testing::ScenarioBuilder;
     use crate::testing::{cid, ncmd, qid};
     use crate::ui::state::handlers::mode_selection::handle_select_arcade_mode;
@@ -1777,7 +1752,7 @@ mod tests {
 
     /// Regression test for #358: arcade completion must NOT persist mid-session even
     /// when it unlocks achievements and bumps speed counters - unlike Training's
-    /// `record_scenario_completion`, `execute_minigame_command`'s completion block
+    /// `ScenarioCompletionService::record`, `execute_minigame_command`'s completion block
     /// (via the shared `ScenarioCompletionService` methods) never calls
     /// `save_immediate`/`save_debounced`; only `handle_minigame_game_over` persists.
     #[test]
@@ -1880,7 +1855,7 @@ mod tests {
     }
 
     /// Regression test for S3 (#291 follow-up): arcade completion must feed
-    /// `ScenarioCompletionService::update_profile_counters` the same way Training mode
+    /// `ScenarioCompletionService::record` the same way Training mode
     /// does, so `scenarios_completed`/`perfect_scenarios` (and therefore
     /// FirstPerfect/Perfect10/.../Centurion) are reachable from arcade play. Previously
     /// the arcade path never called this at all despite a comment claiming it did.

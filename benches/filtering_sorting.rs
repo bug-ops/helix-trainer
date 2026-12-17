@@ -107,6 +107,7 @@ fn create_profile_with_completions(scenario_ids: &[ScenarioId]) -> UserProfile {
             profile.scenario_history_mut().record_completion(
                 scenario_id,
                 100,
+                helix_trainer::learning::CompletionQuality::Perfect,
                 50,
                 helix_trainer::time::Moment::new(
                     chrono::DateTime::UNIX_EPOCH,

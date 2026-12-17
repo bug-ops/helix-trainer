@@ -6,4 +6,7 @@
 
 mod scenario_completion;
 
-pub use scenario_completion::{CompletionEvent, CompletionResult, ScenarioCompletionService};
+pub use scenario_completion::{
+    CompletionEvent, CompletionOutcome, CompletionRecord, CompletionResult, CompletionXp,
+    ScenarioCompletionService, XPScalingResult,
+};

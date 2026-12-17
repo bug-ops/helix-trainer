@@ -657,6 +657,17 @@ impl UserProfile {
     }
 
     /// Mark `today`'s first-of-day bonus as granted; the stored day never moves backward.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::gamification::{FirstOfDay, UserProfile};
+    /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
+    ///
+    /// let mut profile = UserProfile::new();
+    /// profile.claim_training_bonus(now.day());
+    /// assert_eq!(profile.training_bonus(now.day()), FirstOfDay::Repeat);
+    /// ```
     pub fn claim_training_bonus(&mut self, today: PlayerDay) {
         self.last_training_bonus_day = self.last_training_bonus_day.max(Some(today));
     }

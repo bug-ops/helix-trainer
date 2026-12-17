@@ -195,6 +195,31 @@ impl ScenarioCompletionService {
     ///
     /// In order: scenario history, XP, completion counters, speed and difficulty, executed
     /// commands, review cards, and achievements last so they see every counter.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use helix_trainer::config::ScenarioLoader;
+    /// # use helix_trainer::game::services::{CompletionRecord, CompletionXp, ScenarioCompletionService};
+    /// # use helix_trainer::gamification::UserProfile;
+    /// # use helix_trainer::learning::{PerformanceTracker, Scheduler};
+    /// # use std::time::Duration;
+    /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
+    /// let record = CompletionRecord::new(&scenarios[0], &[], Duration::from_secs(5));
+    /// let mut tracker = PerformanceTracker::new();
+    /// let mut profile = UserProfile::new();
+    /// let outcome = ScenarioCompletionService::record(
+    ///     &mut profile,
+    ///     &Scheduler::new(),
+    ///     &mut tracker,
+    ///     &record,
+    ///     CompletionXp::Fixed(10),
+    ///     now,
+    /// );
+    /// assert_eq!(outcome.scaling.actual_xp, 10);
+    /// # Ok::<(), helix_trainer::error::UserError>(())
+    /// ```
     pub fn record(
         profile: &mut UserProfile,
         scheduler: &Scheduler,
@@ -230,6 +255,22 @@ impl ScenarioCompletionService {
     /// Rate the commands of a scenario the player did not solve.
     ///
     /// Returns the mastery changes; nothing else about the player changes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use helix_trainer::config::ScenarioLoader;
+    /// # use helix_trainer::game::services::{CompletionRecord, ScenarioCompletionService};
+    /// # use helix_trainer::learning::{PerformanceTracker, Scheduler};
+    /// # use std::time::Duration;
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
+    /// let record = CompletionRecord::new(&scenarios[0], &[], Duration::from_secs(5));
+    /// let mut tracker = PerformanceTracker::new();
+    /// let changes =
+    ///     ScenarioCompletionService::record_failure(&Scheduler::new(), &mut tracker, &record);
+    /// assert!(changes.is_empty());
+    /// # Ok::<(), helix_trainer::error::UserError>(())
+    /// ```
     pub fn record_failure(
         scheduler: &Scheduler,
         tracker: &mut PerformanceTracker,
@@ -553,5 +594,38 @@ mod tests {
 
         let card = tracker.performance(&cid("d")).expect("rated command");
         assert_eq!((card.attempts(), card.successes()), (1, 1));
+    }
+
+    #[test]
+    fn the_applied_multiplier_is_mastery_times_repeat_penalty() {
+        let mut profile = UserProfile::new();
+        let mut tracker = PerformanceTracker::new();
+        let scenario = crate::testing::ScenarioBuilder::new()
+            .id("s")
+            .setup_content("a\n")
+            .target_content("")
+            .optimal_count(1)
+            .build();
+        let record = CompletionRecord::new(&scenario, &[], Duration::from_secs(1));
+        let now = crate::testing::moment(crate::time::Timestamp::now());
+        let mut complete = || {
+            ScenarioCompletionService::record(
+                &mut profile,
+                &Scheduler::new(),
+                &mut tracker,
+                &record,
+                CompletionXp::ScaledByHistory { base_xp: 100 },
+                now,
+            )
+            .scaling
+        };
+
+        // Two perfect completions make the scenario mastered
+        complete();
+        complete();
+        let third = complete();
+
+        assert!((third.applied_mastery_factor - 0.2).abs() < 1e-9);
+        assert!((third.applied_multiplier - 0.2 * 0.7).abs() < 1e-9);
     }
 }

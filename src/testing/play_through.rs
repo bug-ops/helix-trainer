@@ -1,5 +1,6 @@
 //! Every finite game mode played to its natural end through [`AppDriver`].
 
+use std::assert_matches;
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyModifiers};
@@ -139,10 +140,10 @@ fn review_session_ends_after_the_last_due_command() {
 
     app.press("r");
     app.press("s");
-    assert!(matches!(app.state().screen, TypedScreen::Review(_)));
+    assert_matches!(app.state().screen, TypedScreen::Review(_));
     app.press("f");
 
-    assert!(matches!(app.state().screen, TypedScreen::Menu(_)));
+    assert_matches!(app.state().screen, TypedScreen::Menu(_));
     assert!(app.state().progress.profile.total_xp() > 0);
     assert!(app.state().ui.notifications.count() > 0);
 }

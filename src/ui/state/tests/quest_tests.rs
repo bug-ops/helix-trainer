@@ -362,6 +362,33 @@ fn test_live_quest_completion_counts_the_day_at_once_and_only_once() {
 }
 
 #[test]
+fn test_streak_achievement_unlocks_with_the_quest_that_earns_the_day() {
+    let mut state = create_test_app_state(vec![create_test_scenario()]);
+    state.progress.profile.set_current_streak(6);
+    state.progress.profile.push_daily_quest(Quest::new(
+        qid("test_quest"),
+        QuestType::CommandPractice {
+            command: ncmd("x"),
+            progress: crate::testing::progress(1, 0),
+        },
+        QuestDifficulty::Easy,
+    ));
+
+    update(
+        &mut state,
+        Message::UpdateQuestProgress(QuestEvent::CommandExecuted(ncmd("x"))),
+    )
+    .unwrap();
+
+    assert!(
+        state
+            .progress
+            .profile
+            .has_achievement(&crate::gamification::AchievementId::Streak7Days)
+    );
+}
+
+#[test]
 fn test_quest_completed_after_idle_days_settles_the_gap_before_counting() {
     use crate::gamification::UserProfile;
     use crate::testing::TestAppStateBuilder;

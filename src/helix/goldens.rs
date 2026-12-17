@@ -153,6 +153,18 @@ impl KnownDivergences {
     }
 
     /// Judge the scenario `id`, whose two results were equal or not.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::helix::goldens::{KnownDivergences, Verdict};
+    /// use helix_trainer::ids::ScenarioId;
+    ///
+    /// let known = KnownDivergences::default();
+    /// let id = ScenarioId::parse("delete_line_001")?;
+    /// assert_eq!(known.judge(&id, false), Verdict::Unexplained);
+    /// # Ok::<(), helix_trainer::ids::IdError>(())
+    /// ```
     #[must_use]
     pub fn judge(&self, id: &ScenarioId, agrees: bool) -> Verdict<'_> {
         match (self.entries.iter().find(|entry| &entry.id == id), agrees) {
@@ -164,6 +176,18 @@ impl KnownDivergences {
     }
 
     /// Entries naming none of the `replayed` scenarios; each is stale.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::helix::goldens::KnownDivergences;
+    ///
+    /// let known = KnownDivergences::parse(
+    ///     "[[divergence]]\nid = \"gone\"\nreason = \"r\"\nissue = \"#1\"\n",
+    /// )?;
+    /// assert_eq!(known.unmatched(&[]).count(), 1);
+    /// # Ok::<(), toml::de::Error>(())
+    /// ```
     pub fn unmatched<'a>(
         &'a self,
         replayed: &'a [ScenarioId],
@@ -189,7 +213,7 @@ mod tests {
         );
         assert_eq!(known.judge(&other, true), Verdict::Agrees);
         assert_eq!(known.judge(&other, false), Verdict::Unexplained);
-        assert!(matches!(known.judge(&listed, false), Verdict::Known(_)));
+        std::assert_matches!(known.judge(&listed, false), Verdict::Known(_));
         assert!(known.judge(&listed, true).is_failure());
         assert_eq!(known.unmatched(std::slice::from_ref(&other)).count(), 1);
         assert_eq!(known.unmatched(std::slice::from_ref(&listed)).count(), 0);

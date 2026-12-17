@@ -113,7 +113,6 @@ fn tmux(args: &[&str]) -> Result<(), String> {
         .map_err(|error| format!("tmux: {error}"))?;
     status
         .success()
-        .then_some(())
         .ok_or_else(|| format!("tmux {args:?} failed"))
 }
 
@@ -252,7 +251,6 @@ fn check_setup(case: &GoldenCase, cursor: Pos) -> Result<(), String> {
         + cursor.col();
     let actual = sim.to_snapshot().block_cursor();
     (actual == wanted)
-        .then_some(())
         .ok_or_else(|| format!("setup keys reach char {actual}, the scenario says {wanted}"))
 }
 
@@ -316,9 +314,7 @@ fn run_scenarios(filter: Option<&str>, scratch: &Path) -> Result<(), String> {
         }
     }
     println!("{} replayed, {skipped} skipped", replayed.len());
-    (failures == 0)
-        .then_some(())
-        .ok_or_else(|| format!("{failures} scenario(s) failed"))
+    (failures == 0).ok_or_else(|| format!("{failures} scenario(s) failed"))
 }
 
 fn run_table(filter: Option<&str>, write: bool, scratch: &Path) -> Result<(), String> {
@@ -361,9 +357,7 @@ fn run_table(filter: Option<&str>, write: bool, scratch: &Path) -> Result<(), St
         println!("table written");
         return Ok(());
     }
-    (drift == 0)
-        .then_some(())
-        .ok_or_else(|| format!("{drift} case(s) drifted"))
+    (drift == 0).ok_or_else(|| format!("{drift} case(s) drifted"))
 }
 
 /// Which cases a run replays.

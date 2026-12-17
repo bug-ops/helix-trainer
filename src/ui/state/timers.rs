@@ -61,6 +61,7 @@ mod tests {
     use crate::testing::{ScenarioBuilder, TestAppStateBuilder, update_executing_effects};
     use crate::time::FakeMonotonicClock;
     use crate::ui::state::{MenuData, TypedScreen};
+    use std::assert_matches;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -93,9 +94,6 @@ mod tests {
         assert!(due_completion(&state).is_none());
 
         monotonic.advance(Duration::from_millis(1));
-        assert!(matches!(
-            due_completion(&state),
-            Some(Message::CompleteScenario)
-        ));
+        assert_matches!(due_completion(&state), Some(Message::CompleteScenario));
     }
 }

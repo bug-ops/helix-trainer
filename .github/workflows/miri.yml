@@ -13,6 +13,8 @@ env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
   CARGO_INCREMENTAL: 0
+  # A new nightly lint must not fail the UB check
+  CARGO_BUILD_WARNINGS: warn
 
 jobs:
   miri:

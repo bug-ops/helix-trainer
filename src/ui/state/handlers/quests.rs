@@ -2,7 +2,7 @@
 //!
 //! Handles quest progress updates and tracking
 
-use crate::gamification::{QuestStatus, QuestTracker, QuestType, StreakManager};
+use crate::gamification::{AchievementEngine, QuestStatus, QuestTracker, QuestType, StreakManager};
 use crate::helix::normal_command::NormalCommand;
 use crate::ids::{NormalizedCommand, QuestId, ScenarioId};
 use crate::ui::notification::{Notification, NotificationType};
@@ -256,8 +256,19 @@ pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> Ques
         }
     }
 
-    if !completed.is_empty() {
-        StreakManager::record_quest_day(&mut state.progress.profile, now.day());
+    if !completed.is_empty()
+        && StreakManager::record_quest_day(&mut state.progress.profile, now.day()).is_some()
+    {
+        // A streak achievement unlocks with the day that earned it
+        for id in AchievementEngine::check_and_unlock(
+            &mut state.progress.profile,
+            &state.progress.performance_tracker,
+        ) {
+            state
+                .ui
+                .notifications
+                .push(Notification::new(NotificationType::Achievement(id)));
+        }
     }
 
     // Award XP for newly completed quests, keeping the breakdown and level-up outcome

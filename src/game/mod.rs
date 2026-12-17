@@ -17,10 +17,11 @@ pub mod scorer;
 pub mod services;
 pub mod session;
 
+pub use crate::helix::RecordedAction;
 pub use command_context::format_key_for_display;
 pub use error::GameError;
 pub use live_scenario::LiveScenario;
-pub use recorded_action::{RecordedAction, UserAction};
+pub use recorded_action::UserAction;
 pub use scenario_collection::{
     CompletionFilter, Criterion, CurriculumStats, EmptyCriterion, NonEmptySet, PrerequisiteFilter,
     ScenarioCollection, ScenarioFilter, SortMode,

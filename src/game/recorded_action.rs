@@ -1,58 +1,14 @@
-//! What a player did, kept typed
+//! What a player did, and when
 //!
-//! A session records every executed action as a [`RecordedAction`]: a parsed
-//! Normal-mode command or typed Insert-mode input. The review-card id of a
-//! command is derived once, when the action is recorded, so completion checks,
-//! FSRS and quests never re-parse a string.
+//! A session records every executed action as a [`UserAction`] around a
+//! [`RecordedAction`]. The review-card id of a command is derived once, when
+//! the action is recorded, so completion checks, FSRS and quests never
+//! re-parse a string.
 
-use std::borrow::Cow;
 use std::time::Duration;
 
-use crate::helix::InsertInput;
-use crate::helix::normal_command::NormalCommand;
+use crate::helix::RecordedAction;
 use crate::ids::CommandId;
-
-/// One executed action: a Normal-mode command or Insert-mode input.
-///
-/// # Examples
-///
-/// ```
-/// use helix_trainer::game::RecordedAction;
-/// use helix_trainer::helix::InsertInput;
-/// use helix_trainer::helix::normal_command::NormalCommand;
-///
-/// let delete = RecordedAction::Command(NormalCommand::parse("3d")?);
-/// assert_eq!(delete.text(), "3d");
-/// let typed = RecordedAction::Insert(InsertInput::parse("x"));
-/// assert_eq!(typed.text(), "x");
-/// # Ok::<(), helix_trainer::helix::error::SimulatorError>(())
-/// ```
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RecordedAction {
-    /// A parsed Normal-mode command, count included.
-    Command(NormalCommand),
-    /// Typed text, `Escape` or an Insert-mode key.
-    Insert(InsertInput),
-}
-
-impl RecordedAction {
-    /// The canonical command string of the action.
-    #[must_use]
-    pub fn text(&self) -> Cow<'_, str> {
-        match self {
-            Self::Command(command) => Cow::Owned(command.to_string()),
-            Self::Insert(input) => Cow::Borrowed(input.command()),
-        }
-    }
-
-    /// The review-card id: Insert-mode input never makes a card.
-    fn command_id(&self) -> Option<CommandId> {
-        match self {
-            Self::Command(command) => command.command_id(),
-            Self::Insert(_) => None,
-        }
-    }
-}
 
 /// An action taken during gameplay with its timestamp.
 ///

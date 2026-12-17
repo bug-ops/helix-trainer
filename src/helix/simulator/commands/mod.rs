@@ -14,6 +14,7 @@ use super::{AnyModeSimulator, HelixSimulator, InsertEntryCommand, InsertMode, No
 use crate::grammar::commands::CMD_COMMAND_LINE;
 use crate::grammar::find::{FindDirection, FindKind};
 use crate::helix::InsertInput;
+use crate::helix::RecordedAction;
 use crate::helix::error::SimulatorError;
 use crate::helix::normal_command::{
     MacroOp, NormalCommand, PromptKind, RegisterOp, SurroundOp, TextObjectScope,
@@ -180,9 +181,7 @@ pub(super) fn record_insert_entry(sim: &mut HelixSimulator<NormalMode>, entry: I
         other => other,
     };
     if !sim.is_repeating {
-        sim.repeat_buffer
-            .insert_recorder_mut()
-            .start(Some(entry.command()));
+        sim.repeat_buffer.insert_recorder_mut().start(Some(entry));
     }
 }
 
@@ -263,7 +262,7 @@ pub(super) fn execute_normal_any_mode(
     transition(sim, |sim| match sim {
         AnyModeSimulator::Normal(normal_sim) => run_normal(normal_sim, command),
         AnyModeSimulator::Insert(insert_sim) => {
-            run_insert(insert_sim, &InsertInput::parse(&command.to_string()))
+            run_insert(insert_sim, &InsertInput::from_command(command))
         }
     })
 }
@@ -340,10 +339,10 @@ fn run_normal(
 
     // Only successful commands are recorded - a macro is a record of what
     // actually happened, and replaying a command that failed would reproduce
-    // the failure at best. `record_macro_command` is itself a no-op unless
+    // the failure at best. `record_macro_action` is itself a no-op unless
     // recording is active and this isn't itself part of a replay.
     if result.is_ok() {
-        new_sim.record_macro_command(&command.to_string());
+        new_sim.record_macro_action(|| RecordedAction::Command(command.clone()));
     }
     (result, new_sim)
 }
@@ -382,7 +381,7 @@ pub(super) fn run_insert(
     };
 
     if result.is_ok() {
-        new_sim.record_macro_command(cmd);
+        new_sim.record_macro_action(|| RecordedAction::Insert(input.clone()));
     }
     (result, new_sim)
 }

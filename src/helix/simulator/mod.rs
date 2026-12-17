@@ -19,6 +19,8 @@ mod insert_mode;
 mod insert_session;
 mod mode;
 pub mod register_file;
+use crate::helix::normal_command::NormalCommand;
+use crate::helix::{InsertInput, RecordedAction};
 use crate::limits::MAX_LIVE_DOCUMENT_CHARS;
 use undo::HistoryEntry;
 pub mod search_state;
@@ -546,12 +548,12 @@ impl AnyModeSimulator {
         }
     }
 
-    /// Record a successfully-executed command into the active macro, if
+    /// Record a successfully-executed action into the active macro, if
     /// currently recording. No-op if not recording or mid-replay.
-    fn record_macro_command(&mut self, cmd: &str) {
+    fn record_macro_action(&mut self, action: impl FnOnce() -> RecordedAction) {
         match self {
-            Self::Normal(sim) => sim.macro_recorder.record(cmd),
-            Self::Insert(sim) => sim.macro_recorder.record(cmd),
+            Self::Normal(sim) => sim.macro_recorder.record(action),
+            Self::Insert(sim) => sim.macro_recorder.record(action),
         }
     }
 
@@ -797,14 +799,14 @@ impl AnyModeSimulator {
 
     /// Execute the macro replay (`q`) command
     ///
-    /// Replays the stored macro by feeding each recorded command string back
-    /// through `execute_command_any_mode` - the same dispatch path as live
+    /// Replays the stored macro by running each recorded action through
+    /// the same dispatch path as live
     /// input, so replay never duplicates dispatch logic. No-op if nothing is
     /// stored, if already inside a replay (prevents runaway recursion), or
     /// if the replay-depth budget is exhausted. Only callable from Normal
     /// mode - callers must check this first.
     pub(super) fn execute_macro_replay(&mut self) -> Result<(), SimulatorError> {
-        let commands = match self {
+        let actions = match self {
             Self::Normal(sim) => {
                 if !sim.macro_recorder.begin_replay() {
                     return Ok(());
@@ -815,8 +817,13 @@ impl AnyModeSimulator {
         };
 
         let mut result = Ok(());
-        for cmd in &commands {
-            result = commands::execute_command_any_mode(self, cmd);
+        for action in &actions {
+            result = match action {
+                RecordedAction::Command(command) => {
+                    commands::execute_normal_any_mode(self, command)
+                }
+                RecordedAction::Insert(input) => commands::execute_insert_any_mode(self, input),
+            };
             if result.is_err() {
                 break;
             }
@@ -840,21 +847,19 @@ fn replay_insert_session(
     sim: &mut AnyModeSimulator,
     session: &RecordedInsert,
 ) -> Result<(), SimulatorError> {
-    use crate::grammar::commands::{CMD_ESCAPE, CMD_INSERT};
-
-    let insert_cmd = session.entry_command.as_deref().unwrap_or(CMD_INSERT);
-    commands::execute_command_any_mode(sim, insert_cmd)?;
+    let entry = session.entry.unwrap_or(InsertEntryCommand::Insert);
+    commands::execute_normal_any_mode(sim, &NormalCommand::InsertEntry(entry))?;
 
     let mut pending_keys = session.keys.iter().peekable();
     for (typed, ch) in session.text.chars().enumerate() {
         while let Some(key) = pending_keys.next_if(|k| k.after_chars <= typed) {
-            commands::execute_command_any_mode(sim, key.action.command())?;
+            commands::execute_insert_any_mode(sim, &InsertInput::Key(key.action))?;
         }
-        commands::execute_command_any_mode(sim, &ch.to_string())?;
+        commands::execute_insert_any_mode(sim, &InsertInput::Text(ch.to_string()))?;
     }
     for key in pending_keys {
-        commands::execute_command_any_mode(sim, key.action.command())?;
+        commands::execute_insert_any_mode(sim, &InsertInput::Key(key.action))?;
     }
 
-    commands::execute_command_any_mode(sim, CMD_ESCAPE)
+    commands::execute_insert_any_mode(sim, &InsertInput::Escape)
 }

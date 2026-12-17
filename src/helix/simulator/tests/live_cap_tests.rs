@@ -1,5 +1,6 @@
 //! The live document cap: a refused command leaves no trace
 
+use crate::helix::RecordedAction;
 use crate::helix::register::Register;
 use crate::helix::simulator::{AnyModeSimulator, SimulatorError};
 use crate::limits::MAX_LIVE_DOCUMENT_CHARS;
@@ -14,7 +15,7 @@ struct State {
     history: usize,
     redo: usize,
     register: Option<Vec<String>>,
-    recorded: Vec<String>,
+    recorded: Vec<RecordedAction>,
 }
 
 fn state(sim: &AnyModeSimulator) -> State {

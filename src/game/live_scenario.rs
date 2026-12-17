@@ -97,7 +97,7 @@ impl LiveScenario {
         at: Duration,
     ) -> Result<(), GameError> {
         let action = if self.is_insert_mode() {
-            RecordedAction::Insert(InsertInput::parse(&command.to_string()))
+            RecordedAction::Insert(InsertInput::from_command(command))
         } else {
             RecordedAction::Command(command.clone())
         };

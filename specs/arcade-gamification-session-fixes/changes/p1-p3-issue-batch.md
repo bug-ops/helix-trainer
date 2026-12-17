@@ -68,4 +68,4 @@ None.
 
 ## Deviations
 
-None yet.
+- #703 (architect-approved): `MasteryLevel::name` is kept, as the `ProgressionTier` trait requires it; the mastery notification carries the typed `MasteryLevel`.

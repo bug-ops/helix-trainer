@@ -40,7 +40,7 @@ Counted quest goals SHALL hold `Progress { target: NonZeroU32, current }` with `
 
 ### FR-010
 
-LOADING a quest with `target = 0` SHALL repair it to 1, and `current > target` to `target`, with a `warn` log, without changing the serialized layout. FR-005 applies: each repair of FR-008 and FR-010 has a legacy fixture.
+LOADING a quest with `target = 0` SHALL repair it to 1, and `current > target` to `target`, and an Exploration `commands_used` larger than `target` to `target` entries (one warning), with a `warn` log, without changing the serialized layout. FR-005 applies: each repair of FR-008 and FR-010 has a legacy fixture.
 
 **Priority**: must
 
@@ -55,4 +55,4 @@ None.
 
 ## Deviations
 
-None yet.
+- #704 (architect-approved): an oversized Exploration `commands_used` is cut to the target size on load with one warning; FR-010 covers it.

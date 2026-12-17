@@ -79,7 +79,7 @@ THEN no first-of-day bonus is shown
 
 **Old:** THE rollover SHALL be evaluated at the checkpoints where the UTC rule is evaluated today (startup, profile ready, mode selection, scenario completion, quest refresh); no new timer is introduced.
 
-**New:** THE rollover SHALL be evaluated at these checkpoints: profile ready, quest registry ready (or failed to load), mode-selection entry, training completion and arcade completion; no new timer is introduced. Every checkpoint runs FR-012, and `last_activity` moves forward at each one, so a session kept open over midnight keeps or breaks the streak exactly as a restart at that moment would.
+**New:** THE rollover SHALL be evaluated at these checkpoints: profile ready, quest registry ready (or failed to load), mode-selection entry, training completion, arcade completion and the first quest event of a new day (in `apply_quest_event`); no new timer is introduced. Every checkpoint runs FR-012, and `last_activity` moves forward at each one, so a session kept open over midnight keeps or breaks the streak exactly as a restart at that moment would.
 
 ## REMOVED
 
@@ -88,4 +88,4 @@ None.
 
 ## Deviations
 
-None yet.
+- #713 (architect-approved): the daily checkpoint also runs in `apply_quest_event` on the first quest event of a new day; FR-008 lists it.

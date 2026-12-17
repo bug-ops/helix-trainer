@@ -65,4 +65,4 @@ None.
 
 ## Deviations
 
-None yet.
+- #726 (architect-approved): mini-game sessions take the application's monotonic clock through a crate-private `with_clock`; production behavior is unchanged.

@@ -66,7 +66,7 @@ THEN the terminal leaves the alternate screen and the profile is saved
 
 **Old:** THE modules `gamification`, `learning` and `config` SHALL enable `clippy::arithmetic_side_effects`, `clippy::indexing_slicing`, `clippy::unwrap_used` and `clippy::expect_used` as warnings for non-test code (module-level `cfg_attr`).
 
-**New:** THE crate SHALL configure lints in the manifest: `unwrap_used` and `expect_used` warn crate-wide with test exemptions in `clippy.toml`, `allow_attributes` and `allow_attributes_without_reason` are denied, and `.cargo/config.toml` denies build warnings. `gamification`, `learning` and `config` keep `arithmetic_side_effects` and `indexing_slicing`. Every hit is fixed or carries a local `expect` with a reason; benches and examples are covered too.
+**New:** THE crate SHALL configure lints in the manifest: `unwrap_used` and `expect_used` warn crate-wide with test exemptions in `clippy.toml`, `allow_attributes` and `allow_attributes_without_reason` are denied, and `.cargo/config.toml` denies build warnings. cargo-mutants runs with `cap_lints = true`. `gamification`, `learning` and `config` keep `arithmetic_side_effects` and `indexing_slicing`. Every hit is fixed or carries a local `expect` with a reason; benches and examples are covered too.
 
 ### FR-131
 
@@ -87,4 +87,5 @@ None.
 
 ## Deviations
 
-None yet.
+- #711 (architect-approved): `HelixSimulator` and `AnyModeSimulator` implement public `Clone`; FR-171's command-atomic refusal is implemented by a whole-state clone checkpoint.
+- #681 (architect-approved): cargo-mutants is configured with `cap_lints = true`; FR-130 states it.

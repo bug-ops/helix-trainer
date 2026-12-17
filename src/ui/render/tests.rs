@@ -1162,7 +1162,7 @@ mod results_tests {
                 &scenario.id,
                 100,
                 50,
-                crate::time::Moment::local(chrono::Utc::now()),
+                crate::testing::moment(chrono::Utc::now()),
             );
 
         let results_data = create_abandoned_results_data(scenario);
@@ -1214,7 +1214,7 @@ mod results_tests {
                 &scenario1.id,
                 100,
                 50,
-                crate::time::Moment::local(chrono::Utc::now()),
+                crate::testing::moment(chrono::Utc::now()),
             );
         state
             .progress
@@ -1224,7 +1224,7 @@ mod results_tests {
                 &scenario2.id,
                 100,
                 50,
-                crate::time::Moment::local(chrono::Utc::now()),
+                crate::testing::moment(chrono::Utc::now()),
             );
 
         // scenario_index Some(0) out of 2 filtered scenarios - not the last one.

@@ -636,20 +636,19 @@ impl QuestGenerator {
     /// # Examples
     ///
     /// ```
-    /// use chrono::Utc;
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
     /// use helix_trainer::gamification::{QuestGenerator, QuestTemplateRegistry, UserProfile};
-    /// use helix_trainer::time::Moment;
     ///
     /// let profile = UserProfile::new(); // Level 1
     /// let registry = QuestTemplateRegistry::from_embedded("en").unwrap();
-    /// let generation = QuestGenerator::generate_quests(&profile, &registry, Moment::local(Utc::now()).day());
+    /// let generation = QuestGenerator::generate_quests(&profile, &registry, now.day());
     /// assert_eq!(generation.quests.len(), 3); // Beginners get 3 quests
     /// assert_eq!(generation.unfilled_slots, 0);
     ///
     /// let empty = QuestGenerator::generate_quests(
     ///     &profile,
     ///     &QuestTemplateRegistry::new(),
-    ///     Moment::local(Utc::now()).day(),
+    ///     now.day(),
     /// );
     /// assert!(empty.quests.is_empty());
     /// assert_eq!(empty.unfilled_slots, 3);

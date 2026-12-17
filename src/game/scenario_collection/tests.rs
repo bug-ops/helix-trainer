@@ -314,13 +314,13 @@ fn test_filter_by_completion_status() {
         &sid("001"),
         100,
         50,
-        crate::time::Moment::local(Utc::now()),
+        crate::testing::moment(Utc::now()),
     );
     profile.scenario_history_mut().record_completion(
         &sid("003"),
         100,
         50,
-        crate::time::Moment::local(Utc::now()),
+        crate::testing::moment(Utc::now()),
     );
 
     let mut collection = ScenarioCollection::new(scenarios);
@@ -871,19 +871,19 @@ mod curriculum_stats_tests {
             &sid("001"),
             100,
             50,
-            crate::time::Moment::local(Utc::now()),
+            crate::testing::moment(Utc::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("001"),
             80,
             40,
-            crate::time::Moment::local(Utc::now()),
+            crate::testing::moment(Utc::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("001"),
             100,
             50,
-            crate::time::Moment::local(Utc::now()),
+            crate::testing::moment(Utc::now()),
         );
 
         let stats = collection.curriculum_stats(&profile);
@@ -923,13 +923,13 @@ mod curriculum_stats_tests {
             &sid("001"),
             100,
             50,
-            crate::time::Moment::local(Utc::now()),
+            crate::testing::moment(Utc::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("002"),
             50,
             25,
-            crate::time::Moment::local(Utc::now()),
+            crate::testing::moment(Utc::now()),
         );
 
         let stats = collection.curriculum_stats(&profile);
@@ -982,7 +982,7 @@ mod curriculum_stats_tests {
             &sid("001"),
             100,
             50,
-            crate::time::Moment::local(Utc::now()),
+            crate::testing::moment(Utc::now()),
         );
 
         assert_eq!(
@@ -1006,13 +1006,13 @@ mod curriculum_stats_tests {
             &sid("001"),
             100,
             50,
-            crate::time::Moment::local(Utc::now()),
+            crate::testing::moment(Utc::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("002"),
             100,
             50,
-            crate::time::Moment::local(Utc::now()),
+            crate::testing::moment(Utc::now()),
         );
 
         assert!(!collection.is_curriculum_complete(&profile));
@@ -1026,19 +1026,19 @@ mod curriculum_stats_tests {
             &sid("001"),
             100,
             50,
-            crate::time::Moment::local(Utc::now()),
+            crate::testing::moment(Utc::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("002"),
             100,
             50,
-            crate::time::Moment::local(Utc::now()),
+            crate::testing::moment(Utc::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("003"),
             100,
             50,
-            crate::time::Moment::local(Utc::now()),
+            crate::testing::moment(Utc::now()),
         );
 
         assert!(collection.is_curriculum_complete(&profile));

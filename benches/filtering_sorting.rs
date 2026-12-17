@@ -108,7 +108,10 @@ fn create_profile_with_completions(scenario_ids: &[ScenarioId]) -> UserProfile {
                 scenario_id,
                 100,
                 50,
-                helix_trainer::time::Moment::local(chrono::Utc::now()),
+                helix_trainer::time::Moment::new(
+                    chrono::DateTime::UNIX_EPOCH,
+                    helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)),
+                ),
             );
         }
     }

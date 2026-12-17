@@ -362,7 +362,7 @@ fn test_streak_increments_next_day_after_live_quest_completion() {
 
     let now = state.progress.now();
     let change =
-        StreakManager::update_streak(&mut state.progress.profile, crate::time::Moment::local(now));
+        StreakManager::update_streak(&mut state.progress.profile, crate::testing::moment(now));
 
     assert_eq!(
         change,

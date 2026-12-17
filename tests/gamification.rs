@@ -7,6 +7,12 @@ use std::assert_matches;
 use std::time::Duration;
 use tempfile::TempDir;
 
+/// `instant` in a fixed zero-offset zone, independent of the machine's `TZ`.
+fn moment(instant: chrono::DateTime<chrono::Utc>) -> helix_trainer::time::Moment {
+    let zone = helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc));
+    helix_trainer::time::Moment::new(instant, zone)
+}
+
 fn ncmd(raw: &str) -> helix_trainer::ids::NormalizedCommand {
     helix_trainer::ids::NormalizedCommand::from_raw(raw).expect("valid command fixture")
 }
@@ -45,12 +51,9 @@ fn test_complete_user_flow() {
     let registry = test_registry();
 
     // Day 1: Generate quests
-    let mut quests = QuestGenerator::generate_quests(
-        &profile,
-        &registry,
-        helix_trainer::time::Moment::local(chrono::Utc::now()).day(),
-    )
-    .quests;
+    let mut quests =
+        QuestGenerator::generate_quests(&profile, &registry, moment(chrono::Utc::now()).day())
+            .quests;
     assert_eq!(quests.len(), 3); // Beginner gets 3 quests
 
     // Complete a command quest
@@ -78,10 +81,7 @@ fn test_complete_user_flow() {
     }
 
     // Update streak
-    let change = StreakManager::update_streak(
-        &mut profile,
-        helix_trainer::time::Moment::local(chrono::Utc::now()),
-    );
+    let change = StreakManager::update_streak(&mut profile, moment(chrono::Utc::now()));
     assert_matches!(
         change,
         StreakChange::Continued | StreakChange::Incremented { .. }
@@ -122,28 +122,19 @@ fn test_quest_generation_adapts_to_level() {
 
     // Level 1: Easy quests
     let mut profile = UserProfile::new();
-    let quests = QuestGenerator::generate_quests(
-        &profile,
-        &registry,
-        helix_trainer::time::Moment::local(chrono::Utc::now()).day(),
-    )
-    .quests;
+    let quests =
+        QuestGenerator::generate_quests(&profile, &registry, moment(chrono::Utc::now()).day())
+            .quests;
     assert_eq!(quests.len(), 3);
     profile.set_total_xp(helix_trainer::gamification::XPCalculator::xp_for_level(10));
-    let quests = QuestGenerator::generate_quests(
-        &profile,
-        &registry,
-        helix_trainer::time::Moment::local(chrono::Utc::now()).day(),
-    )
-    .quests;
+    let quests =
+        QuestGenerator::generate_quests(&profile, &registry, moment(chrono::Utc::now()).day())
+            .quests;
     assert_eq!(quests.len(), 4);
     profile.set_total_xp(helix_trainer::gamification::XPCalculator::xp_for_level(20));
-    let quests = QuestGenerator::generate_quests(
-        &profile,
-        &registry,
-        helix_trainer::time::Moment::local(chrono::Utc::now()).day(),
-    )
-    .quests;
+    let quests =
+        QuestGenerator::generate_quests(&profile, &registry, moment(chrono::Utc::now()).day())
+            .quests;
     assert_eq!(quests.len(), 4); // 1 medium + 2 hard + 1 exploration
 }
 
@@ -170,7 +161,7 @@ fn test_quest_type_variations() {
     let registry = test_registry();
 
     // Generate multiple times and check variety
-    let today = helix_trainer::time::Moment::local(chrono::Utc::now()).day();
+    let today = moment(chrono::Utc::now()).day();
     let quests1 = QuestGenerator::generate_quests(&profile, &registry, today).quests;
     let quests2 = QuestGenerator::generate_quests(&profile, &registry, today).quests;
 
@@ -224,10 +215,7 @@ fn test_streak_freeze_mechanics() {
     // Simulate missing a day
     clock.advance_days(2);
 
-    let change = StreakManager::update_streak(
-        &mut profile,
-        helix_trainer::time::Moment::local(clock.now()),
-    );
+    let change = StreakManager::update_streak(&mut profile, moment(clock.now()));
     assert_eq!(change, StreakChange::Protected);
     assert_eq!(profile.current_streak(), 10); // Preserved
     assert!(!profile.streak_freeze_available()); // Used up
@@ -501,20 +489,14 @@ fn test_longest_streak_tracking() {
     // Increment streak
     push_rewarded_quest(&mut profile, "test");
     clock.advance_days(1);
-    StreakManager::update_streak(
-        &mut profile,
-        helix_trainer::time::Moment::local(clock.now()),
-    );
+    StreakManager::update_streak(&mut profile, moment(clock.now()));
 
     assert_eq!(profile.current_streak(), 6);
     assert_eq!(profile.longest_streak(), 6);
 
     // Break streak
     clock.advance_days(2);
-    StreakManager::update_streak(
-        &mut profile,
-        helix_trainer::time::Moment::local(clock.now()),
-    );
+    StreakManager::update_streak(&mut profile, moment(clock.now()));
 
     assert_eq!(profile.current_streak(), 0);
     assert_eq!(profile.longest_streak(), 6); // Preserved

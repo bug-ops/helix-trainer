@@ -17,6 +17,12 @@ use serde_json::{Value, json};
 use std::fmt::Write as _;
 use std::time::Duration;
 
+/// `instant` in a fixed zero-offset zone, independent of the machine's `TZ`.
+fn moment(instant: chrono::DateTime<chrono::Utc>) -> helix_trainer::time::Moment {
+    let zone = helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc));
+    helix_trainer::time::Moment::new(instant, zone)
+}
+
 const PERFORMANCE_FIXTURE: &str = include_str!("fixtures/fsrs6_profile_performance.json");
 
 fn base_profile() -> UserProfile {
@@ -30,18 +36,13 @@ fn base_profile() -> UserProfile {
         &ScenarioId::parse("delete_line_001").unwrap(),
         100,
         50,
-        helix_trainer::time::Moment::local(now),
+        moment(now),
     );
     profile.unlock_achievement(AchievementId::FirstPerfect);
     profile.set_performance_data(serde_json::from_str(PERFORMANCE_FIXTURE).unwrap());
     let registry = QuestTemplateRegistry::from_embedded("en").unwrap();
     profile.set_daily_quests(
-        QuestGenerator::generate_quests(
-            &profile,
-            &registry,
-            helix_trainer::time::Moment::local(now).day(),
-        )
-        .quests,
+        QuestGenerator::generate_quests(&profile, &registry, moment(now).day()).quests,
     );
     profile
 }
@@ -151,26 +152,17 @@ fn exercise_consumers(mut profile: UserProfile, clock_selector: usize) {
     );
 
     let id = ScenarioId::parse("delete_line_001").unwrap();
-    profile.scenario_history_mut().record_completion(
-        &id,
-        u32::MAX,
-        u64::MAX,
-        helix_trainer::time::Moment::local(now),
-    );
-    profile.scenario_history_mut().record_completion(
-        &id,
-        100,
-        u64::MAX,
-        helix_trainer::time::Moment::local(now),
-    );
+    profile
+        .scenario_history_mut()
+        .record_completion(&id, u32::MAX, u64::MAX, moment(now));
+    profile
+        .scenario_history_mut()
+        .record_completion(&id, 100, u64::MAX, moment(now));
 
-    StreakManager::update_streak(&mut profile, helix_trainer::time::Moment::local(now));
+    StreakManager::update_streak(&mut profile, moment(now));
     AchievementEngine::check_and_unlock(&mut profile, &tracker);
-    let generated = QuestGenerator::generate_quests(
-        &profile,
-        &registry,
-        helix_trainer::time::Moment::local(chrono::Utc::now()).day(),
-    );
+    let generated =
+        QuestGenerator::generate_quests(&profile, &registry, moment(chrono::Utc::now()).day());
     assert!(!generated.quests.is_empty());
     assert_eq!(
         generated.unfilled_slots, 0,

@@ -75,7 +75,7 @@ impl StreakManager {
     /// // Simulate next day activity
     /// let tomorrow = today + Duration::days(1);
     ///
-    /// let change = StreakManager::update_streak(&mut profile, helix_trainer::time::Moment::local(tomorrow));
+    /// let change = StreakManager::update_streak(&mut profile, helix_trainer::time::Moment::new(tomorrow, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc))));
     /// assert_eq!(change, StreakChange::Incremented { new_streak: 6 });
     /// assert_eq!(profile.current_streak(), 6);
     /// ```

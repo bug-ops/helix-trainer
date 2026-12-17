@@ -462,7 +462,7 @@ mod tests {
             &sid("test_scenario"),
             100,
             50,
-            crate::time::Moment::local(Utc::now()),
+            crate::testing::moment(Utc::now()),
         );
 
         // First completion gets full XP (no penalty)
@@ -484,7 +484,7 @@ mod tests {
                 &sid("test_scenario"),
                 100,
                 50,
-                crate::time::Moment::local(Utc::now()),
+                crate::testing::moment(Utc::now()),
             );
         }
 

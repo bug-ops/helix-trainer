@@ -40,6 +40,7 @@ use crate::config::json_store::QuarantineError;
 use crate::config::{CursorRange, CursorSpec, Pos};
 use crate::gamification::{PreviousCopy, QuarantineOutcome};
 use crate::ids::{CommandId, NormalizedCommand, QuestId, ScenarioId};
+use crate::time::{Moment, Zone};
 use crate::ui::state::Quarantine;
 
 /// A single-cursor [`CursorSpec`] at `(row, col)`, panicking on an out-of-range fixture.
@@ -62,10 +63,17 @@ fn pos(row: usize, col: usize) -> Pos {
     Pos::try_from([row, col]).expect("valid position fixture")
 }
 
-/// The player's current day in the system's local zone.
+/// `instant` in a fixed zero-offset zone, so tests do not depend on the machine's `TZ`.
+#[must_use]
+pub fn moment(instant: chrono::DateTime<chrono::Utc>) -> Moment {
+    use chrono::Offset;
+    Moment::new(instant, Zone::Fixed(chrono::Utc.fix()))
+}
+
+/// The current day in the fixed zone of [`moment`].
 #[must_use]
 pub fn today() -> crate::time::PlayerDay {
-    crate::time::Moment::local(chrono::Utc::now()).day()
+    moment(chrono::Utc::now()).day()
 }
 
 /// An easy quest with an explicit XP reward, for tests that assert exact XP.

@@ -36,13 +36,12 @@ use super::ChallengeConfig;
 /// # Examples
 ///
 /// ```
-/// use chrono::Utc;
+/// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
 /// use helix_trainer::config::ScenarioLoader;
 /// use helix_trainer::minigame::{ChallengeConfig, select_challenge_scenarios};
-/// use helix_trainer::time::Moment;
 ///
 /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
-/// let config = ChallengeConfig::for_date(Moment::local(Utc::now()).day());
+/// let config = ChallengeConfig::for_date(now.day());
 /// let selected = select_challenge_scenarios(&scenarios, &config);
 /// assert_eq!(selected.len(), 10);
 /// # Ok::<(), helix_trainer::error::UserError>(())

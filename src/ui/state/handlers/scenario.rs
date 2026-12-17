@@ -1873,7 +1873,7 @@ mod tests {
                     &sid(id),
                     100,
                     50,
-                    crate::time::Moment::local(chrono::Utc::now()),
+                    crate::testing::moment(chrono::Utc::now()),
                 );
         }
         let results_data = create_results_data_with_index(Some(2));
@@ -1913,7 +1913,7 @@ mod tests {
                     &sid(id),
                     100,
                     50,
-                    crate::time::Moment::local(chrono::Utc::now()),
+                    crate::testing::moment(chrono::Utc::now()),
                 );
         }
         let results_data = create_results_data_with_index(Some(2));
@@ -2033,7 +2033,7 @@ mod tests {
             &sid("a"),
             100,
             50,
-            crate::time::Moment::local(now),
+            crate::testing::moment(now),
         );
         assert_eq!(journey_days(&profile), 0);
     }
@@ -2054,14 +2054,14 @@ mod tests {
             &sid("a"),
             100,
             50,
-            crate::time::Moment::local(day_ten),
+            crate::testing::moment(day_ten),
         );
         // Clock jumped backwards for the second attempt on the same scenario.
         profile.scenario_history_mut().record_completion(
             &sid("a"),
             100,
             50,
-            crate::time::Moment::local(day_one),
+            crate::testing::moment(day_one),
         );
         assert_eq!(journey_days(&profile), 0);
     }
@@ -2077,13 +2077,13 @@ mod tests {
             &sid("a"),
             100,
             50,
-            crate::time::Moment::local(day_one),
+            crate::testing::moment(day_one),
         );
         profile.scenario_history_mut().record_completion(
             &sid("b"),
             100,
             50,
-            crate::time::Moment::local(day_four),
+            crate::testing::moment(day_four),
         );
         assert_eq!(journey_days(&profile), 3);
     }

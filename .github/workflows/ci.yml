@@ -95,6 +95,13 @@ jobs:
       - name: Run tests
         run: cargo nextest run --workspace --all-features --lib --bins --tests --verbose
 
+      # UTC runners never cross a local day boundary; UTC+14 does for most of the day
+      - name: Run day-boundary tests in a far-east time zone
+        if: matrix.os == 'ubuntu-latest'
+        env:
+          TZ: Pacific/Kiritimati
+        run: cargo nextest run --workspace --all-features --lib --bins learning gamification data_handling
+
       - name: Run doc tests
         if: matrix.os == 'ubuntu-latest'
         run: cargo test --doc --verbose

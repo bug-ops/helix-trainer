@@ -471,7 +471,7 @@ impl ScenarioCollection {
     /// # Examples
     ///
     /// ```
-    /// use chrono::Utc;
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
     /// use helix_trainer::config::{
     ///     CursorSpec, Pos, Scenario, ScenarioMetadata, ScoringConfig, Setup, Solution,
     ///     TargetState,
@@ -503,7 +503,7 @@ impl ScenarioCollection {
     /// let mut profile = UserProfile::new();
     /// assert_eq!(collection.completed_count(&profile), 0);
     ///
-    /// profile.scenario_history_mut().record_completion(&ScenarioId::parse("s1").unwrap(), 100, 50, helix_trainer::time::Moment::local(Utc::now()));
+    /// profile.scenario_history_mut().record_completion(&ScenarioId::parse("s1").unwrap(), 100, 50, now);
     /// assert_eq!(collection.completed_count(&profile), 1);
     /// ```
     pub fn completed_count(&self, profile: &UserProfile) -> usize {
@@ -521,7 +521,7 @@ impl ScenarioCollection {
     /// # Examples
     ///
     /// ```
-    /// use chrono::Utc;
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
     /// use helix_trainer::config::{
     ///     CursorSpec, Pos, Scenario, ScenarioMetadata, ScoringConfig, Setup, Solution,
     ///     TargetState,
@@ -553,7 +553,7 @@ impl ScenarioCollection {
     /// let mut profile = UserProfile::new();
     /// assert!(!collection.is_curriculum_complete(&profile));
     ///
-    /// profile.scenario_history_mut().record_completion(&ScenarioId::parse("s1").unwrap(), 100, 50, helix_trainer::time::Moment::local(Utc::now()));
+    /// profile.scenario_history_mut().record_completion(&ScenarioId::parse("s1").unwrap(), 100, 50, now);
     /// assert!(collection.is_curriculum_complete(&profile));
     ///
     /// // An empty collection is never complete, even with no scenarios to finish.
@@ -575,7 +575,7 @@ impl ScenarioCollection {
     /// # Examples
     ///
     /// ```
-    /// use chrono::Utc;
+    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
     /// use helix_trainer::config::{
     ///     CursorSpec, Pos, Scenario, ScenarioCategory, ScenarioMetadata,
     ///     ScoringConfig, Setup, Solution, TargetState,
@@ -606,7 +606,7 @@ impl ScenarioCollection {
     ///
     /// let collection = ScenarioCollection::new(vec![scenario]);
     /// let mut profile = UserProfile::new();
-    /// profile.scenario_history_mut().record_completion(&ScenarioId::parse("s1").unwrap(), 100, 50, helix_trainer::time::Moment::local(Utc::now()));
+    /// profile.scenario_history_mut().record_completion(&ScenarioId::parse("s1").unwrap(), 100, 50, now);
     ///
     /// let stats = collection.curriculum_stats(&profile);
     /// assert_eq!(stats.total, 1);

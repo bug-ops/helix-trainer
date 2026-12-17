@@ -22,6 +22,12 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// How long a data-loss-risk or setup warning stays visible.
+///
+/// Longer than the default: these report possible silent data loss or missing content,
+/// and the user needs time to notice and act.
+pub const WARNING_NOTIFICATION_DURATION: Duration = Duration::from_secs(8);
+
 /// The startup notification for how the keymap resolved, or `None` when the keymap
 /// is disabled and there is nothing to tell.
 ///

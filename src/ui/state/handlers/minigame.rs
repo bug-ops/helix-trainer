@@ -18,6 +18,7 @@ use crate::minigame::MiniGameSession;
 use crate::sound::SoundEffect;
 use crate::ui::notification::{Notification, NotificationType};
 use crate::ui::state::Effect;
+use crate::ui::state::run_daily_checkpoint;
 use crate::ui::state::{
     AppState, GameState, HandlerContext, HandlerOutcome, InputStateAccess, MiniGameData,
     ModeSelectionData, QuestEvent, TypedScreen,
@@ -100,14 +101,6 @@ fn execute_minigame_command(
         SessionInput::Insert(input) => session.apply_insert(input)?,
     }
 
-    // Only a typed Normal-mode command counts as command practice; Insert-mode text does not.
-    let mut quest_award = QuestXpAward::default();
-    if let SessionInput::Command(command) = input
-        && let Some(normalized) = quest_command(command)
-    {
-        quest_award.absorb(apply_quest_event(state, QuestEvent::CommandExecuted(normalized)).award);
-    }
-
     // Re-borrow session after state modification
     let Some(session) = state
         .screen
@@ -129,6 +122,20 @@ fn execute_minigame_command(
                 CompletionRecord::new(scenario.scenario(), scenario.actions(), scenario.elapsed());
             (record, session.stats().streak())
         });
+    // A solved scenario starts a new day before any of its quest events
+    if solved.is_some() {
+        let now = state.progress.moment();
+        run_daily_checkpoint(state, now);
+    }
+
+    // Only a typed Normal-mode command counts as command practice; Insert-mode text does not.
+    let mut quest_award = QuestXpAward::default();
+    if let SessionInput::Command(command) = input
+        && let Some(normalized) = quest_command(command)
+    {
+        quest_award.absorb(apply_quest_event(state, QuestEvent::CommandExecuted(normalized)).award);
+    }
+
     if let Some((record, current_streak)) = solved {
         // Play success sound
         state
@@ -186,7 +193,7 @@ fn execute_minigame_command(
 
     // Each `add_xp` call only reports whether *that* call crossed a level boundary, so
     // OR the scenario-completion and quest-completion outcomes together (mirrors the
-    // training-mode path in `ScenarioCompletionService::record`). Unlike that training-mode
+    // training-mode path in `finish_completion`). Unlike that training-mode
     // path, this doesn't pair the notification with `save_immediate()` - arcade only
     // persists at game over, so a mid-session level-up is not durable until then.
     let leveled_up = scenario_leveled_up || quest_award.leveled_up;

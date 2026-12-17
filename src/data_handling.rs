@@ -3,27 +3,20 @@
 //! Processes messages from background data loaders and updates app state.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use helix_trainer::{
     async_state::DataLoadMessage,
     game::ScenarioCollection,
     gamification::{
-        AchievementEngine, LockStatus, QuarantineOutcome, QuestGenerator, QuestRegistrySlot,
-        StreakChange, StreakManager, UserProfile,
+        AchievementEngine, LockStatus, QuarantineOutcome, QuestRegistrySlot, UserProfile,
     },
     learning::PerformanceTracker,
     security::error_chain,
-    time::Moment,
-    ui::{AppState, Notification, NotificationType, ProfileBackup, state::Quarantine},
+    ui::{
+        AppState, Notification, NotificationType, ProfileBackup, WARNING_NOTIFICATION_DURATION,
+        state::{Quarantine, run_daily_checkpoint},
+    },
 };
-
-/// How long a data-loss-risk warning notification stays visible.
-///
-/// Longer than the default notification duration (3s) since these warn
-/// about possible silent data loss, not a routine gameplay event, and the
-/// user needs time to notice and act on it.
-const WARNING_NOTIFICATION_DURATION: Duration = Duration::from_secs(8);
 
 /// Short popup text for a failed profile load; the persistent banner (see
 /// `ui::render`) carries the backup location.
@@ -39,51 +32,6 @@ fn profile_backup(backup: &QuarantineOutcome) -> ProfileBackup {
 /// Carries no error detail: paths and OS messages go to the log, not the screen.
 fn save_failed_notification() -> Notification {
     Notification::with_duration(NotificationType::SaveFailed, WARNING_NOTIFICATION_DURATION)
-}
-
-/// Check if daily quests should be refreshed
-///
-/// Returns true if the player's current day is strictly after the day of the last quest
-/// refresh; a refresh stamped on a later day (a clock or zone moved backward) is still today.
-pub fn should_refresh_quests(profile: &UserProfile, now: &Moment) -> bool {
-    now.day() > now.day_of(profile.last_quest_refresh())
-}
-
-/// Regenerate the daily quests when a new day began or none exist.
-///
-/// Waits (does nothing) while the profile is not saveable or the quest
-/// registry is still loading; whichever of the profile and the registry
-/// arrives last triggers the refresh. A registry that is unavailable or lacks
-/// templates leaves quest slots empty and raises one warning, never a panic.
-fn refresh_daily_quests_if_due(state: &mut AppState) {
-    if !state.progress.persistence().is_writable() {
-        return;
-    }
-    let now = state.progress.moment();
-    if !should_refresh_quests(&state.progress.profile, &now)
-        && !state.progress.profile.daily_quests().is_empty()
-    {
-        return;
-    }
-    let Some(registry) = state.progress.quest_registry.resolved() else {
-        tracing::debug!("Daily quest refresh deferred until the quest registry loads");
-        return;
-    };
-
-    tracing::info!("Refreshing daily quests for new day");
-    state.progress.profile.reset_daily_quests(now.instant());
-    let generation = QuestGenerator::generate_quests(&state.progress.profile, &registry, now.day());
-    state.progress.profile.set_daily_quests(generation.quests);
-    if generation.unfilled_slots > 0 {
-        tracing::warn!(
-            unfilled = generation.unfilled_slots,
-            "Quest templates missing; daily quests incomplete"
-        );
-        state.ui.notifications.push(Notification::with_duration(
-            NotificationType::QuestTemplatesMissing,
-            WARNING_NOTIFICATION_DURATION,
-        ));
-    }
 }
 
 /// Installs a loaded profile as the session profile.
@@ -159,10 +107,6 @@ fn warn_keymap_fingerprint_mismatch(state: &mut AppState) {
 ///
 /// Processes async loading results and updates app state accordingly.
 /// Handles scenarios, profiles, quest registry, and save confirmations.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one flat sequence of steps; splitting would only add indirection"
-)]
 pub fn handle_data_message(state: &mut AppState, msg: DataLoadMessage) {
     match msg {
         DataLoadMessage::ScenariosReady(scenarios) => {
@@ -176,38 +120,10 @@ pub fn handle_data_message(state: &mut AppState, msg: DataLoadMessage) {
         }
 
         DataLoadMessage::ProfileReady(profile) => {
-            // Single `now` read shared by every day-boundary decision below (streak,
-            // quest refresh, daily reset). Previously each check called Utc::now()
-            // independently, which could straddle a midnight boundary; this also fixes
-            // a latent race where the streak and quest-refresh checks could disagree
-            // about what day it is.
+            // One `now` for the load clamp and the day-boundary checkpoint
             let now = state.progress.moment();
-
-            // Update streak and refresh quests if needed
             let mut updated_profile = profile;
             updated_profile.clamp_future_days(&now);
-            let streak_change = StreakManager::update_streak(&mut updated_profile, now);
-            tracing::debug!("Streak status: {:?}", streak_change);
-            match streak_change {
-                StreakChange::Protected => {
-                    state
-                        .ui
-                        .notifications
-                        .push(Notification::new(NotificationType::StreakFreezeUsed));
-                }
-                StreakChange::Broken {
-                    was_streak,
-                    freeze_could_not_cover_gap,
-                } if was_streak > 0 => {
-                    state.ui.notifications.push(Notification::new(
-                        NotificationType::StreakBroken {
-                            was_streak,
-                            freeze_could_not_cover_gap,
-                        },
-                    ));
-                }
-                _ => {}
-            }
 
             state.progress.performance_tracker = PerformanceTracker::from_stats_with_clock(
                 updated_profile.performance_data().clone(),
@@ -216,7 +132,7 @@ pub fn handle_data_message(state: &mut AppState, msg: DataLoadMessage) {
             install_profile(state, updated_profile);
             state.progress.mark_profile_loaded();
 
-            refresh_daily_quests_if_due(state);
+            run_daily_checkpoint(state, now);
 
             warn_keymap_fingerprint_mismatch(state);
 
@@ -274,13 +190,15 @@ pub fn handle_data_message(state: &mut AppState, msg: DataLoadMessage) {
         DataLoadMessage::QuestRegistryReady(registry) => {
             tracing::debug!(templates = registry.len(), "Quest registry loaded");
             state.progress.quest_registry = QuestRegistrySlot::Ready(Arc::new(registry));
-            refresh_daily_quests_if_due(state);
+            let now = state.progress.moment();
+            run_daily_checkpoint(state, now);
         }
 
         DataLoadMessage::QuestRegistryError(err) => {
             tracing::error!(error = %error_chain(&err), "Failed to load quest registry");
             state.progress.quest_registry = QuestRegistrySlot::Unavailable;
-            refresh_daily_quests_if_due(state);
+            let now = state.progress.moment();
+            run_daily_checkpoint(state, now);
         }
 
         DataLoadMessage::ProfileSaved => {
@@ -387,35 +305,6 @@ mod tests {
             },
             metadata: ScenarioMetadata::default(),
         }
-    }
-
-    /// #660: quests refresh at the player's local midnight (UTC+9: not at 09:00 local).
-    #[test]
-    fn quests_refresh_at_local_midnight_east_of_utc() {
-        use helix_trainer::time::{Clock, FakeClock};
-
-        let clock = FakeClock::at_offset("2026-01-14T23:00:00Z", 9); // 08:00 local the 15th
-        let mut profile = UserProfile::new_at(clock.now());
-        profile.set_last_quest_refresh(clock.now());
-
-        clock.advance(chrono::Duration::minutes(90)); // 09:30 local, the next UTC date
-        assert!(!should_refresh_quests(&profile, &clock.moment()));
-
-        clock.advance(chrono::Duration::hours(15)); // 00:30 local the 16th
-        assert!(should_refresh_quests(&profile, &clock.moment()));
-    }
-
-    /// FR-007: east, west, east on one real day refreshes at most once.
-    #[test]
-    fn quests_do_not_refresh_again_when_the_zone_moves_west() {
-        use helix_trainer::time::{Clock, FakeClock};
-
-        let clock = FakeClock::at_offset("2026-01-15T20:00:00Z", 9); // the 16th, local
-        let mut profile = UserProfile::new_at(clock.now());
-        profile.set_last_quest_refresh(clock.now());
-        clock.set_utc_offset_hours(-8); // the 15th, local
-
-        assert!(!should_refresh_quests(&profile, &clock.moment()));
     }
 
     #[test]

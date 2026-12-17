@@ -322,7 +322,7 @@ fn test_quest_completion_populates_completed_quests_today() {
 /// Regression test for #267: the streak can now increment on the next session because
 /// `completed_quests_today` was populated by a live quest completion the day before.
 #[test]
-fn test_streak_increments_next_day_after_live_quest_completion() {
+fn test_live_quest_completion_counts_the_day_at_once_and_only_once() {
     use crate::gamification::UserProfile;
     use crate::testing::TestAppStateBuilder;
     use crate::time::{Clock, FakeClock};
@@ -356,19 +356,50 @@ fn test_streak_increments_next_day_after_live_quest_completion() {
     )
     .unwrap();
 
-    // Advance the injected clock to the next day, as the next session's load would see it,
-    // instead of backdating `last_activity` directly.
-    clock.advance_days(1);
+    assert_eq!(state.progress.profile.current_streak(), 4);
 
+    clock.advance_days(1);
     let now = state.progress.now();
     let change =
         StreakManager::update_streak(&mut state.progress.profile, crate::testing::moment(now));
 
-    assert_eq!(
-        change,
-        crate::gamification::StreakChange::Incremented { new_streak: 4 }
-    );
+    assert_eq!(change, crate::gamification::StreakChange::Continued);
     assert_eq!(state.progress.profile.current_streak(), 4);
+}
+
+#[test]
+fn test_quest_completed_after_idle_days_settles_the_gap_before_counting() {
+    use crate::gamification::UserProfile;
+    use crate::testing::TestAppStateBuilder;
+    use crate::time::{Clock, FakeClock};
+    use std::sync::Arc;
+
+    let clock = Arc::new(FakeClock::at("2026-01-15T12:00:00Z"));
+    let mut state = TestAppStateBuilder::new()
+        .scenario(create_test_scenario())
+        .profile(UserProfile::new_at(clock.now()))
+        .with_clock(clock.clone())
+        .build();
+    state.progress.mark_profile_loaded();
+    state.progress.profile.set_current_streak(3);
+    state.progress.profile.push_daily_quest(Quest::new(
+        qid("test_quest"),
+        QuestType::CommandPractice {
+            command: ncmd("x"),
+            target: 1,
+            current: 0,
+        },
+        QuestDifficulty::Easy,
+    ));
+    clock.advance_days(10);
+
+    update(
+        &mut state,
+        Message::UpdateQuestProgress(QuestEvent::CommandExecuted(ncmd("x"))),
+    )
+    .unwrap();
+
+    assert_eq!(state.progress.profile.current_streak(), 1);
 }
 
 /// Regression test for #257: completing *all* of today's daily quests through the live

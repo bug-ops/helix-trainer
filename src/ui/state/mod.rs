@@ -34,6 +34,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
+mod daily;
+pub use daily::run_daily_checkpoint;
+
 // Message handlers in separate modules
 mod handlers;
 
@@ -636,7 +639,13 @@ fn run_with_context<R: IntoHandlerResult>(
 /// If it's Stay, do nothing.
 fn apply_outcome(state: &mut AppState, outcome: HandlerOutcome) {
     if let HandlerOutcome::Transition(boxed_screen) = outcome {
+        let entered_mode_selection = matches!(*boxed_screen, TypedScreen::ModeSelection(_))
+            && !matches!(state.screen, TypedScreen::ModeSelection(_));
         state.screen = *boxed_screen;
+        if entered_mode_selection {
+            let now = state.progress.moment();
+            run_daily_checkpoint(state, now);
+        }
     }
 }
 

@@ -7,6 +7,7 @@ use crate::helix::normal_command::NormalCommand;
 use crate::ids::{NormalizedCommand, QuestId, ScenarioId};
 use crate::ui::notification::{Notification, NotificationType};
 use crate::ui::state::QuestBonus;
+use crate::ui::state::run_daily_checkpoint;
 use crate::ui::state::{AppState, QuestEvent, QuestProgressChange};
 use crate::ui::text;
 use std::collections::HashMap;
@@ -217,6 +218,12 @@ pub(crate) fn handle_update_quest_progress(state: &mut AppState, event: QuestEve
 /// Update quest progress for one event and return what changed so callers can hand it
 /// on by value.
 pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> QuestUpdate {
+    // A session left open over days settles the gap and takes the new quests first
+    let now = state.progress.moment();
+    if now.day() > now.day_of(state.progress.profile.last_activity()) {
+        run_daily_checkpoint(state, now);
+    }
+
     let mut changes = Vec::new();
 
     // Snapshot progress BEFORE updates
@@ -253,6 +260,10 @@ pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> Ques
                 });
             }
         }
+    }
+
+    if !completed.is_empty() {
+        StreakManager::record_quest_day(&mut state.progress.profile, now.day());
     }
 
     // Award XP for newly completed quests, keeping the breakdown and level-up outcome

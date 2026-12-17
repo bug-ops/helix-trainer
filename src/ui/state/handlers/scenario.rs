@@ -14,6 +14,7 @@ use crate::learning::Analytics;
 use crate::security::error_chain;
 use crate::ui::notification::{Notification, NotificationType};
 use crate::ui::state::Effect;
+use crate::ui::state::run_daily_checkpoint;
 use crate::ui::state::{
     AppState, CompletedTask, EndGameSummaryData, HandlerContext, HandlerOutcome, MenuData,
     NextStep, QuestEvent, ResultsData, TaskData, TaskSession, TypedScreen, XPBreakdown,
@@ -117,7 +118,10 @@ pub(crate) fn handle_complete_scenario(state: &mut AppState) -> HandlerOutcome {
     let scenario_id = feedback.scenario_id.clone();
     let duration = feedback.duration;
 
-    // Update quest progress
+    // A session left open across midnight starts the new day before its quest events
+    let now = state.progress.moment();
+    run_daily_checkpoint(state, now);
+
     let quest_update = apply_quest_event(
         state,
         QuestEvent::ScenarioCompleted {
@@ -134,7 +138,6 @@ pub(crate) fn handle_complete_scenario(state: &mut AppState) -> HandlerOutcome {
         &state.config,
     );
 
-    let now = ctx.progress.moment();
     let first_of_day = ctx.progress.profile.training_bonus(now.day());
     ctx.progress.profile.claim_training_bonus(now.day());
     let xp = ScenarioCompletionService::calculate_xp_components(&feedback, first_of_day);

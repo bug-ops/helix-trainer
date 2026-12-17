@@ -96,6 +96,10 @@ pub struct UserProfile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_training_bonus_day: Option<PlayerDay>,
 
+    /// Last player day counted into the streak; only moves forward
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) last_streak_day: Option<PlayerDay>,
+
     /// Streak freeze available (protects from one missed day)
     pub(super) streak_freeze_available: bool,
 
@@ -217,6 +221,7 @@ impl UserProfile {
             last_quest_refresh: now,
             legacy_rewarded_quests: HashSet::new(),
             last_training_bonus_day: None,
+            last_streak_day: None,
             streak_freeze_available: false,
             scenarios_completed: 0,
             perfect_scenarios: 0,
@@ -676,6 +681,7 @@ impl UserProfile {
         self.last_training_bonus_day = self
             .last_training_bonus_day
             .map(|day| day.clamp_ahead(today));
+        self.last_streak_day = self.last_streak_day.map(|day| day.clamp_ahead(today));
         self.challenge_progress.clamp_future_day(today);
         self.scenario_history.clamp_future_days(today);
     }

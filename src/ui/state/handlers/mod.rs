@@ -5,7 +5,7 @@
 
 use crate::game::services::CompletionEvent;
 use crate::ids::CommandId;
-use crate::learning::{MasteryLevel, ProgressionTier};
+use crate::learning::MasteryLevel;
 use crate::ui::notification::{Notification, NotificationType};
 use crate::ui::state::UIState;
 
@@ -61,8 +61,8 @@ fn notify_progress(
     for (command, new_level) in mastery_changes {
         ui.notifications
             .push(Notification::new(NotificationType::MasteryLevelUp {
-                command: command.into_string(),
-                new_level: new_level.name().to_string(),
+                command,
+                new_level,
             }));
     }
     for event in achievements {

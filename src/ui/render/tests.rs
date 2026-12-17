@@ -967,8 +967,8 @@ mod popup_tests {
             .ui
             .notifications
             .push(Notification::new(NotificationType::MasteryLevelUp {
-                command: "dd".to_string(),
-                new_level: "Intermediate".to_string(),
+                command: crate::testing::cid("x"),
+                new_level: crate::learning::MasteryLevel::Intermediate,
             }));
 
         terminal

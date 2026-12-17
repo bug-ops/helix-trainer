@@ -14,7 +14,9 @@ use crate::constants::{
 use crate::error::UserErrorKind;
 use crate::game::services::CompletionEvent;
 use crate::gamification::AchievementId;
+use crate::ids::CommandId;
 use crate::input::keymap::{KeymapStatus, StartupKeymap};
+use crate::learning::MasteryLevel;
 use crate::time::{MonotonicClock, SystemMonotonicClock};
 use crate::ui::text;
 use rust_i18n::t;
@@ -172,9 +174,9 @@ pub enum NotificationType {
     /// Command mastery level increased
     MasteryLevelUp {
         /// Command that advanced.
-        command: String,
-        /// Display name of the new level.
-        new_level: String,
+        command: CommandId,
+        /// Tier the command reached.
+        new_level: MasteryLevel,
     },
 }
 
@@ -373,9 +375,11 @@ impl Notification {
                 xp = xp_earned
             )
             .to_string(),
-            NotificationType::MasteryLevelUp { new_level, .. } => {
-                t!("notification.mastery_message", level = new_level).to_string()
-            }
+            NotificationType::MasteryLevelUp { new_level, .. } => t!(
+                "notification.mastery_message",
+                level = text::mastery_level(*new_level)
+            )
+            .to_string(),
         }
     }
 
@@ -785,10 +789,10 @@ mod tests {
         assert_eq!(review_complete.message(), "4/5 correct (+60 XP)");
 
         let mastery_up = Notification::new(NotificationType::MasteryLevelUp {
-            command: "dd".to_string(),
-            new_level: "Intermediate".to_string(),
+            command: crate::testing::cid("x"),
+            new_level: MasteryLevel::Intermediate,
         });
-        assert_eq!(mastery_up.title(), "Mastery Up: dd");
+        assert_eq!(mastery_up.title(), "Mastery Up: x");
         assert_eq!(mastery_up.message(), "Reached Intermediate level!");
     }
 
@@ -825,8 +829,8 @@ mod tests {
         assert_eq!(review_complete.color(), Color::Green);
 
         let mastery_up = Notification::new(NotificationType::MasteryLevelUp {
-            command: "w".to_string(),
-            new_level: "Advanced".to_string(),
+            command: crate::testing::cid("w"),
+            new_level: MasteryLevel::Advanced,
         });
         assert_eq!(mastery_up.color(), Color::Yellow);
     }

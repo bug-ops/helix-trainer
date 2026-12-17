@@ -9,6 +9,27 @@ use rust_i18n::t;
 use crate::error::UserErrorKind;
 use crate::gamification::{AchievementId, Quest, QuestType};
 use crate::helix::error::{CommandLineError, SimulatorError};
+use crate::learning::MasteryLevel;
+
+/// The name of a command mastery tier.
+///
+/// # Examples
+///
+/// ```
+/// use helix_trainer::learning::MasteryLevel;
+/// use helix_trainer::ui::text;
+///
+/// assert_eq!(text::mastery_level(MasteryLevel::Advanced), "Advanced");
+/// ```
+pub fn mastery_level(level: MasteryLevel) -> String {
+    match level {
+        MasteryLevel::Master => t!("mastery.master"),
+        MasteryLevel::Advanced => t!("mastery.advanced"),
+        MasteryLevel::Intermediate => t!("mastery.intermediate"),
+        MasteryLevel::Beginner => t!("mastery.beginner"),
+    }
+    .into_owned()
+}
 
 /// The text of a user-facing error, resolved from its kind.
 pub fn user_error(kind: &UserErrorKind) -> String {

@@ -283,6 +283,21 @@ impl<M: super::EditorMode> HelixSimulator<M> {
     }
 }
 
+/// Collect one edit per cursor, refusing as soon as their text alone is over
+/// the document cap, so a long indent copied to many cursors is never built.
+fn capped_edits(
+    edits: impl Iterator<Item = CursorEdit>,
+) -> Result<Vec<CursorEdit>, SimulatorError> {
+    let mut inserted = 0_usize;
+    edits
+        .map(|edit| {
+            inserted = inserted.saturating_add(edit.text.chars().count());
+            check_document_len(inserted)?;
+            Ok(edit)
+        })
+        .collect()
+}
+
 // Operations that prepare for entering insert mode (Normal mode methods)
 impl HelixSimulator<NormalMode> {
     /// Run an Insert-entering command and open its Insert session.
@@ -477,32 +492,27 @@ impl HelixSimulator<NormalMode> {
     /// `fallback`; done for every range in one transaction.
     fn insert_with_indent(&mut self, fallback: IndentFallbackPos) -> Result<(), SimulatorError> {
         let slice = self.doc.slice(..);
-        let edits = self
-            .selection
-            .ranges()
-            .iter()
-            .map(|range| {
-                let line = self.doc.char_to_line(range.cursor(slice));
-                let line_start = self.doc.line_to_char(line);
-                let line_end = line_end_char_index(&slice, line);
-                if line_end == line_start {
-                    let indent = self.start_after(line, line_start).indent;
-                    CursorEdit {
-                        plus: indent.chars().count(),
-                        text: indent,
-                        ..CursorEdit::move_to(line_start)
-                    }
-                } else {
-                    CursorEdit::move_to(match fallback {
-                        IndentFallbackPos::LineStart => slice
-                            .line(line)
-                            .first_non_whitespace_char()
-                            .map_or(line_start, |offset| line_start + offset),
-                        IndentFallbackPos::LineEnd => line_end,
-                    })
+        let edits = capped_edits(self.selection.ranges().iter().map(|range| {
+            let line = self.doc.char_to_line(range.cursor(slice));
+            let line_start = self.doc.line_to_char(line);
+            let line_end = line_end_char_index(&slice, line);
+            if line_end == line_start {
+                let indent = self.start_after(line, line_start).indent;
+                CursorEdit {
+                    plus: indent.chars().count(),
+                    text: indent,
+                    ..CursorEdit::move_to(line_start)
                 }
-            })
-            .collect();
+            } else {
+                CursorEdit::move_to(match fallback {
+                    IndentFallbackPos::LineStart => slice
+                        .line(line)
+                        .first_non_whitespace_char()
+                        .map_or(line_start, |offset| line_start + offset),
+                    IndentFallbackPos::LineEnd => line_end,
+                })
+            }
+        }))?;
         self.apply_cursor_edits(edits)
     }
 
@@ -740,11 +750,11 @@ impl HelixSimulator<InsertMode> {
         {
             return Ok(());
         }
-        let edits = self
-            .heads()
-            .into_iter()
-            .map(|head| CursorEdit::replace(head, head, text.to_string()))
-            .collect();
+        let edits = capped_edits(
+            self.heads()
+                .into_iter()
+                .map(|head| CursorEdit::replace(head, head, text.to_string())),
+        )?;
         self.apply_cursor_edits(edits)?;
         Ok(())
     }
@@ -774,11 +784,7 @@ impl HelixSimulator<InsertMode> {
 
     /// Insert a line break at every cursor the way Helix's Enter does.
     fn insert_newline(&mut self) -> Result<(), SimulatorError> {
-        let edits = self
-            .heads()
-            .into_iter()
-            .map(|head| self.newline_edit(head))
-            .collect();
+        let edits = capped_edits(self.heads().into_iter().map(|head| self.newline_edit(head)))?;
         self.apply_cursor_edits(edits)
     }
 

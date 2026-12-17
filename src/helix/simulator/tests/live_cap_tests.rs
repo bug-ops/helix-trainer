@@ -72,3 +72,27 @@ fn a_counted_paste_over_the_cap_is_refused_before_it_is_built() {
     assert_refused(&mut sim, "999p");
     assert_refused(&mut sim, "999R");
 }
+
+#[test]
+fn aligning_behind_wide_tabs_is_refused_before_the_padding_is_built() {
+    let content = format!("{}x\n{}", "\t".repeat(200_000), "x\n".repeat(400));
+    let mut sim = AnyModeSimulator::new(content);
+    run(&mut sim, &["%", "Alt-s"]);
+
+    assert_refused(&mut sim, "&");
+}
+
+#[test]
+fn enter_copying_a_long_indent_to_many_cursors_is_refused() {
+    let content = format!("{}{}\n", " ".repeat(100_000), "a ".repeat(2_000));
+    let mut sim = AnyModeSimulator::new(content.clone());
+    run(&mut sim, &["%", "s a", "i"]);
+
+    assert_eq!(
+        sim.execute_command("\n"),
+        Err(SimulatorError::DocumentTooLarge {
+            max: MAX_LIVE_DOCUMENT_CHARS
+        })
+    );
+    assert_eq!(sim.display().content(), content);
+}

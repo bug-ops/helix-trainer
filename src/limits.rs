@@ -13,7 +13,6 @@ pub(crate) const MAX_SCENARIOS_PER_FILE: usize = 100;
 pub(crate) const MAX_FILE_CONTENT_LENGTH: usize = 100_000;
 
 /// Maximum length of a document while it is being edited, in characters.
-#[expect(dead_code, reason = "enforced by the live document cap of #711")]
 pub(crate) const MAX_LIVE_DOCUMENT_CHARS: usize = 10 * MAX_FILE_CONTENT_LENGTH;
 
 /// Maximum number of hints per scenario

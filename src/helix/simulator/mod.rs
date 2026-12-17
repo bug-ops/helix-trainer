@@ -19,6 +19,7 @@ mod insert_mode;
 mod insert_session;
 mod mode;
 pub mod register_file;
+use crate::limits::MAX_LIVE_DOCUMENT_CHARS;
 use undo::HistoryEntry;
 pub mod search_state;
 pub mod snapshot;
@@ -37,7 +38,7 @@ use crate::helix::repeat::{RecordedInsert, RepeatBuffer};
 use composed_changes::ComposedChanges;
 use helix_core::auto_pairs::AutoPairs;
 use helix_core::graphemes::next_grapheme_boundary;
-use helix_core::{ChangeSet, Range, Rope, Selection, Transaction};
+use helix_core::{ChangeSet, Operation, Range, Rope, Selection, Transaction};
 use mode::Session;
 
 // Re-export mode typestate markers
@@ -64,6 +65,29 @@ pub use Mode::*;
 /// while preventing stack overflow from accidental infinite recursion
 const MAX_REPEAT_DEPTH: usize = 100;
 
+/// Length in characters of the document `changes` produces.
+fn len_after(changes: &ChangeSet) -> usize {
+    changes
+        .changes()
+        .iter()
+        .map(|operation| match operation {
+            Operation::Retain(chars) => *chars,
+            Operation::Insert(text) => text.chars().count(),
+            Operation::Delete(_) => 0,
+        })
+        .sum()
+}
+
+/// Refuse a document of `chars` characters when it is over the live size cap.
+pub(super) fn check_document_len(chars: usize) -> Result<(), SimulatorError> {
+    if chars > MAX_LIVE_DOCUMENT_CHARS {
+        return Err(SimulatorError::DocumentTooLarge {
+            max: MAX_LIVE_DOCUMENT_CHARS,
+        });
+    }
+    Ok(())
+}
+
 /// Editor mode (Normal or Insert)
 ///
 /// Controls which operations are available and how input is interpreted.
@@ -88,6 +112,7 @@ pub enum Mode {
 ///
 /// Mode-specific methods are only available in the appropriate mode,
 /// enforced at compile time.
+#[derive(Clone)]
 pub struct HelixSimulator<M: EditorMode = NormalMode> {
     /// Text buffer (using Rope for efficient edits)
     pub(super) doc: Rope,
@@ -233,10 +258,32 @@ impl<M: EditorMode> HelixSimulator<M> {
     /// the current selection through its changes, so no command can leave a
     /// range past the document end.
     ///
+    /// # Errors
+    ///
+    /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the
+    /// live size cap; nothing changes then. Every edit that can grow the
+    /// document goes through here.
+    ///
     /// No-op transactions (empty change set) record no history entry: they
     /// leave the document unchanged, so recording them would create a
     /// spurious undo step and needlessly discard valid redo history.
-    pub(super) fn apply_transaction(&mut self, transaction: &Transaction) {
+    pub(super) fn apply_transaction(
+        &mut self,
+        transaction: &Transaction,
+    ) -> Result<(), SimulatorError> {
+        check_document_len(len_after(transaction.changes()))?;
+        self.commit_transaction(transaction);
+        Ok(())
+    }
+
+    /// [`Self::apply_transaction`] for an edit that only removes text, which
+    /// the size cap cannot refuse.
+    pub(super) fn apply_deletion(&mut self, transaction: &Transaction) {
+        debug_assert!(len_after(transaction.changes()) <= self.doc.len_chars());
+        self.commit_transaction(transaction);
+    }
+
+    fn commit_transaction(&mut self, transaction: &Transaction) {
         let selection = transaction
             .selection()
             .cloned()
@@ -472,6 +519,7 @@ impl HelixSimulator<InsertMode> {
 /// This enum allows dynamic mode switching while maintaining the compile-time
 /// safety of the typed simulators internally. Use this when you need to store
 /// a simulator that can change modes at runtime (e.g., in `GameSession`).
+#[derive(Clone)]
 pub enum AnyModeSimulator {
     /// Simulator in Normal mode
     Normal(HelixSimulator<NormalMode>),
@@ -556,7 +604,7 @@ impl AnyModeSimulator {
     ///
     /// Returns a [`SimulatorError`] if the command does not exist or fails.
     pub fn execute_command(&mut self, cmd: &str) -> Result<(), SimulatorError> {
-        commands::execute_command_any_mode(self, cmd)
+        self.atomically(|sim| commands::execute_command_any_mode(sim, cmd))
     }
 
     /// Execute typed Insert-mode input, handling the transition back to Normal mode.
@@ -572,7 +620,7 @@ impl AnyModeSimulator {
         &mut self,
         input: &crate::helix::InsertInput,
     ) -> Result<(), SimulatorError> {
-        commands::execute_insert_any_mode(self, input)
+        self.atomically(|sim| commands::execute_insert_any_mode(sim, input))
     }
 
     /// Execute a parsed Normal-mode command, handling mode transitions.
@@ -587,7 +635,23 @@ impl AnyModeSimulator {
         &mut self,
         command: &crate::helix::normal_command::NormalCommand,
     ) -> Result<(), SimulatorError> {
-        commands::execute_normal_any_mode(self, command)
+        self.atomically(|sim| commands::execute_normal_any_mode(sim, command))
+    }
+
+    /// Run one player command so that a refusal for size leaves no trace.
+    ///
+    /// A counted command or a macro replay makes several edits, and the cap
+    /// may only be hit by a later one.
+    fn atomically(
+        &mut self,
+        run: impl FnOnce(&mut Self) -> Result<(), SimulatorError>,
+    ) -> Result<(), SimulatorError> {
+        let checkpoint = self.clone();
+        let result = run(self);
+        if matches!(result, Err(SimulatorError::DocumentTooLarge { .. })) {
+            *self = checkpoint;
+        }
+        result
     }
 
     /// Execute `base` with a count prefix, as `{count}{base}` would.

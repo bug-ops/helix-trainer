@@ -64,11 +64,11 @@ fn join_changes<M: EditorMode>(sim: &HelixSimulator<M>) -> Vec<(usize, usize, Op
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn join_lines<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
     let transaction = Transaction::change(&sim.doc, join_changes(sim).into_iter());
-    sim.apply_transaction(&transaction);
+    sim.apply_transaction(&transaction)?;
     Ok(())
 }
 
@@ -93,9 +93,9 @@ fn touched_lines<M: EditorMode>(sim: &HelixSimulator<M>) -> Vec<usize> {
 fn apply_changes<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     changes: Vec<(usize, usize, Option<Tendril>)>,
-) {
+) -> Result<(), SimulatorError> {
     let transaction = Transaction::change(&sim.doc, changes.into_iter());
-    sim.apply_transaction(&transaction);
+    sim.apply_transaction(&transaction)
 }
 
 /// Indent every line touched by the selection by one indent unit (Helix '>' command)
@@ -105,8 +105,8 @@ fn apply_changes<M: EditorMode>(
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn indent_line<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
     let unit = sim.indent_unit.to_string();
     let changes = touched_lines(sim)
@@ -117,7 +117,7 @@ pub fn indent_line<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), Sim
             (start, start, Some(Tendril::from(unit.as_str())))
         })
         .collect();
-    apply_changes(sim, changes);
+    apply_changes(sim, changes)?;
     Ok(())
 }
 
@@ -128,8 +128,8 @@ pub fn indent_line<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), Sim
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn dedent_line<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
     let tab_width = sim.language.tab_width;
     let unit_width = sim.indent_unit.width(tab_width);
@@ -153,7 +153,7 @@ pub fn dedent_line<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), Sim
             (removable > 0).then_some((start, start + removable, None))
         })
         .collect();
-    apply_changes(sim, changes);
+    apply_changes(sim, changes)?;
     Ok(())
 }
 
@@ -180,7 +180,7 @@ pub(crate) fn delete_active_selection<M: EditorMode>(sim: &mut HelixSimulator<M>
         (start, end, None)
     });
 
-    sim.apply_transaction(&transaction);
+    sim.apply_deletion(&transaction);
 }
 
 /// Delete selection (single 'd' - deletes current selection)
@@ -267,7 +267,9 @@ pub(crate) fn is_selection_linewise<M: EditorMode>(sim: &HelixSimulator<M>) -> b
 /// of the language rule but without continuing a comment. The cursor
 /// positions are computed here rather than via [`helix_core::Selection::map`]:
 /// adjacent deleted ranges would map to the same point and merge.
-pub(crate) fn change_selection_linewise<M: EditorMode>(sim: &mut HelixSimulator<M>) {
+pub(crate) fn change_selection_linewise<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+) -> Result<(), SimulatorError> {
     let primary = sim.selection.primary_index();
     let mut removed = 0;
     let starts: Vec<usize> = sim
@@ -285,24 +287,28 @@ pub(crate) fn change_selection_linewise<M: EditorMode>(sim: &mut HelixSimulator<
         (range.from(), range.to(), None)
     })
     .with_selection(Selection::point(starts[primary]));
-    sim.apply_transaction(&deletion);
+    sim.apply_deletion(&deletion);
 
     let mut shift = 0;
-    let cursors: Vec<Range> = starts
+    let cursors = starts
         .into_iter()
         .map(|start| {
-            let opened = sim.open_above_at(start + shift, CommentContinuation::Skip);
+            let opened = sim.open_above_at(start + shift, CommentContinuation::Skip)?;
             shift += opened.inserted;
-            Range::point(opened.cursor)
+            Ok(Range::point(opened.cursor))
         })
-        .collect();
+        .collect::<Result<Vec<Range>, SimulatorError>>()?;
     sim.selection = Selection::new(cursors.into(), primary);
+    Ok(())
 }
 
 /// Apply `transaction` and keep the selection: non-empty ranges are mapped
 /// over the edit, empty ranges stay where they were (mapping would push a
 /// cursor on a replaced character past it).
-fn apply_keeping_selection<M: EditorMode>(sim: &mut HelixSimulator<M>, transaction: Transaction) {
+fn apply_keeping_selection<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+    transaction: Transaction,
+) -> Result<(), SimulatorError> {
     let mapped = sim.selection.clone().map(transaction.changes());
     let kept = if mapped.len() == sim.selection.len() {
         let ranges: Vec<Range> = sim
@@ -316,7 +322,7 @@ fn apply_keeping_selection<M: EditorMode>(sim: &mut HelixSimulator<M>, transacti
     } else {
         mapped
     };
-    sim.apply_transaction(&transaction.with_selection(kept));
+    sim.apply_transaction(&transaction.with_selection(kept))
 }
 
 /// Switch case of selected text (Helix '~' command)
@@ -326,8 +332,8 @@ fn apply_keeping_selection<M: EditorMode>(sim: &mut HelixSimulator<M>, transacti
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn switch_case<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
     let transaction = Transaction::change_by_selection(&sim.doc, &sim.selection, |range| {
         let start = range.from();
@@ -358,7 +364,7 @@ pub fn switch_case<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), Sim
         (start, end, Some(text.into()))
     });
 
-    apply_keeping_selection(sim, transaction);
+    apply_keeping_selection(sim, transaction)?;
     Ok(())
 }
 
@@ -440,12 +446,12 @@ pub fn collapse_selection<M: EditorMode>(
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn switch_to_uppercase<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
-    map_selected_text(sim, str::to_uppercase);
+    map_selected_text(sim, str::to_uppercase)?;
     Ok(())
 }
 
@@ -453,16 +459,19 @@ pub fn switch_to_uppercase<M: EditorMode>(
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn switch_to_lowercase<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
-    map_selected_text(sim, str::to_lowercase);
+    map_selected_text(sim, str::to_lowercase)?;
     Ok(())
 }
 
-fn map_selected_text<M: EditorMode>(sim: &mut HelixSimulator<M>, map: fn(&str) -> String) {
+fn map_selected_text<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+    map: fn(&str) -> String,
+) -> Result<(), SimulatorError> {
     let transaction = Transaction::change_by_selection(&sim.doc, &sim.selection, |range| {
         let start = range.from();
         let end = range.to();
@@ -475,7 +484,7 @@ fn map_selected_text<M: EditorMode>(sim: &mut HelixSimulator<M>, map: fn(&str) -
         (start, end, Some(mapped.into()))
     });
 
-    apply_keeping_selection(sim, transaction);
+    apply_keeping_selection(sim, transaction)
 }
 
 /// Replace selection with the unnamed register's content (Helix 'R' command)
@@ -485,17 +494,13 @@ fn map_selected_text<M: EditorMode>(sim: &mut HelixSimulator<M>, map: fn(&str) -
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform with the
-/// fallible commands that share the registry's function type.
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "the signature of a counted registry handler"
-)]
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub(crate) fn replace_with_yanked<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    replace_from_register(sim, Register::Unnamed, count);
+    replace_from_register(sim, Register::Unnamed, count)?;
     Ok(())
 }
 
@@ -505,13 +510,13 @@ pub(crate) fn replace_with_yanked<M: EditorMode>(
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn replace_with_yanked_from_register<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     register: Register,
 ) -> Result<(), SimulatorError> {
-    replace_from_register(sim, register, NonZeroUsize::MIN);
+    replace_from_register(sim, register, NonZeroUsize::MIN)?;
     Ok(())
 }
 
@@ -519,13 +524,13 @@ fn replace_from_register<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     register: Register,
     count: NonZeroUsize,
-) {
+) -> Result<(), SimulatorError> {
     let Some(values) = read_register(sim, register) else {
-        return;
+        return Ok(());
     };
-    let values = repeated(values, count);
+    let values = repeated(values, count, sim.selection.len())?;
     let Some(last_value) = values.last() else {
-        return;
+        return Ok(());
     };
     let mut value_iter = values_by_range(&values, last_value);
 
@@ -562,7 +567,7 @@ fn replace_from_register<M: EditorMode>(
         sim.selection.primary_index(),
     ));
 
-    sim.apply_transaction(&transaction);
+    sim.apply_transaction(&transaction)
 }
 
 /// Surround every range with a character pair (Helix 'ms{char}' command)
@@ -572,8 +577,8 @@ fn replace_from_register<M: EditorMode>(
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn surround_selection<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     surround_char: char,
@@ -599,7 +604,7 @@ pub fn surround_selection<M: EditorMode>(
 
     let selection = Selection::new(ranges.into(), sim.selection.primary_index());
     let transaction = Transaction::change(&sim.doc, changes.into_iter()).with_selection(selection);
-    sim.apply_transaction(&transaction);
+    sim.apply_transaction(&transaction)?;
 
     Ok(())
 }
@@ -630,7 +635,7 @@ pub fn delete_surround<M: EditorMode>(
         ]
         .into_iter(),
     );
-    sim.apply_transaction(&transaction);
+    sim.apply_transaction(&transaction)?;
 
     Ok(())
 }
@@ -642,8 +647,8 @@ pub fn delete_surround<M: EditorMode>(
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn replace_surround<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     from_char: char,
@@ -672,7 +677,7 @@ pub fn replace_surround<M: EditorMode>(
         ]
         .into_iter(),
     );
-    sim.apply_transaction(&transaction);
+    sim.apply_transaction(&transaction)?;
 
     Ok(())
 }
@@ -872,8 +877,8 @@ fn select_inside_paragraph<M: EditorMode>(sim: &mut HelixSimulator<M>) {
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn join_selections_space<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
@@ -894,7 +899,7 @@ pub fn join_selections_space<M: EditorMode>(
     if !spaces.is_empty() {
         transaction = transaction.with_selection(Selection::new(spaces.into(), 0));
     }
-    sim.apply_transaction(&transaction);
+    sim.apply_transaction(&transaction)?;
     Ok(())
 }
 
@@ -1777,7 +1782,7 @@ mod tests {
             HelixSimulator::new("one\ntwo\nthree".to_string());
         sim.selection = Selection::single(4, 0); // whole first line, as `x` produces
 
-        change_selection_linewise(&mut sim);
+        change_selection_linewise(&mut sim).unwrap();
         let mapped = sim.selection.clone();
 
         assert_eq!(sim.doc.to_string(), "\ntwo\nthree");
@@ -1804,7 +1809,7 @@ mod tests {
         sim.selection = Selection::new(ranges.into(), 0);
 
         assert!(is_selection_linewise(&sim));
-        change_selection_linewise(&mut sim);
+        change_selection_linewise(&mut sim).unwrap();
         let mapped = sim.selection.clone();
 
         assert_eq!(sim.doc.to_string(), "\n\nthree");

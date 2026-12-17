@@ -64,7 +64,7 @@
 const MAX_MACRO_DEPTH: usize = 10;
 
 /// Records and replays a single unnamed `Q`/`q` macro
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct MacroRecorder {
     /// `Some` while recording; accumulates command strings as they execute
     recording: Option<Vec<String>>,

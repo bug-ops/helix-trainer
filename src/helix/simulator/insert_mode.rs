@@ -5,7 +5,7 @@ use super::composed_changes::ComposedChanges;
 use super::insert_session::{
     EntrySelection, InsertEntry, InsertEntryCommand, InsertSession, SessionChange,
 };
-use super::{HelixSimulator, InsertMode, NormalMode};
+use super::{HelixSimulator, InsertMode, NormalMode, check_document_len};
 use crate::grammar::commands::{
     CMD_BACKSPACE, CMD_INSERT_ALT_BACKSPACE, CMD_INSERT_DELETE_CHAR_FORWARD, CMD_INSERT_DELETE_KEY,
     CMD_INSERT_DELETE_TO_LINE_END, CMD_INSERT_DELETE_TO_LINE_START,
@@ -181,7 +181,10 @@ impl<M: super::EditorMode> HelixSimulator<M> {
     ///
     /// Overlapping edits (two cursors deleting the same word) are trimmed so
     /// the later one starts where the earlier one ended.
-    pub(super) fn apply_cursor_edits(&mut self, edits: Vec<CursorEdit>) {
+    pub(super) fn apply_cursor_edits(
+        &mut self,
+        edits: Vec<CursorEdit>,
+    ) -> Result<(), SimulatorError> {
         let primary = self.selection.primary_index();
         let mut last = 0;
         let edits: Vec<CursorEdit> = edits
@@ -212,7 +215,7 @@ impl<M: super::EditorMode> HelixSimulator<M> {
             .zip(&edits)
             .map(|(&anchor, edit)| Range::point(anchor + edit.plus))
             .collect();
-        self.apply_transaction(&transaction.with_selection(Selection::new(cursors, primary)));
+        self.apply_transaction(&transaction.with_selection(Selection::new(cursors, primary)))
     }
 
     /// The line ending Enter, `o` and `O` insert: the document's own, found as
@@ -225,7 +228,11 @@ impl<M: super::EditorMode> HelixSimulator<M> {
 
     /// Open a line above the line holding char `at`, indented by the
     /// language rule, and put the cursor on it
-    pub(super) fn open_above_at(&mut self, at: usize, comments: CommentContinuation) -> OpenedLine {
+    pub(super) fn open_above_at(
+        &mut self,
+        at: usize,
+        comments: CommentContinuation,
+    ) -> Result<OpenedLine, SimulatorError> {
         let line = self.doc.char_to_line(at.min(self.doc.len_chars()));
         let line_start = self.doc.line_to_char(line);
         let start = self.newline_rule().above(line, comments);
@@ -243,11 +250,11 @@ impl<M: super::EditorMode> HelixSimulator<M> {
             .into_iter(),
         )
         .with_selection(Selection::point(cursor));
-        self.apply_transaction(&transaction);
-        OpenedLine {
+        self.apply_transaction(&transaction)?;
+        Ok(OpenedLine {
             cursor,
             inserted: indent_len + 1,
-        }
+        })
     }
 
     /// Whether the cursor at `head` sits between the two halves of one of
@@ -443,10 +450,10 @@ impl HelixSimulator<NormalMode> {
     ///
     /// # Errors
     ///
-    /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-    /// with the fallible commands that share the registry's function type.
+    /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+    /// size cap.
     pub fn insert_at_line_start(&mut self) -> Result<(), SimulatorError> {
-        self.insert_with_indent(IndentFallbackPos::LineStart);
+        self.insert_with_indent(IndentFallbackPos::LineStart)?;
         Ok(())
     }
 
@@ -458,17 +465,17 @@ impl HelixSimulator<NormalMode> {
     ///
     /// # Errors
     ///
-    /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-    /// with the fallible commands that share the registry's function type.
+    /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+    /// size cap.
     pub fn append_at_line_end(&mut self) -> Result<(), SimulatorError> {
-        self.insert_with_indent(IndentFallbackPos::LineEnd);
+        self.insert_with_indent(IndentFallbackPos::LineEnd)?;
         Ok(())
     }
 
     /// Port of Helix's `insert_with_indent`: on an empty line the indent `o`
     /// would give below it is inserted, on any other line the cursor goes to
     /// `fallback`; done for every range in one transaction.
-    fn insert_with_indent(&mut self, fallback: IndentFallbackPos) {
+    fn insert_with_indent(&mut self, fallback: IndentFallbackPos) -> Result<(), SimulatorError> {
         let slice = self.doc.slice(..);
         let edits = self
             .selection
@@ -496,7 +503,7 @@ impl HelixSimulator<NormalMode> {
                 }
             })
             .collect();
-        self.apply_cursor_edits(edits);
+        self.apply_cursor_edits(edits)
     }
 
     /// Open below: insert a new line below the last line of every range,
@@ -507,6 +514,9 @@ impl HelixSimulator<NormalMode> {
     ///
     /// [`SimulatorError::TooManyCursors`] when the document already holds more
     /// ranges than a session may have cursors.
+    ///
+    /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+    /// size cap.
     pub fn open_below(&mut self) -> Result<(), SimulatorError> {
         self.open_lines(OpenSide::Below, NonZeroUsize::MIN)
     }
@@ -519,6 +529,9 @@ impl HelixSimulator<NormalMode> {
     ///
     /// [`SimulatorError::TooManyCursors`] when the document already holds more
     /// ranges than a session may have cursors.
+    ///
+    /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+    /// size cap.
     pub fn open_above(&mut self) -> Result<(), SimulatorError> {
         self.open_lines(OpenSide::Above, NonZeroUsize::MIN)
     }
@@ -583,6 +596,8 @@ impl HelixSimulator<NormalMode> {
                 cursors.push(Range::point(at + shift + line * unit_len + cursor_in_unit));
             }
             shift += unit_len * count.get();
+            // Refuse before building text a long indent and a large count would blow up.
+            check_document_len(self.doc.len_chars() + shift)?;
             inserts.push((at, unit.repeat(count.get())));
         }
         let transaction = Transaction::change(
@@ -595,8 +610,7 @@ impl HelixSimulator<NormalMode> {
             cursors.into(),
             self.selection.primary_index(),
         ));
-        self.apply_transaction(&transaction);
-        Ok(())
+        self.apply_transaction(&transaction)
     }
 
     /// Replace every character of every selection range with `ch` (Helix `r`)
@@ -607,8 +621,8 @@ impl HelixSimulator<NormalMode> {
     ///
     /// # Errors
     ///
-    /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-    /// with the fallible commands that share the registry's function type.
+    /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+    /// size cap.
     pub fn replace_char(&mut self, ch: char) -> Result<(), SimulatorError> {
         let len_chars = self.doc.len_chars();
         let transaction = Transaction::change_by_selection(&self.doc, &self.selection, |range| {
@@ -625,7 +639,7 @@ impl HelixSimulator<NormalMode> {
         });
 
         let before = self.selection.clone();
-        self.apply_transaction(&transaction);
+        self.apply_transaction(&transaction)?;
         if self.doc.len_chars() == len_chars {
             self.selection = before;
         }
@@ -651,12 +665,15 @@ impl HelixSimulator<NormalMode> {
     ///
     /// [`SimulatorError::ReadOnlyRegister`] when `register` is `%`, `#` or `.`; the
     /// document, selection and mode are left unchanged.
+    ///
+    /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+    /// size cap.
     pub fn change_selection_from_register(
         &mut self,
         register: Register,
     ) -> Result<(), SimulatorError> {
         yank_to_register(self, register)?;
-        self.change_selection_impl();
+        self.change_selection_impl()?;
         Ok(())
     }
 
@@ -665,10 +682,10 @@ impl HelixSimulator<NormalMode> {
     ///
     /// # Errors
     ///
-    /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-    /// with the fallible commands that share the registry's function type.
+    /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+    /// size cap.
     pub fn change_selection_noyank(&mut self) -> Result<(), SimulatorError> {
-        self.change_selection_impl();
+        self.change_selection_impl()?;
         Ok(())
     }
 
@@ -684,12 +701,13 @@ impl HelixSimulator<NormalMode> {
     /// with a blank line and the cursor lands on it (`Open::Above`), so
     /// `xc` behaves like `O` rather than a plain insert at the deletion
     /// point.
-    fn change_selection_impl(&mut self) {
+    fn change_selection_impl(&mut self) -> Result<(), SimulatorError> {
         if super::commands::editing::is_selection_linewise(self) {
-            super::commands::editing::change_selection_linewise(self);
+            super::commands::editing::change_selection_linewise(self)?;
         } else {
             super::commands::editing::delete_active_selection(self);
         }
+        Ok(())
     }
 }
 
@@ -709,16 +727,16 @@ impl HelixSimulator<InsertMode> {
     ///
     /// # Errors
     ///
-    /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-    /// with the fallible commands that share the registry's function type.
+    /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+    /// size cap.
     pub fn insert_text(&mut self, text: &str) -> Result<(), SimulatorError> {
         if text == "\n" {
-            self.insert_newline();
+            self.insert_newline()?;
             return Ok(());
         }
         let mut chars = text.chars();
         if let (Some(ch), None) = (chars.next(), chars.next())
-            && self.insert_with_auto_pairs(ch)
+            && self.insert_with_auto_pairs(ch)?
         {
             return Ok(());
         }
@@ -727,14 +745,14 @@ impl HelixSimulator<InsertMode> {
             .into_iter()
             .map(|head| CursorEdit::replace(head, head, text.to_string()))
             .collect();
-        self.apply_cursor_edits(edits);
+        self.apply_cursor_edits(edits)?;
         Ok(())
     }
 
     /// Type `ch` through Helix's auto-pair hook, one character at a time, and
     /// return whether the hook handled it. Each range ends up as a point
     /// cursor at its head, so several ranges pair independently.
-    fn insert_with_auto_pairs(&mut self, ch: char) -> bool {
+    fn insert_with_auto_pairs(&mut self, ch: char) -> Result<bool, SimulatorError> {
         // Helix hands the hook backward one-grapheme ranges, the shape `i` leaves.
         let slice = self.doc.slice(..);
         let hook_selection = self
@@ -743,25 +761,25 @@ impl HelixSimulator<InsertMode> {
             .transform(|range| Range::new(next_grapheme_boundary(slice, range.head), range.head));
         let Some(transaction) = auto_pairs::hook(&self.doc, &hook_selection, ch, &self.auto_pairs)
         else {
-            return false;
+            return Ok(false);
         };
         let cursors = transaction
             .selection()
             .unwrap_or(&hook_selection)
             .clone()
             .transform(|range| Range::point(range.head));
-        self.apply_transaction(&transaction.with_selection(cursors));
-        true
+        self.apply_transaction(&transaction.with_selection(cursors))?;
+        Ok(true)
     }
 
     /// Insert a line break at every cursor the way Helix's Enter does.
-    fn insert_newline(&mut self) {
+    fn insert_newline(&mut self) -> Result<(), SimulatorError> {
         let edits = self
             .heads()
             .into_iter()
             .map(|head| self.newline_edit(head))
             .collect();
-        self.apply_cursor_edits(edits);
+        self.apply_cursor_edits(edits)
     }
 
     /// The edit of Enter at `head`.
@@ -820,7 +838,7 @@ impl HelixSimulator<InsertMode> {
         }
         let transaction = Transaction::change(&self.doc, [(line_start, head, None)].into_iter())
             .with_selection(Selection::point(line_start));
-        self.apply_transaction(&transaction);
+        self.apply_deletion(&transaction);
     }
 
     /// Execute an [`InsertCommand`] at every cursor.
@@ -830,8 +848,8 @@ impl HelixSimulator<InsertMode> {
     ///
     /// # Errors
     ///
-    /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-    /// with the fallible commands that share the registry's function type.
+    /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+    /// size cap.
     pub fn apply_insert_command(&mut self, command: InsertCommand) -> Result<(), SimulatorError> {
         if command == InsertCommand::Indent {
             return self.tab();
@@ -844,7 +862,7 @@ impl HelixSimulator<InsertMode> {
                 CursorEdit::delete(start, end)
             })
             .collect();
-        self.apply_cursor_edits(edits);
+        self.apply_cursor_edits(edits)?;
         Ok(())
     }
 

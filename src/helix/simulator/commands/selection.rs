@@ -213,15 +213,15 @@ pub fn copy_selection_prev_line<M: EditorMode>(
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub fn toggle_comments<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
     let transaction = toggle_line_comments(
         &sim.doc,
         &sim.selection,
         Some(sim.language.line_comment.unwrap_or("//")),
     );
-    sim.apply_transaction(&transaction);
+    sim.apply_transaction(&transaction)?;
     Ok(())
 }
 
@@ -249,6 +249,9 @@ pub fn split_selection_newlines<M: EditorMode>(
 /// # Errors
 ///
 /// Returns a [`SimulatorError`] when a range spans several lines; nothing changes.
+///
+/// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
+/// size cap.
 pub(crate) fn align_selections<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
@@ -296,7 +299,7 @@ pub(crate) fn align_selections<M: EditorMode>(
 
     changes.sort_unstable_by_key(|(from, _, _)| *from);
     let transaction = Transaction::change(&sim.doc, changes.into_iter());
-    sim.apply_transaction(&transaction);
+    sim.apply_transaction(&transaction)?;
     Ok(())
 }
 

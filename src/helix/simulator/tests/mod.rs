@@ -22,6 +22,7 @@ mod insert_indent_replace_tests;
 mod insert_keys_tests;
 mod insert_session_tests;
 mod language_tests;
+mod live_cap_tests;
 mod macro_tests;
 mod mode_tests;
 mod movement_tests;

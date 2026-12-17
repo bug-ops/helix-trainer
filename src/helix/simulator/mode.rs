@@ -70,7 +70,7 @@ mod private {
     pub trait Sealed {}
 
     /// What a mode remembers between commands, notified of every document change
-    pub trait Session {
+    pub trait Session: Clone {
         /// Record that `changes` are about to be applied.
         ///
         /// `before` builds the state from before the change; it is only

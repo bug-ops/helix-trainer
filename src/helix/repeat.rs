@@ -102,7 +102,7 @@ pub struct RecordedInsert {
 ///
 /// Only Insert sessions are recorded; selections, operators and every other
 /// edit leave the buffer untouched (FR-066).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct RepeatBuffer {
     last_insert: Option<RecordedInsert>,
     insert_recorder: InsertModeRecorder,
@@ -160,7 +160,7 @@ impl Default for RepeatBuffer {
 ///
 /// The whole session is recorded without a cap, so `.` replays it exactly;
 /// growth is bounded by what the user types.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct InsertModeRecorder {
     is_recording: bool,
     entry_command: Option<String>,

@@ -83,7 +83,7 @@ mod tests {
         let noop = Transaction::new(&sim.doc);
         assert!(noop.changes().is_empty());
 
-        sim.apply_transaction(&noop);
+        sim.apply_transaction(&noop).unwrap();
 
         assert_eq!(
             sim.history.len(),
@@ -97,12 +97,12 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("hello".to_string());
 
         let edit = Transaction::change(&sim.doc, [(0, 0, Some("x".into()))].into_iter());
-        sim.apply_transaction(&edit);
+        sim.apply_transaction(&edit).unwrap();
         sim.undo().unwrap();
         assert_eq!(sim.redo_stack.len(), 1, "undo should leave one redo entry");
 
         let noop = Transaction::new(&sim.doc);
-        sim.apply_transaction(&noop);
+        sim.apply_transaction(&noop).unwrap();
 
         assert_eq!(
             sim.redo_stack.len(),
@@ -117,7 +117,7 @@ mod tests {
         sim.selection = Selection::single(0, 4);
 
         let edit = Transaction::change(&sim.doc, [(0, 4, None)].into_iter());
-        sim.apply_transaction(&edit);
+        sim.apply_transaction(&edit).unwrap();
         sim.selection = Selection::point(0);
 
         sim.undo().unwrap();
@@ -132,7 +132,7 @@ mod tests {
         sim.selection = Selection::single(0, 4);
 
         let edit = Transaction::change(&sim.doc, [(0, 4, None)].into_iter());
-        sim.apply_transaction(&edit);
+        sim.apply_transaction(&edit).unwrap();
         sim.selection = Selection::point(2);
 
         sim.undo().unwrap();

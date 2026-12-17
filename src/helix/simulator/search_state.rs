@@ -45,7 +45,7 @@ pub enum SearchDirection {
 ///
 /// Stores the current search pattern, direction and compiled regex. Patterns
 /// match per line (`^` and `$` anchor at line ends), as in Helix.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct SearchState {
     /// The raw search pattern string
     pattern: Option<String>,

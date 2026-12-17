@@ -349,11 +349,21 @@ impl MiniGameSession {
         tracker: Option<PerformanceTracker>,
         mode: MiniGameMode,
     ) -> Self {
+        Self::with_clock(scenarios, tracker, mode, Arc::new(SystemMonotonicClock))
+    }
+
+    /// Like [`MiniGameSession::with_mode`], timed by `clock` (the app's own).
+    pub(crate) fn with_clock(
+        scenarios: Arc<Vec<Scenario>>,
+        tracker: Option<PerformanceTracker>,
+        mode: MiniGameMode,
+        clock: Arc<dyn MonotonicClock>,
+    ) -> Self {
         Self::with_sources(
             scenarios,
             tracker,
             mode,
-            Arc::new(SystemMonotonicClock),
+            clock,
             StdRng::from_rng(&mut rand::rng()),
         )
     }

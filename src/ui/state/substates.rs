@@ -334,6 +334,11 @@ impl ProgressState {
         self.clock.now()
     }
 
+    /// The injected monotonic clock, for sessions that time themselves.
+    pub(crate) fn monotonic_clock(&self) -> Arc<dyn MonotonicClock> {
+        self.monotonic.clone()
+    }
+
     /// Get the current monotonic instant from the injected clock
     pub fn monotonic_now(&self) -> Instant {
         self.monotonic.now()

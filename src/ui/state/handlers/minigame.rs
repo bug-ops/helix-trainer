@@ -14,8 +14,9 @@ use crate::gamification::XPCalculator;
 use crate::helix::ModeKind;
 use crate::input::resolve::{Resolution, resolve_keys};
 use crate::learning::PerformanceTracker;
-use crate::minigame::MiniGameSession;
+use crate::minigame::{MiniGameMode, MiniGameSession};
 use crate::sound::SoundEffect;
+use crate::time::MonotonicClock;
 use crate::ui::notification::{Notification, NotificationType};
 use crate::ui::state::Effect;
 use crate::ui::state::run_daily_checkpoint;
@@ -35,12 +36,15 @@ use crate::ui::state::{
 /// * `tracker` - Optional reference to performance tracker for FSRS weighting.
 ///   If provided, a clone is taken for the session's internal use.
 ///
+/// * `clock` - The app's monotonic clock, which times the run
+///
 /// # Returns
 ///
 /// The started session, or `None` if no scenarios are available.
 pub(in crate::ui::state) fn create_minigame_session(
     game: &GameState,
     tracker: Option<&PerformanceTracker>,
+    clock: Arc<dyn MonotonicClock>,
 ) -> Option<MiniGameSession> {
     let scenarios: Vec<Scenario> = game
         .scenario_collection
@@ -53,7 +57,12 @@ pub(in crate::ui::state) fn create_minigame_session(
         return None;
     }
 
-    let mut session = MiniGameSession::new(Arc::new(scenarios), tracker.cloned());
+    let mut session = MiniGameSession::with_clock(
+        Arc::new(scenarios),
+        tracker.cloned(),
+        MiniGameMode::default(),
+        clock,
+    );
     session.start(); // Begin countdown
     Some(session)
 }
@@ -1405,7 +1414,8 @@ mod tests {
     fn test_create_minigame_session_with_scenarios() {
         let state = create_test_state();
         // Test without tracker (backward compatibility)
-        let session = create_minigame_session(&state.game, None).unwrap();
+        let session =
+            create_minigame_session(&state.game, None, state.progress.monotonic_clock()).unwrap();
 
         assert!(session.state().is_countdown());
     }
@@ -1414,9 +1424,12 @@ mod tests {
     fn test_create_minigame_session_with_tracker() {
         let state = create_test_state();
         // Test with tracker for FSRS-weighted selection
-        let session =
-            create_minigame_session(&state.game, Some(&state.progress.performance_tracker))
-                .unwrap();
+        let session = create_minigame_session(
+            &state.game,
+            Some(&state.progress.performance_tracker),
+            state.progress.monotonic_clock(),
+        )
+        .unwrap();
 
         assert!(session.state().is_countdown());
     }
@@ -1426,7 +1439,9 @@ mod tests {
         let mut state = create_test_state();
         state.game.scenario_collection = crate::game::ScenarioCollection::new(vec![]);
 
-        assert!(create_minigame_session(&state.game, None).is_none());
+        assert!(
+            create_minigame_session(&state.game, None, state.progress.monotonic_clock()).is_none()
+        );
     }
 
     #[test]

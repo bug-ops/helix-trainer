@@ -96,9 +96,11 @@ pub(in crate::ui::state) fn handle_select_training_mode(
 pub(in crate::ui::state) fn handle_select_arcade_mode(
     ctx: &mut HandlerContext<'_>,
 ) -> HandlerOutcome {
-    let Some(session) =
-        super::minigame::create_minigame_session(ctx.game, Some(&ctx.progress.performance_tracker))
-    else {
+    let Some(session) = super::minigame::create_minigame_session(
+        ctx.game,
+        Some(&ctx.progress.performance_tracker),
+        ctx.progress.monotonic_clock(),
+    ) else {
         notify_no_scenarios(ctx.ui);
         return HandlerOutcome::Stay;
     };
@@ -159,7 +161,12 @@ pub(in crate::ui::state) fn handle_launch_minigame_mode(
     let tracker_clone = Some(ctx.progress.performance_tracker.clone());
 
     // Create session with the selected mode
-    let mut session = MiniGameSession::with_mode(Arc::new(scenarios), tracker_clone, mode);
+    let mut session = MiniGameSession::with_clock(
+        Arc::new(scenarios),
+        tracker_clone,
+        mode,
+        ctx.progress.monotonic_clock(),
+    );
     session.start(); // Begin countdown
     ctx.ui.show_key_history = false;
 

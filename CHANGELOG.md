@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- SIGTERM and SIGHUP quit cleanly, restoring the terminal and saving the profile (#PR)
+- Scripted key-level play-through tests that drive the app through `update()` (#PR)
+- A non-required CI job that compares scenario solutions and simulator behavior with Helix, and a weekly Cross image digest refresh (#PR)
 - `profile_load` fuzz target for `profile.json` in the weekly fuzz workflow (#641)
 - `specs/review-event-log/` package and the FSRS-7 real-corpus evaluation protocol (#641)
 - cargo-fuzz targets for config loading and keymap resolution with a weekly workflow, and a fuzz crate compile check in CI (#634)
@@ -30,6 +33,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking**: `chrono` is replaced by `jiff`; public instants are `time::Timestamp`, `profile.json` is unchanged (#PR)
+- **Breaking**: a cursor target completes only with a one-character selection on the block cursor; six scenarios now use selection targets (#PR)
+- **Breaking**: arcade and training completions share one record (scenario history, mastery, FSRS); arcade play affects training XP (#PR)
+- **Breaking**: the streak grows only for a day with a completed quest, at the moment the quest completes (#PR)
+- **Breaking**: the profile instance lock uses `File::try_lock`; `LockStatus` carries no PID (#PR)
+- **Breaking**: `EditorSnapshot`, `ScenarioCompletion` and quest progress fields are private and validated (#PR)
+- **Breaking**: typed public API in the simulator, minigame and notification layers (`RecordedInsert::entry`, `RunEnd`, `CompletionQuality`, `MasteryLevelUp`) (#PR)
+- **Breaking**: removed `SimulatorErrorKind`, `EditorSnapshot::{cursor_offset, with_cursor, with_selections}`, `PlayerDay::{date, from_date}`, `check_game_over`, `is_challenge_complete`, `check_and_refresh_lock`, `record_to_fsrs`, `record_and_scale_xp`, `record_fsrs_data_with_mastery`, `update_profile_counters`, `check_and_notify_achievements`, `extract_commands`, `track_speed_and_difficulty` (#PR)
+- `unwrap`/`expect` and `#[allow]` are linted, and local builds deny warnings (#PR)
+- CI dependency gates cover the fuzz lockfile, yanked and unsound crates; Miri runs without the audio feature (#PR)
 - Challenge mode shares `Arc<Scenario>` through selection and the queue instead of deep clones (#641)
 - **Breaking**: scenario TOML with unknown `[scenarios.metadata]` keys fails to load (#634)
 - **Breaking**: scenario `language` is the closed `helix::Language` enum (`rs`, `md`, `py`); unknown or empty values are a load error (#634)
@@ -118,6 +131,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Daily Challenge ends after the last scenario instead of draining lives (#PR)
+- The daily streak and first-of-day bonus follow the local player day in a long-running session (#PR)
+- Scenario history keeps recording after 100 attempts (#PR)
+- `m i m` and `m a m` can be typed, and a count before `p`, `q`, `g`, `m` and bracket commands no longer drops the command (#PR)
+- An arcade scenario left unfinished at time-up or game over counts as an FSRS failure (#PR)
+- `gh`, `gs`, `]p`, `[p` keep all cursors, and `[p` includes the cursor character (#PR)
+- Dot-repeat writes to the default register, and `Ctrl-c` uses the scenario language comment token (#PR)
+- The simulated document size is capped (#PR)
+- Key history shows arrows, Backspace and Enter (#PR)
+- Time-zone dependent tests and yanked or advisory-affected lockfile entries (#PR)
 - **Breaking**: macro keys follow Helix: `Q` records and stops, `q` replays (#641)
 - Dot-repeat replays full Insert sessions; the 1000-char and 100-key caps are removed (#641)
 - Search and the `s`/`S`/`K`/`Alt-K` prompts apply smart-case; `^` and `$` in those prompts are line-anchored (#641)

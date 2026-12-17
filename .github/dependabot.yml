@@ -20,6 +20,9 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    # Patch and minor updates are merged automatically and CI never builds the fuzz crate
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
     commit-message:
       prefix: "deps"

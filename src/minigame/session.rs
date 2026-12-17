@@ -10,7 +10,7 @@ use crate::game::{LiveScenario, UserAction};
 use crate::learning::{AttemptOutcome, PerformanceTracker};
 use crate::minigame::{
     DifficultyController, DifficultyLevel, LevelChange, MiniGameMode, MiniGameState, MiniGameStats,
-    MultiplierChange, PerformancePoint, Ratio, ScoreBreakdown, ScoreCalculator,
+    MultiplierChange, PerformancePoint, Ratio, RunEnd, ScoreBreakdown, ScoreCalculator,
     select_challenge_scenarios,
 };
 use crate::time::{MonotonicClock, SystemMonotonicClock};
@@ -70,7 +70,7 @@ enum Phase {
     Playing,
     Paused,
     Transition { success: bool, started_at: Instant },
-    GameOver,
+    GameOver(RunEnd),
 }
 
 impl Phase {
@@ -80,7 +80,7 @@ impl Phase {
             Self::Playing => MiniGameState::Playing,
             Self::Paused => MiniGameState::Paused,
             Self::Transition { success, .. } => MiniGameState::Transition { success },
-            Self::GameOver => MiniGameState::GameOver,
+            Self::GameOver(_) => MiniGameState::GameOver,
         }
     }
 }
@@ -485,7 +485,7 @@ impl<R: Rng> MiniGameSession<R> {
                     .get_or_insert_with(|| PausableClock::start(self.clock.now()));
                 // Load first scenario if not already loaded
                 if self.current.is_none() {
-                    let _ = self.load_next_scenario();
+                    self.load_next_scenario();
                 }
             }
         }
@@ -666,17 +666,26 @@ impl<R: Rng> MiniGameSession<R> {
 
     /// Complete transition and load next scenario
     ///
-    /// Should be called after brief transition delay.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`GameError`] if scenario loading fails.
-    pub fn complete_transition(&mut self) -> Result<(), GameError> {
+    /// Should be called after brief transition delay. When the lineup has no
+    /// scenario left the run ends with [`RunEnd::LineupExhausted`].
+    pub fn complete_transition(&mut self) {
         if matches!(self.phase, Phase::Transition { .. }) {
             self.phase = Phase::Playing;
-            self.load_next_scenario()?;
+            self.load_next_scenario();
         }
-        Ok(())
+    }
+
+    /// Why the run ended, or `None` while it is still going.
+    pub fn run_end(&self) -> Option<RunEnd> {
+        match self.phase {
+            Phase::GameOver(end) => Some(end),
+            _ => None,
+        }
+    }
+
+    fn end_run(&mut self, end: RunEnd) {
+        self.phase = Phase::GameOver(end);
+        self.current = None;
     }
 
     /// Check if transition delay has elapsed and should auto-advance
@@ -694,7 +703,8 @@ impl<R: Rng> MiniGameSession<R> {
     /// Handle timeout for current scenario
     ///
     /// Deducts a life, resets streak, and loads next scenario.
-    /// If no lives remain, transitions to `GameOver` state.
+    /// If no lives remain, transitions to `GameOver` state. Ignored once the
+    /// run has ended.
     ///
     /// # Examples
     ///
@@ -709,6 +719,10 @@ impl<R: Rng> MiniGameSession<R> {
     /// # Ok::<(), helix_trainer::error::UserError>(())
     /// ```
     pub fn handle_timeout(&mut self) {
+        if self.run_end().is_some() {
+            return;
+        }
+
         // Update multiplier state (handles grace mechanics) and failure counter
         self.stats.record_failure();
 
@@ -743,9 +757,7 @@ impl<R: Rng> MiniGameSession<R> {
                 started_at: self.clock.now(),
             };
         } else {
-            // Game over
-            self.phase = Phase::GameOver;
-            self.current = None;
+            self.end_run(RunEnd::OutOfLives);
         }
     }
 
@@ -819,8 +831,9 @@ impl<R: Rng> MiniGameSession<R> {
     /// Unlike [`Self::handle_timeout`], this does not consume a life: the
     /// session clock ran out, so the run ends regardless of lives remaining.
     pub fn end_session_on_timeout(&mut self) {
-        self.phase = Phase::GameOver;
-        self.current = None;
+        if self.run_end().is_none() {
+            self.end_run(RunEnd::SessionTimeUp);
+        }
     }
 
     /// Pause the game
@@ -1115,14 +1128,12 @@ impl<R: Rng> MiniGameSession<R> {
         }
     }
 
-    /// Load next scenario from queue
-    ///
-    /// # Errors
-    ///
-    /// Returns [`GameError`] if scenario initialization fails or queue is empty.
-    fn load_next_scenario(&mut self) -> Result<(), GameError> {
-        // Pop from queue
-        let scenario = self.queue.pop_front().ok_or(GameError::NoActiveScenario)?;
+    /// Load the next queued scenario, ending the run when none is left
+    fn load_next_scenario(&mut self) {
+        let Some(scenario) = self.queue.pop_front() else {
+            self.end_run(RunEnd::LineupExhausted);
+            return;
+        };
 
         // Get time limit based on mode
         let time_limit = self.get_scenario_time_limit(&scenario);
@@ -1136,8 +1147,6 @@ impl<R: Rng> MiniGameSession<R> {
 
         // Refill queue
         self.refill_queue();
-
-        Ok(())
     }
 
     /// Get time limit for a scenario based on current game mode
@@ -1197,37 +1206,6 @@ impl<R: Rng> MiniGameSession<R> {
     /// Get reference to the current game mode
     pub fn mode(&self) -> &MiniGameMode {
         &self.mode
-    }
-
-    /// Check if game should end based on mode
-    ///
-    /// - Arcade: Lives depleted (session timer handled externally)
-    /// - Survival: Single failure = game over (lives will be 0)
-    /// - Challenge: Lives depleted or all scenarios completed
-    pub fn check_game_over(&self) -> bool {
-        match &self.mode {
-            MiniGameMode::Arcade(_) | MiniGameMode::Survival(_) => {
-                // Lives depleted
-                self.stats.is_game_over()
-            }
-            MiniGameMode::Challenge(config) => {
-                // Lives depleted or all scenarios completed
-                self.stats.is_game_over() || self.challenge_target_met(config.scenario_count)
-            }
-        }
-    }
-
-    /// Check if Challenge mode is complete (all scenarios done)
-    pub fn is_challenge_complete(&self) -> bool {
-        if let MiniGameMode::Challenge(config) = &self.mode {
-            self.challenge_target_met(config.scenario_count)
-        } else {
-            false
-        }
-    }
-
-    fn challenge_target_met(&self, scenario_count: usize) -> bool {
-        u32::try_from(scenario_count).is_ok_and(|target| self.stats.scenarios_completed >= target)
     }
 
     /// Get scenarios completed count for Challenge mode progress display
@@ -1318,11 +1296,34 @@ mod tests {
     }
 
     #[test]
+    fn test_exhausted_lineup_ends_run_without_losing_a_life() {
+        let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
+        let mode = MiniGameMode::Challenge(ChallengeConfig {
+            scenario_count: 1,
+            ..ChallengeConfig::for_date(crate::testing::today())
+        });
+        let mut session = seeded_session(scenarios, mode, Arc::new(FakeMonotonicClock::new()));
+        for _ in 0..3 {
+            session.tick_countdown();
+        }
+        session.advance_to_next();
+        session.complete_transition();
+
+        assert_eq!(session.run_end(), Some(RunEnd::LineupExhausted));
+        assert!(session.current_scenario().is_none());
+
+        session.handle_timeout();
+        session.end_session_on_timeout();
+        assert_eq!(session.run_end(), Some(RunEnd::LineupExhausted));
+        assert_eq!(session.stats().lives(), 3);
+    }
+
+    #[test]
     fn test_timeout_loses_life() {
         let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
         let mut session = MiniGameSession::new(scenarios, None);
         session.phase = Phase::Playing;
-        let _ = session.load_next_scenario();
+        session.load_next_scenario();
 
         assert_eq!(session.stats.lives(), 3);
 
@@ -1445,7 +1446,7 @@ mod tests {
         let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
         let mut session = seeded_session(scenarios, MiniGameMode::default(), clock.clone());
         session.phase = Phase::Playing;
-        let _ = session.load_next_scenario();
+        session.load_next_scenario();
 
         clock.advance(Duration::from_millis(5));
         session.pause();
@@ -1879,43 +1880,6 @@ mod tests {
         assert!(!session.should_advance_to_next());
         clock.advance(Duration::from_millis(1));
         assert!(session.should_advance_to_next());
-    }
-
-    #[test]
-    fn test_check_game_over_arcade() {
-        let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
-        let mut session = MiniGameSession::new(scenarios, None);
-
-        // Not game over with lives
-        assert!(!session.check_game_over());
-
-        // Game over when lives depleted
-        while session.stats.lose_life() {}
-        assert!(session.check_game_over());
-    }
-
-    #[test]
-    fn test_check_game_over_challenge() {
-        let scenarios: Vec<Scenario> = (0..20)
-            .map(|i| create_test_scenario(&format!("s{i}"), Difficulty::Beginner))
-            .collect();
-
-        let mode = MiniGameMode::Challenge(ChallengeConfig::for_date(crate::testing::today()));
-        let mut session = MiniGameSession::with_mode(Arc::new(scenarios), None, mode);
-
-        // Not game over initially
-        assert!(!session.check_game_over());
-
-        // Game over when all scenarios completed
-        session.stats.scenarios_completed = 10;
-        assert!(session.check_game_over());
-        assert!(session.is_challenge_complete());
-
-        // Also game over when lives depleted
-        session.stats.scenarios_completed = 5;
-        while session.stats.lose_life() {}
-        assert!(session.check_game_over());
-        assert!(!session.is_challenge_complete());
     }
 
     // CR-012: Test Survival mode time limit integration

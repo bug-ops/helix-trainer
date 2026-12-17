@@ -53,5 +53,5 @@ pub use prioritizer::ScenarioPrioritizer;
 pub use ratio::Ratio;
 pub use scoring::{PerformanceTier, ScoreBreakdown, ScoreCalculator};
 pub use session::{ActiveMiniScenario, MiniGameSession};
-pub use state::MiniGameState;
+pub use state::{MiniGameState, RunEnd};
 pub use stats::{MiniGameStats, MultiplierChange, MultiplierState};

@@ -318,10 +318,14 @@ pub(in crate::ui::state) fn handle_minigame_session_timeout(state: &mut AppState
 
 /// Handle advancing to next scenario (after transition delay)
 pub(in crate::ui::state) fn handle_minigame_next_scenario(state: &mut AppState) -> HandlerOutcome {
-    if let Some(session) = state.minigame_session_mut()
-        && let Err(e) = session.complete_transition()
-    {
-        tracing::warn!("Failed to load next mini-game scenario: {:?}", e);
+    let run_just_ended = state.minigame_session_mut().is_some_and(|session| {
+        let was_running = session.run_end().is_none();
+        session.complete_transition();
+        was_running && session.run_end().is_some()
+    });
+    if run_just_ended {
+        state.ui.effects.push(Effect::Play(SoundEffect::GameOver));
+        handle_minigame_game_over(state);
     }
     // Hide the key history popup and clear its buffered keys so the previous
     // scenario's keys don't leak into the new scenario's display
@@ -338,7 +342,7 @@ pub(in crate::ui::state) fn handle_minigame_next_scenario(state: &mut AppState) 
 /// Handle game over - calculate XP, update profile, save progress
 ///
 /// Called whenever a mini-game session ends or is abandoned: out-of-lives
-/// timeout, session-level time limit, or a mid-session quit. Idempotent per
+/// timeout, session-level time limit, exhausted lineup, or a mid-session quit. Idempotent per
 /// session via [`MiniGameSession::try_begin_game_over`] - callers may invoke
 /// this unconditionally whenever a session exists, without checking
 /// [`MiniGameState::GameOver`](crate::minigame::MiniGameState::GameOver)

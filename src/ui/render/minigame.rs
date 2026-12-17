@@ -3,6 +3,7 @@
 use super::editor::render_editor_pair;
 use crate::config::Difficulty;
 use crate::game::PlayableScenario;
+use crate::minigame::RunEnd;
 use crate::ui::state::{AppState, MiniGameData};
 use ratatui::{
     Frame,
@@ -493,9 +494,19 @@ fn render_game_over(frame: &mut Frame, area: Rect, session: &crate::minigame::Mi
         ])
         .split(area);
 
-    // Game over title
-    let title = Paragraph::new(t!("arcade.game_over").to_string())
-        .style(Style::default().fg(Color::Red).add_modifier(Modifier::BOLD))
+    // End screen title
+    let (title_text, title_color) =
+        if session.mode().is_challenge() && session.run_end() == Some(RunEnd::LineupExhausted) {
+            (t!("arcade.challenge_complete"), Color::Green)
+        } else {
+            (t!("arcade.game_over"), Color::Red)
+        };
+    let title = Paragraph::new(title_text.to_string())
+        .style(
+            Style::default()
+                .fg(title_color)
+                .add_modifier(Modifier::BOLD),
+        )
         .alignment(Alignment::Center)
         .block(Block::default().borders(Borders::ALL));
     frame.render_widget(title, chunks[0]);

@@ -18,6 +18,7 @@ use crate::helix::error::SimulatorError;
 use crate::helix::normal_command::{
     MacroOp, NormalCommand, PromptKind, RegisterOp, SurroundOp, TextObjectScope,
 };
+use crate::helix::register::Register;
 use crate::helix::registry::{CountBehavior, normal_registry};
 use crate::helix::repeat::{InsertAction, Movement};
 
@@ -169,8 +170,15 @@ pub(super) fn execute_normal_mode_command(
 }
 
 /// Start the Insert recording that `Escape` finishes and `.` replays.
-/// Nothing is recorded while a `.` replay is running.
+/// Nothing is recorded while a `.` replay is running. A change is replayed into
+/// the unnamed register, as hx replays with no register selected.
 pub(super) fn record_insert_entry(sim: &mut HelixSimulator<NormalMode>, entry: InsertEntryCommand) {
+    let entry = match entry {
+        InsertEntryCommand::Change { .. } => InsertEntryCommand::Change {
+            register: Register::Unnamed,
+        },
+        other => other,
+    };
     if !sim.is_repeating {
         sim.repeat_buffer
             .insert_recorder_mut()

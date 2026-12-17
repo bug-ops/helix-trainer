@@ -134,7 +134,8 @@ fn review_session_ends_after_the_last_due_command() {
             Duration::from_secs(1),
         );
     }
-    app.clock().advance(chrono::Duration::days(365));
+    app.clock()
+        .advance(std::time::Duration::from_hours(365 * 24));
 
     app.press("r");
     app.press("s");

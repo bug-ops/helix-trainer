@@ -81,15 +81,14 @@ fn pos(row: usize, col: usize) -> Pos {
 
 /// `instant` in a fixed zero-offset zone, so tests do not depend on the machine's `TZ`.
 #[must_use]
-pub fn moment(instant: chrono::DateTime<chrono::Utc>) -> Moment {
-    use chrono::Offset;
-    Moment::new(instant, Zone::Fixed(chrono::Utc.fix()))
+pub fn moment(instant: crate::time::Timestamp) -> Moment {
+    Moment::new(instant, Zone::UTC)
 }
 
 /// The current day in the fixed zone of [`moment`].
 #[must_use]
 pub fn today() -> crate::time::PlayerDay {
-    moment(chrono::Utc::now()).day()
+    moment(crate::time::Timestamp::now()).day()
 }
 
 /// An easy quest with an explicit XP reward, for tests that assert exact XP.

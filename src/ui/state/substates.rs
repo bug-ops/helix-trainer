@@ -330,7 +330,7 @@ impl ProgressState {
     }
 
     /// Get the current time from the injected clock
-    pub fn now(&self) -> chrono::DateTime<chrono::Utc> {
+    pub fn now(&self) -> crate::time::Timestamp {
         self.clock.now()
     }
 
@@ -355,7 +355,7 @@ impl ProgressState {
     }
 
     /// The player's local day at `instant`, from the injected clock
-    pub fn day_of(&self, instant: chrono::DateTime<chrono::Utc>) -> crate::time::PlayerDay {
+    pub fn day_of(&self, instant: crate::time::Timestamp) -> crate::time::PlayerDay {
         self.clock.day_of(instant)
     }
 

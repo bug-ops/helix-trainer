@@ -7,9 +7,9 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
 use helix_trainer::learning::{AttemptOutcome, PerformanceData, PerformanceTracker, Scheduler};
 use helix_trainer::time::FakeClock;
+use helix_trainer::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 fn cid(raw: &str) -> helix_trainer::ids::CommandId {
@@ -86,7 +86,7 @@ struct Goldens {
     profile: Vec<ProfileGolden>,
 }
 
-fn parse_time(rfc3339: &str) -> DateTime<Utc> {
+fn parse_time(rfc3339: &str) -> Timestamp {
     rfc3339.parse().expect("valid RFC 3339 literal")
 }
 
@@ -117,7 +117,7 @@ fn play(ratings: &[Rating], gaps_days: &[i64]) -> SequenceGolden {
     let last_review = card.last_review();
     let retrievability = RETRIEVABILITY_GRID_DAYS
         .iter()
-        .map(|days| card.retrievability(last_review + chrono::Duration::days(*days)))
+        .map(|days| card.retrievability(last_review.plus_days(*days)))
         .collect();
     SequenceGolden {
         label,

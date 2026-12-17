@@ -38,7 +38,7 @@
 //! # Ok::<(), helix_trainer::error::UserError>(())
 //! ```
 
-use chrono::{DateTime, Utc};
+use crate::time::Timestamp;
 
 use crate::config::Scenario;
 use crate::constants::{FSRS_NOVELTY_WEIGHT, FSRS_OVERDUE_WEIGHT, FSRS_WEAKNESS_WEIGHT};
@@ -55,7 +55,7 @@ use crate::learning::{PerformanceTracker, Urgency, command_urgency};
 /// which commands need review based on their overdue status and success rate.
 pub struct ScenarioPrioritizer<'a> {
     tracker: &'a PerformanceTracker,
-    now: DateTime<Utc>,
+    now: Timestamp,
 }
 
 impl std::fmt::Debug for ScenarioPrioritizer<'_> {
@@ -105,7 +105,7 @@ impl<'a> ScenarioPrioritizer<'a> {
     /// * `tracker` - Reference to the performance tracker
     /// * `now` - The timestamp to use for overdue calculations
     #[must_use]
-    pub fn with_time(tracker: &'a PerformanceTracker, now: DateTime<Utc>) -> Self {
+    pub fn with_time(tracker: &'a PerformanceTracker, now: Timestamp) -> Self {
         Self { tracker, now }
     }
 
@@ -217,7 +217,6 @@ mod tests {
     use crate::learning::AttemptOutcome;
     use crate::testing::{cid, sid};
     use crate::time::{Clock, FakeClock};
-    use chrono::Duration;
     use std::sync::Arc;
     use std::time::Duration as StdDuration;
 
@@ -525,7 +524,7 @@ mod tests {
         let (tracker, interval) = tracker_with_one_attempt("dd");
         let due = tracker.performance(&cid("dd")).unwrap().due();
 
-        let scorer = ScenarioPrioritizer::with_time(&tracker, due + Duration::days(interval));
+        let scorer = ScenarioPrioritizer::with_time(&tracker, due.plus_days(interval));
 
         // success rate 1.0, so only the overdue term remains
         assert!((scorer.score_command(&cid("dd")) - FSRS_OVERDUE_WEIGHT).abs() < 1e-9);
@@ -540,7 +539,7 @@ mod tests {
         let (tracker, interval) = tracker_with_one_attempt("x");
         let due = tracker.performance(&cid("x")).unwrap().due();
 
-        let scorer = ScenarioPrioritizer::with_time(&tracker, due + Duration::days(1));
+        let scorer = ScenarioPrioritizer::with_time(&tracker, due.plus_days(1));
 
         let expected = FSRS_OVERDUE_WEIGHT * (1.0 / interval as f64).min(1.0);
         assert!((scorer.score_command(&cid("x")) - expected).abs() < 1e-9);
@@ -551,11 +550,10 @@ mod tests {
         let (tracker, interval) = tracker_with_one_attempt("dd");
         let due = tracker.performance(&cid("dd")).unwrap().due();
 
-        let at_cap = ScenarioPrioritizer::with_time(&tracker, due + Duration::days(interval))
+        let at_cap = ScenarioPrioritizer::with_time(&tracker, due.plus_days(interval))
             .score_command(&cid("dd"));
-        let far_beyond =
-            ScenarioPrioritizer::with_time(&tracker, due + Duration::days(interval * 50))
-                .score_command(&cid("dd"));
+        let far_beyond = ScenarioPrioritizer::with_time(&tracker, due.plus_days(interval * 50))
+            .score_command(&cid("dd"));
 
         assert!((at_cap - far_beyond).abs() < 1e-9);
     }

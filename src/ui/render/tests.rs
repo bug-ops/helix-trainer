@@ -1163,7 +1163,7 @@ mod results_tests {
                 100,
                 crate::learning::CompletionQuality::Perfect,
                 50,
-                crate::testing::moment(chrono::Utc::now()),
+                crate::testing::moment(crate::time::Timestamp::now()),
             );
 
         let results_data = create_abandoned_results_data(scenario);
@@ -1216,7 +1216,7 @@ mod results_tests {
                 100,
                 crate::learning::CompletionQuality::Perfect,
                 50,
-                crate::testing::moment(chrono::Utc::now()),
+                crate::testing::moment(crate::time::Timestamp::now()),
             );
         state
             .progress
@@ -1227,7 +1227,7 @@ mod results_tests {
                 100,
                 crate::learning::CompletionQuality::Perfect,
                 50,
-                crate::testing::moment(chrono::Utc::now()),
+                crate::testing::moment(crate::time::Timestamp::now()),
             );
 
         // scenario_index Some(0) out of 2 filtered scenarios - not the last one.

@@ -218,7 +218,6 @@ pub fn handle_data_message(state: &mut AppState, msg: DataLoadMessage) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::Utc;
     use helix_trainer::async_state::{LoaderError, SaveFailure};
     use helix_trainer::config::json_store::QuarantineError;
     use helix_trainer::config::json_store::{Document, StorageError};
@@ -226,6 +225,7 @@ mod tests {
     use helix_trainer::error::UserError;
     use helix_trainer::gamification::{PreviousCopy, Quest, QuestDifficulty, QuestType};
     use helix_trainer::ids::{QuestId, ScenarioId};
+    use helix_trainer::time::Timestamp;
     use helix_trainer::{
         config::{
             CursorSpec, Pos, Scenario, ScenarioMetadata, ScoringConfig, Setup, Solution,
@@ -366,8 +366,8 @@ mod tests {
         let mut state = empty_test_app_state();
         let mut profile = UserProfile::new();
         profile.set_current_streak(4);
-        profile.set_last_activity(Utc::now() + chrono::Duration::days(30));
-        profile.set_last_quest_refresh(Utc::now() + chrono::Duration::days(30));
+        profile.set_last_activity(Timestamp::now().plus_days(30));
+        profile.set_last_quest_refresh(Timestamp::now().plus_days(30));
 
         handle_data_message(&mut state, DataLoadMessage::ProfileReady(profile));
 
@@ -769,7 +769,7 @@ mod tests {
         profile.set_current_streak(5);
         profile.set_streak_freeze_available(true);
         // Missed more than one day, so `update_streak` takes the "missed day(s)" branch.
-        profile.set_last_activity(Utc::now() - chrono::Duration::days(2));
+        profile.set_last_activity(Timestamp::now().plus_days(-2));
 
         handle_data_message(&mut state, DataLoadMessage::ProfileReady(profile));
 
@@ -793,7 +793,7 @@ mod tests {
         profile.set_streak_freeze_available(false);
         // Missed more than one day with no freeze available, so `update_streak` breaks
         // the streak instead of protecting it.
-        profile.set_last_activity(Utc::now() - chrono::Duration::days(2));
+        profile.set_last_activity(Timestamp::now().plus_days(-2));
 
         handle_data_message(&mut state, DataLoadMessage::ProfileReady(profile));
 
@@ -820,8 +820,7 @@ mod tests {
         profile.set_current_streak(5);
         profile.set_streak_freeze_available(true);
         // Gap exceeds the freeze coverage cap, so the freeze can't protect it.
-        profile
-            .set_last_activity(Utc::now() - chrono::Duration::days(STREAK_FREEZE_MAX_GAP_DAYS + 1));
+        profile.set_last_activity(Timestamp::now().plus_days(-(STREAK_FREEZE_MAX_GAP_DAYS + 1)));
 
         handle_data_message(&mut state, DataLoadMessage::ProfileReady(profile));
 
@@ -845,7 +844,7 @@ mod tests {
         let mut state = empty_test_app_state();
         let mut profile = UserProfile::new();
         // current_streak is already 0 - nothing to lose, so breaking it should stay silent.
-        profile.set_last_activity(Utc::now() - chrono::Duration::days(2));
+        profile.set_last_activity(Timestamp::now().plus_days(-2));
 
         handle_data_message(&mut state, DataLoadMessage::ProfileReady(profile));
 
@@ -869,7 +868,7 @@ mod tests {
         let mut profile = UserProfile::new();
         profile.set_streak_freeze_available(true);
         // current_streak is already 0 - nothing to protect.
-        profile.set_last_activity(Utc::now() - chrono::Duration::days(2));
+        profile.set_last_activity(Timestamp::now().plus_days(-2));
 
         handle_data_message(&mut state, DataLoadMessage::ProfileReady(profile));
 

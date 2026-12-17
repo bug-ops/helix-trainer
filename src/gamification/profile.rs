@@ -1,6 +1,6 @@
 //! User profile and XP calculation
 
-use chrono::{DateTime, Utc};
+use crate::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -72,7 +72,7 @@ pub struct UserProfile {
     pub(super) longest_streak: u32,
 
     /// Last activity timestamp
-    pub(super) last_activity: DateTime<Utc>,
+    pub(super) last_activity: Timestamp,
 
     /// Unlocked achievements
     ///
@@ -85,7 +85,7 @@ pub struct UserProfile {
     pub(super) daily_quests: Vec<Quest>,
 
     /// Last time quests were refreshed
-    pub(super) last_quest_refresh: DateTime<Utc>,
+    pub(super) last_quest_refresh: Timestamp,
 
     /// The completed-quest set of profiles written before completion lived on the
     /// quests; read once on load by [`UserProfile::finish_load`], never written.
@@ -195,7 +195,7 @@ impl UserProfile {
     /// assert_eq!(profile.current_streak(), 0);
     /// ```
     pub fn new() -> Self {
-        Self::new_at(Utc::now())
+        Self::new_at(Timestamp::now())
     }
 
     /// Create a new user profile with an explicit creation timestamp
@@ -203,13 +203,13 @@ impl UserProfile {
     /// # Examples
     ///
     /// ```
-    /// use chrono::Utc;
+    /// use helix_trainer::time::Timestamp;
     /// use helix_trainer::gamification::UserProfile;
     ///
-    /// let profile = UserProfile::new_at(Utc::now());
+    /// let profile = UserProfile::new_at(Timestamp::now());
     /// assert_eq!(profile.level(), 1);
     /// ```
-    pub fn new_at(now: DateTime<Utc>) -> Self {
+    pub fn new_at(now: Timestamp) -> Self {
         Self {
             legacy_level: None,
             total_xp: 0,
@@ -282,7 +282,7 @@ impl UserProfile {
 
     /// When the player was last active.
     #[must_use]
-    pub fn last_activity(&self) -> DateTime<Utc> {
+    pub fn last_activity(&self) -> Timestamp {
         self.last_activity
     }
 
@@ -310,7 +310,7 @@ impl UserProfile {
 
     /// When the daily quests were last refreshed.
     #[must_use]
-    pub fn last_quest_refresh(&self) -> DateTime<Utc> {
+    pub fn last_quest_refresh(&self) -> Timestamp {
         self.last_quest_refresh
     }
 
@@ -668,7 +668,7 @@ impl UserProfile {
     /// [`crate::time::PlayerDay::MAX_AHEAD_DAYS`] stay forward-only.
     pub fn clamp_future_days(&mut self, now: &Moment) {
         let today = now.day();
-        let implausible = |instant: DateTime<Utc>| {
+        let implausible = |instant: Timestamp| {
             let day = now.day_of(instant);
             day.clamp_ahead(today) != day
         };
@@ -690,7 +690,7 @@ impl UserProfile {
     ///
     /// The refresh instant only moves forward: a stored instant later than `now`
     /// is kept, so a clock that ran ahead never rewinds the stored day.
-    pub fn reset_daily_quests(&mut self, now: DateTime<Utc>) {
+    pub fn reset_daily_quests(&mut self, now: Timestamp) {
         self.daily_quests.clear();
         self.last_quest_refresh = self.last_quest_refresh.max(now);
     }
@@ -721,12 +721,12 @@ impl UserProfile {
     }
 
     /// Set the stored value, bypassing the invariants the recording methods keep.
-    pub fn set_last_activity(&mut self, value: DateTime<Utc>) {
+    pub fn set_last_activity(&mut self, value: Timestamp) {
         self.last_activity = value;
     }
 
     /// Set the stored value, bypassing the invariants the recording methods keep.
-    pub fn set_last_quest_refresh(&mut self, value: DateTime<Utc>) {
+    pub fn set_last_quest_refresh(&mut self, value: Timestamp) {
         self.last_quest_refresh = value;
     }
 
@@ -1152,7 +1152,7 @@ mod tests {
         use crate::gamification::ChallengeDay;
         use crate::time::Clock;
 
-        let ahead = clock.now() + chrono::Duration::days(days);
+        let ahead = clock.now().plus_days(days);
         let mut profile = UserProfile::new_at(clock.now());
         profile.set_last_quest_refresh(ahead);
         profile.set_last_activity(ahead);
@@ -1416,7 +1416,7 @@ mod tests {
         assert!(profile.complete_quest(&qid("quest_1")));
         assert!(profile.is_quest_completed(&qid("quest_1")));
 
-        profile.reset_daily_quests(Utc::now());
+        profile.reset_daily_quests(Timestamp::now());
         assert!(!profile.is_quest_completed(&qid("quest_1")));
         assert!(profile.daily_quests.is_empty());
     }
@@ -1425,10 +1425,10 @@ mod tests {
     #[test]
     fn test_reset_daily_quests_never_rewinds_the_refresh_instant() {
         let mut profile = UserProfile::new();
-        let ahead = Utc::now() + chrono::Duration::days(1);
+        let ahead = Timestamp::now().plus_days(1);
         profile.set_last_quest_refresh(ahead);
 
-        profile.reset_daily_quests(Utc::now());
+        profile.reset_daily_quests(Timestamp::now());
 
         assert_eq!(profile.last_quest_refresh(), ahead);
     }

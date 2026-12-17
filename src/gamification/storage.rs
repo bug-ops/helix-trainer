@@ -352,7 +352,7 @@ impl ProfileStorage {
         }
         source.rewind()?;
 
-        let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S");
+        let stamp = crate::time::Timestamp::now().file_stamp();
         let mut attempt = 0u32;
         let (backup_path, mut backup) = loop {
             let extension = if attempt == 0 {

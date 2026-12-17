@@ -8,8 +8,8 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 /// `instant` in a fixed zero-offset zone, independent of the machine's `TZ`.
-fn moment(instant: chrono::DateTime<chrono::Utc>) -> helix_trainer::time::Moment {
-    let zone = helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc));
+fn moment(instant: helix_trainer::time::Timestamp) -> helix_trainer::time::Moment {
+    let zone = helix_trainer::time::Zone::UTC;
     helix_trainer::time::Moment::new(instant, zone)
 }
 
@@ -57,9 +57,12 @@ fn test_complete_user_flow() {
     let registry = test_registry();
 
     // Day 1: Generate quests
-    let mut quests =
-        QuestGenerator::generate_quests(&profile, &registry, moment(chrono::Utc::now()).day())
-            .quests;
+    let mut quests = QuestGenerator::generate_quests(
+        &profile,
+        &registry,
+        moment(helix_trainer::time::Timestamp::now()).day(),
+    )
+    .quests;
     assert_eq!(quests.len(), 3); // Beginner gets 3 quests
 
     // Complete a command quest
@@ -87,7 +90,8 @@ fn test_complete_user_flow() {
     }
 
     // Update streak
-    let change = StreakManager::update_streak(&mut profile, moment(chrono::Utc::now()));
+    let change =
+        StreakManager::update_streak(&mut profile, moment(helix_trainer::time::Timestamp::now()));
     assert_matches!(
         change,
         StreakChange::Continued | StreakChange::Incremented { .. }
@@ -128,19 +132,28 @@ fn test_quest_generation_adapts_to_level() {
 
     // Level 1: Easy quests
     let mut profile = UserProfile::new();
-    let quests =
-        QuestGenerator::generate_quests(&profile, &registry, moment(chrono::Utc::now()).day())
-            .quests;
+    let quests = QuestGenerator::generate_quests(
+        &profile,
+        &registry,
+        moment(helix_trainer::time::Timestamp::now()).day(),
+    )
+    .quests;
     assert_eq!(quests.len(), 3);
     profile.set_total_xp(helix_trainer::gamification::XPCalculator::xp_for_level(10));
-    let quests =
-        QuestGenerator::generate_quests(&profile, &registry, moment(chrono::Utc::now()).day())
-            .quests;
+    let quests = QuestGenerator::generate_quests(
+        &profile,
+        &registry,
+        moment(helix_trainer::time::Timestamp::now()).day(),
+    )
+    .quests;
     assert_eq!(quests.len(), 4);
     profile.set_total_xp(helix_trainer::gamification::XPCalculator::xp_for_level(20));
-    let quests =
-        QuestGenerator::generate_quests(&profile, &registry, moment(chrono::Utc::now()).day())
-            .quests;
+    let quests = QuestGenerator::generate_quests(
+        &profile,
+        &registry,
+        moment(helix_trainer::time::Timestamp::now()).day(),
+    )
+    .quests;
     assert_eq!(quests.len(), 4); // 1 medium + 2 hard + 1 exploration
 }
 
@@ -167,7 +180,7 @@ fn test_quest_type_variations() {
     let registry = test_registry();
 
     // Generate multiple times and check variety
-    let today = moment(chrono::Utc::now()).day();
+    let today = moment(helix_trainer::time::Timestamp::now()).day();
     let quests1 = QuestGenerator::generate_quests(&profile, &registry, today).quests;
     let quests2 = QuestGenerator::generate_quests(&profile, &registry, today).quests;
 
@@ -321,7 +334,7 @@ fn test_daily_quest_reset() {
     assert_eq!(profile.completed_quests_today().count(), 2);
 
     // Reset daily quests
-    profile.reset_daily_quests(chrono::Utc::now());
+    profile.reset_daily_quests(helix_trainer::time::Timestamp::now());
     assert_eq!(profile.completed_quests_today().count(), 0);
     assert_eq!(profile.daily_quests().len(), 0);
 }

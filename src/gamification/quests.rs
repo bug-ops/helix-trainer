@@ -1,6 +1,5 @@
 //! Daily quest generation and tracking
 
-use chrono::Datelike;
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use serde::{Deserialize, Serialize};
@@ -816,7 +815,7 @@ impl QuestGenerator {
     /// # Examples
     ///
     /// ```
-    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
     /// use helix_trainer::gamification::{QuestGenerator, QuestTemplateRegistry, UserProfile};
     ///
     /// let profile = UserProfile::new(); // Level 1
@@ -844,7 +843,7 @@ impl QuestGenerator {
 
     fn create_rng(today: PlayerDay) -> StdRng {
         // Seed with current date for consistency within a day
-        let seed = u64::from(today.date().num_days_from_ce().cast_unsigned());
+        let seed = u64::from(today.day_number().cast_unsigned());
         StdRng::seed_from_u64(seed)
     }
 

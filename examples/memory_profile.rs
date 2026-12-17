@@ -11,7 +11,7 @@
     reason = "the example replicates the production XP float-to-integer formula verbatim"
 )]
 
-use chrono::{DateTime, Utc};
+use helix_trainer::time::{Timestamp, Zone};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -32,8 +32,8 @@ struct ScenarioCompletion {
     best_score: u32,
     perfect_count: u32,
     total_xp_earned: u64,
-    first_attempt: DateTime<Utc>,
-    last_attempt: DateTime<Utc>,
+    first_attempt: Timestamp,
+    last_attempt: Timestamp,
     mastery_level: ScenarioMastery,
     attempts_today: u32,
     last_attempt_date: String,
@@ -41,7 +41,7 @@ struct ScenarioCompletion {
 
 impl ScenarioCompletion {
     fn new(scenario_id: String) -> Self {
-        let now = Utc::now();
+        let now = Timestamp::now();
         Self {
             scenario_id,
             attempts: 0,
@@ -52,13 +52,13 @@ impl ScenarioCompletion {
             last_attempt: now,
             mastery_level: ScenarioMastery::Learning,
             attempts_today: 0,
-            last_attempt_date: now.format("%Y-%m-%d").to_string(),
+            last_attempt_date: Zone::UTC.day_of(now).to_string(),
         }
     }
 
     fn record_completion(&mut self, score: u32, xp_earned: u64) {
-        let now = Utc::now();
-        let today = now.format("%Y-%m-%d").to_string();
+        let now = Timestamp::now();
+        let today = Zone::UTC.day_of(now).to_string();
 
         if today != self.last_attempt_date {
             self.attempts_today = 0;

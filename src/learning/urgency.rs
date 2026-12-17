@@ -8,7 +8,7 @@
 //! - Arcade selection (`minigame::ScenarioPrioritizer`):
 //!   `W_overdue * min(overdue_ratio, 1) + W_weakness * weakness`, or the novelty weight.
 
-use chrono::{DateTime, Utc};
+use crate::time::Timestamp;
 
 use super::performance::CommandPerformance;
 
@@ -17,10 +17,10 @@ use super::performance::CommandPerformance;
 /// # Examples
 ///
 /// ```
-/// use chrono::Utc;
+/// use helix_trainer::time::Timestamp;
 /// use helix_trainer::learning::{Urgency, command_urgency};
 ///
-/// assert_eq!(command_urgency(None, Utc::now()), Urgency::Novel);
+/// assert_eq!(command_urgency(None, Timestamp::now()), Urgency::Novel);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Urgency {
@@ -67,11 +67,11 @@ pub enum Urgency {
     clippy::cast_precision_loss,
     reason = "integer counters and scores stay far below 2^52, so the f64 value is exact"
 )]
-pub fn command_urgency(perf: Option<&CommandPerformance>, now: DateTime<Utc>) -> Urgency {
+pub fn command_urgency(perf: Option<&CommandPerformance>, now: Timestamp) -> Urgency {
     let Some(perf) = perf else {
         return Urgency::Novel;
     };
-    let days_overdue = now.signed_duration_since(perf.due()).num_days().max(0) as f64;
+    let days_overdue = now.days_since(perf.due()).max(0) as f64;
     Urgency::Practiced {
         overdue_ratio: days_overdue / f64::from(perf.scheduled_days().max(1)),
         difficulty: f64::from(perf.difficulty()),
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn no_tracker_entry_is_novel() {
-        assert_eq!(command_urgency(None, Utc::now()), Urgency::Novel);
+        assert_eq!(command_urgency(None, Timestamp::now()), Urgency::Novel);
     }
 
     #[test]
@@ -147,16 +147,8 @@ mod tests {
         let interval = f64::from(perf.scheduled_days());
 
         let at_due = practiced(command_urgency(Some(perf), perf.due())).0;
-        let two_days_late = practiced(command_urgency(
-            Some(perf),
-            perf.due() + chrono::Duration::days(2),
-        ))
-        .0;
-        let before_due = practiced(command_urgency(
-            Some(perf),
-            perf.due() - chrono::Duration::days(2),
-        ))
-        .0;
+        let two_days_late = practiced(command_urgency(Some(perf), perf.due().plus_days(2))).0;
+        let before_due = practiced(command_urgency(Some(perf), perf.due().plus_days(-2))).0;
 
         assert_eq!(at_due, 0.0);
         assert_eq!(two_days_late, 2.0 / interval);
@@ -196,7 +188,7 @@ mod tests {
         let perf = data.get(&cid("x")).unwrap();
         assert_eq!(perf.scheduled_days(), 0);
 
-        let now = perf.due() + chrono::Duration::days(3);
+        let now = perf.due().plus_days(3);
         let (ratio, _, _) = practiced(command_urgency(Some(perf), now));
 
         assert_eq!(ratio, 3.0);

@@ -10,8 +10,8 @@
     reason = "benchmarks replicate the production XP float-to-integer formula verbatim"
 )]
 
-use chrono::{DateTime, Utc};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use helix_trainer::time::{Timestamp, Zone};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::hint::black_box;
@@ -32,8 +32,8 @@ struct ScenarioCompletion {
     best_score: u32,
     perfect_count: u32,
     total_xp_earned: u64,
-    first_attempt: DateTime<Utc>,
-    last_attempt: DateTime<Utc>,
+    first_attempt: Timestamp,
+    last_attempt: Timestamp,
     mastery_level: ScenarioMastery,
     attempts_today: u32,
     last_attempt_date: String,
@@ -41,7 +41,7 @@ struct ScenarioCompletion {
 
 impl ScenarioCompletion {
     fn new(scenario_id: String) -> Self {
-        let now = Utc::now();
+        let now = Timestamp::now();
         Self {
             scenario_id,
             attempts: 0,
@@ -52,13 +52,13 @@ impl ScenarioCompletion {
             last_attempt: now,
             mastery_level: ScenarioMastery::Learning,
             attempts_today: 0,
-            last_attempt_date: now.format("%Y-%m-%d").to_string(),
+            last_attempt_date: Zone::UTC.day_of(now).to_string(),
         }
     }
 
     fn record_completion(&mut self, score: u32, xp_earned: u64) {
-        let now = Utc::now();
-        let today = now.format("%Y-%m-%d").to_string();
+        let now = Timestamp::now();
+        let today = Zone::UTC.day_of(now).to_string();
 
         // Reset daily counter if new day
         if today != self.last_attempt_date {
@@ -227,21 +227,21 @@ fn bench_xp_varying_sizes(c: &mut Criterion) {
 // Benchmark: DateTime Operations
 
 fn bench_datetime_now(c: &mut Criterion) {
-    c.bench_function("datetime_now", |b| b.iter(|| black_box(Utc::now())));
+    c.bench_function("datetime_now", |b| b.iter(|| black_box(Timestamp::now())));
 }
 
 fn bench_datetime_format(c: &mut Criterion) {
-    let now = Utc::now();
+    let now = Timestamp::now();
     c.bench_function("datetime_format", |b| {
-        b.iter(|| black_box(now.format("%Y-%m-%d").to_string()));
+        b.iter(|| black_box(Zone::UTC.day_of(now).to_string()));
     });
 }
 
 fn bench_datetime_full_check(c: &mut Criterion) {
     c.bench_function("datetime_full_check", |b| {
         b.iter(|| {
-            let now = Utc::now();
-            let today = now.format("%Y-%m-%d").to_string();
+            let now = Timestamp::now();
+            let today = Zone::UTC.day_of(now).to_string();
             black_box(today)
         });
     });
@@ -381,11 +381,11 @@ fn bench_string_date_comparison(c: &mut Criterion) {
 }
 
 fn bench_timestamp_comparison(c: &mut Criterion) {
-    let ts1 = Utc::now().timestamp();
-    let ts2 = Utc::now().timestamp();
+    let ts1 = Timestamp::now();
+    let ts2 = Timestamp::now();
 
     c.bench_function("timestamp_comparison", |b| {
-        b.iter(|| black_box(ts1 / 86400 != ts2 / 86400));
+        b.iter(|| black_box(Zone::UTC.day_of(ts1) != Zone::UTC.day_of(ts2)));
     });
 }
 

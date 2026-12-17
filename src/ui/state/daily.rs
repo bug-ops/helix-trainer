@@ -18,14 +18,13 @@ use crate::ui::notification::{Notification, NotificationType, WARNING_NOTIFICATI
 /// ```
 /// use helix_trainer::gamification::{ProfileStorage, UserProfile};
 /// use helix_trainer::learning::PerformanceTracker;
-/// use helix_trainer::time::{Moment, Zone};
+/// use helix_trainer::time::{Moment, Timestamp, Zone};
 /// use helix_trainer::ui::AppState;
 /// use helix_trainer::ui::state::run_daily_checkpoint;
 ///
 /// let storage = ProfileStorage::with_path(std::env::temp_dir().join("doc-profile.json"));
 /// let mut state = AppState::new(vec![], UserProfile::new(), storage, PerformanceTracker::new());
-/// let zone = Zone::Fixed(chrono::Offset::fix(&chrono::Utc));
-/// run_daily_checkpoint(&mut state, Moment::new(chrono::Utc::now(), zone));
+/// run_daily_checkpoint(&mut state, Moment::new(Timestamp::now(), Zone::UTC));
 /// ```
 pub fn run_daily_checkpoint(state: &mut AppState, now: Moment) {
     if !state.progress.persistence().is_writable() {
@@ -101,10 +100,10 @@ mod tests {
         let mut profile = UserProfile::new_at(clock.now());
         profile.set_last_quest_refresh(clock.now());
 
-        clock.advance(chrono::Duration::minutes(90)); // 09:30 local, the next UTC date
+        clock.advance(std::time::Duration::from_mins(90)); // 09:30 local, the next UTC date
         assert!(!should_refresh_quests(&profile, &clock.moment()));
 
-        clock.advance(chrono::Duration::hours(15)); // 00:30 local the 16th
+        clock.advance(std::time::Duration::from_hours(15)); // 00:30 local the 16th
         assert!(should_refresh_quests(&profile, &clock.moment()));
     }
 

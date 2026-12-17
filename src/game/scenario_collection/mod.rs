@@ -472,7 +472,7 @@ impl ScenarioCollection {
     /// # Examples
     ///
     /// ```
-    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
     /// use helix_trainer::config::{
     ///     CursorSpec, Pos, Scenario, ScenarioMetadata, ScoringConfig, Setup, Solution,
     ///     TargetState,
@@ -522,7 +522,7 @@ impl ScenarioCollection {
     /// # Examples
     ///
     /// ```
-    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
     /// use helix_trainer::config::{
     ///     CursorSpec, Pos, Scenario, ScenarioMetadata, ScoringConfig, Setup, Solution,
     ///     TargetState,
@@ -576,7 +576,7 @@ impl ScenarioCollection {
     /// # Examples
     ///
     /// ```
-    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
     /// use helix_trainer::config::{
     ///     CursorSpec, Pos, Scenario, ScenarioCategory, ScenarioMetadata,
     ///     ScoringConfig, Setup, Solution, TargetState,

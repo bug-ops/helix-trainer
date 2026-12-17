@@ -36,7 +36,7 @@ use super::ChallengeConfig;
 /// # Examples
 ///
 /// ```
-/// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+/// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
 /// use helix_trainer::config::ScenarioLoader;
 /// use helix_trainer::minigame::{ChallengeConfig, select_challenge_scenarios};
 ///

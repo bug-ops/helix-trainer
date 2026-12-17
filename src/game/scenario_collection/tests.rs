@@ -3,7 +3,7 @@
 use super::*;
 use crate::config::{ScenarioMetadata, ScoringConfig, Setup, Solution, TargetState};
 use crate::testing::{ncmd, sid};
-use chrono::Utc;
+use crate::time::Timestamp;
 
 #[test]
 fn criterion_never_accepts_nothing_and_any_accepts_everything() {
@@ -315,14 +315,14 @@ fn test_filter_by_completion_status() {
         100,
         crate::learning::CompletionQuality::Perfect,
         50,
-        crate::testing::moment(Utc::now()),
+        crate::testing::moment(Timestamp::now()),
     );
     profile.scenario_history_mut().record_completion(
         &sid("003"),
         100,
         crate::learning::CompletionQuality::Perfect,
         50,
-        crate::testing::moment(Utc::now()),
+        crate::testing::moment(Timestamp::now()),
     );
 
     let mut collection = ScenarioCollection::new(scenarios);
@@ -874,21 +874,21 @@ mod curriculum_stats_tests {
             100,
             crate::learning::CompletionQuality::Perfect,
             50,
-            crate::testing::moment(Utc::now()),
+            crate::testing::moment(Timestamp::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("001"),
             80,
             crate::learning::CompletionQuality::Imperfect,
             40,
-            crate::testing::moment(Utc::now()),
+            crate::testing::moment(Timestamp::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("001"),
             100,
             crate::learning::CompletionQuality::Perfect,
             50,
-            crate::testing::moment(Utc::now()),
+            crate::testing::moment(Timestamp::now()),
         );
 
         let stats = collection.curriculum_stats(&profile);
@@ -929,14 +929,14 @@ mod curriculum_stats_tests {
             100,
             crate::learning::CompletionQuality::Perfect,
             50,
-            crate::testing::moment(Utc::now()),
+            crate::testing::moment(Timestamp::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("002"),
             50,
             crate::learning::CompletionQuality::Imperfect,
             25,
-            crate::testing::moment(Utc::now()),
+            crate::testing::moment(Timestamp::now()),
         );
 
         let stats = collection.curriculum_stats(&profile);
@@ -990,7 +990,7 @@ mod curriculum_stats_tests {
             100,
             crate::learning::CompletionQuality::Perfect,
             50,
-            crate::testing::moment(Utc::now()),
+            crate::testing::moment(Timestamp::now()),
         );
 
         assert_eq!(
@@ -1015,14 +1015,14 @@ mod curriculum_stats_tests {
             100,
             crate::learning::CompletionQuality::Perfect,
             50,
-            crate::testing::moment(Utc::now()),
+            crate::testing::moment(Timestamp::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("002"),
             100,
             crate::learning::CompletionQuality::Perfect,
             50,
-            crate::testing::moment(Utc::now()),
+            crate::testing::moment(Timestamp::now()),
         );
 
         assert!(!collection.is_curriculum_complete(&profile));
@@ -1037,21 +1037,21 @@ mod curriculum_stats_tests {
             100,
             crate::learning::CompletionQuality::Perfect,
             50,
-            crate::testing::moment(Utc::now()),
+            crate::testing::moment(Timestamp::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("002"),
             100,
             crate::learning::CompletionQuality::Perfect,
             50,
-            crate::testing::moment(Utc::now()),
+            crate::testing::moment(Timestamp::now()),
         );
         profile.scenario_history_mut().record_completion(
             &sid("003"),
             100,
             crate::learning::CompletionQuality::Perfect,
             50,
-            crate::testing::moment(Utc::now()),
+            crate::testing::moment(Timestamp::now()),
         );
 
         assert!(collection.is_curriculum_complete(&profile));

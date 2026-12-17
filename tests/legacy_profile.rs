@@ -407,3 +407,19 @@ fn out_of_invariant_history_and_quest_counters_are_repaired_on_load() {
         json!({"ScenarioCompletion": {"target": 3, "current": 3}})
     );
 }
+
+/// #692 FR-009: a `profile.json` written while the trainer used chrono loads and saves back
+/// byte for byte, covering every timestamp precision, a pre-epoch instant and plain dates.
+#[test]
+fn chrono_written_profile_round_trips_byte_for_byte() {
+    const CHRONO_PROFILE: &str = include_str!("fixtures/chrono_profile.json");
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("profile.json");
+    std::fs::write(&path, CHRONO_PROFILE).unwrap();
+    let storage = ProfileStorage::with_path(&path);
+
+    let profile = storage.load().expect("profile loads");
+    storage.save(&profile).unwrap();
+
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), CHRONO_PROFILE);
+}

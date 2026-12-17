@@ -123,7 +123,7 @@ fn render_command_info(frame: &mut Frame, area: Rect, state: &AppState, command:
             // `state: &AppState` is in scope here, so use the injected clock rather than
             // the wall clock directly.
             let now = state.progress.now();
-            let days = (p.due() - now).num_days();
+            let days = p.due().days_since(now);
             if days > 0 {
                 t!("review.next_in_days", days = days).to_string()
             } else {

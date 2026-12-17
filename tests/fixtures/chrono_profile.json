@@ -1,0 +1,71 @@
+{
+  "profile": {
+    "total_xp": 0,
+    "current_streak": 2,
+    "longest_streak": 2,
+    "last_activity": "2026-01-12T10:00:00.123456789Z",
+    "achievements_unlocked": [],
+    "daily_quests": [],
+    "last_quest_refresh": "2026-01-12T00:00:00Z",
+    "last_training_bonus_day": "2026-01-12",
+    "last_streak_day": "2026-01-11",
+    "streak_freeze_available": false,
+    "scenarios_completed": 0,
+    "perfect_scenarios": 0,
+    "commands_executed": 0,
+    "scenario_history": {
+      "completions": {
+        "delete_line_001": {
+          "scenario_id": "delete_line_001",
+          "attempts": 2,
+          "best_score": 95,
+          "perfect_count": 0,
+          "total_xp_earned": 80,
+          "first_attempt": "1969-12-31T23:59:59.250Z",
+          "last_attempt": "2026-01-12T10:00:00.000000001Z",
+          "mastery_level": "Learning",
+          "attempts_today": 1,
+          "last_attempt_date": "2026-01-12"
+        }
+      }
+    },
+    "minigame_high_score": 0,
+    "minigame_best_streak": 0,
+    "minigame_games_played": 0,
+    "sound_config": {
+      "volume": 0.7,
+      "enabled": true
+    },
+    "challenge_progress": {
+      "last_challenge_date": "2026-01-12",
+      "attempts_used_today": 1,
+      "best_score_today": 100,
+      "best_scenarios_today": 1,
+      "all_time_best_score": 100,
+      "all_time_best_scenarios": 1,
+      "total_challenges_attempted": 1,
+      "total_challenges_completed": 0
+    },
+    "survival_best_level": 0,
+    "survival_best_scenarios": 0,
+    "performance_data": {
+      "x": {
+        "stability": 72.62984,
+        "difficulty": 1.0,
+        "state": "Review",
+        "reps": 3,
+        "lapses": 0,
+        "attempts": 3,
+        "successes": 3,
+        "total_time": 4000,
+        "last_review": "2026-01-12T10:00:00.000120Z",
+        "due": "2026-03-26T10:00:00.120Z",
+        "scheduled_days": 73
+      }
+    },
+    "speed_run_count": 0,
+    "flash_run_count": 0,
+    "difficulties_completed": [],
+    "keymap_fingerprint": null
+  }
+}

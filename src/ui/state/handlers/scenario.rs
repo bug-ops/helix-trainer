@@ -348,7 +348,7 @@ fn journey_days(profile: &UserProfile) -> i64 {
         earliest = earliest.min(completion.first_attempt());
         latest = latest.max(completion.last_attempt());
     }
-    (latest - earliest).num_days().max(0)
+    latest.days_since(earliest).max(0)
 }
 
 /// Suggested next actions for the end-game summary, in priority order.
@@ -431,6 +431,7 @@ mod tests {
     use crate::learning::PerformanceTracker;
     use crate::testing::ScenarioBuilder;
     use crate::testing::{cid, qid, sid};
+    use crate::time::Timestamp;
     use crate::ui::state::{
         AppState, ConfigState, GameState, ProgressState, TaskData, TypedScreen, UIState,
     };
@@ -1833,7 +1834,7 @@ mod tests {
                     100,
                     crate::learning::CompletionQuality::Perfect,
                     50,
-                    crate::testing::moment(chrono::Utc::now()),
+                    crate::testing::moment(crate::time::Timestamp::now()),
                 );
         }
         let results_data = create_results_data_with_index(Some(2));
@@ -1874,7 +1875,7 @@ mod tests {
                     100,
                     crate::learning::CompletionQuality::Perfect,
                     50,
-                    crate::testing::moment(chrono::Utc::now()),
+                    crate::testing::moment(crate::time::Timestamp::now()),
                 );
         }
         let results_data = create_results_data_with_index(Some(2));
@@ -1988,7 +1989,7 @@ mod tests {
     #[test]
     fn test_journey_days_same_day_is_zero() {
         let mut profile = crate::gamification::UserProfile::new();
-        let now = chrono::Utc::now();
+        let now = crate::time::Timestamp::now();
         profile.scenario_history_mut().record_completion(
             &sid("a"),
             100,
@@ -2007,10 +2008,8 @@ mod tests {
     #[test]
     fn test_journey_days_clamped_non_negative_on_backwards_clock_jump() {
         let mut profile = crate::gamification::UserProfile::new();
-        let day_ten = chrono::DateTime::parse_from_rfc3339("2026-01-10T00:00:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc);
-        let day_one = day_ten - chrono::Duration::days(9);
+        let day_ten = "2026-01-10T00:00:00Z".parse::<Timestamp>().unwrap();
+        let day_one = day_ten.plus_days(-9);
         profile.scenario_history_mut().record_completion(
             &sid("a"),
             100,
@@ -2032,10 +2031,8 @@ mod tests {
     #[test]
     fn test_journey_days_spans_multiple_completions() {
         let mut profile = crate::gamification::UserProfile::new();
-        let day_one = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc);
-        let day_four = day_one + chrono::Duration::days(3);
+        let day_one = "2026-01-01T00:00:00Z".parse::<Timestamp>().unwrap();
+        let day_four = day_one.plus_days(3);
         profile.scenario_history_mut().record_completion(
             &sid("a"),
             100,

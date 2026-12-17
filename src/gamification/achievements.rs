@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use crate::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Difficulty;
@@ -92,7 +92,7 @@ pub struct Achievement {
     /// Stable identifier of the achievement.
     pub id: AchievementId,
     /// When it was unlocked; `None` while locked.
-    pub unlocked_at: Option<DateTime<Utc>>,
+    pub unlocked_at: Option<Timestamp>,
 }
 
 impl Achievement {
@@ -105,7 +105,7 @@ impl Achievement {
     }
 
     /// Mark achievement as unlocked
-    pub fn unlock(&mut self, now: DateTime<Utc>) {
+    pub fn unlock(&mut self, now: Timestamp) {
         self.unlocked_at = Some(now);
     }
 
@@ -338,7 +338,7 @@ mod tests {
         let mut achievement = Achievement::new(AchievementId::FirstPerfect);
         assert!(!achievement.is_unlocked());
 
-        achievement.unlock(Utc::now());
+        achievement.unlock(Timestamp::now());
         assert!(achievement.is_unlocked());
         assert!(achievement.unlocked_at.is_some());
     }

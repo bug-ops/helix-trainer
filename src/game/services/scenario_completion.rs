@@ -503,7 +503,7 @@ mod tests {
         let mut profile = UserProfile::new();
         let mut tracker = PerformanceTracker::new();
         let record = record_of(&["d"], 0);
-        let now = crate::testing::moment(chrono::DateTime::UNIX_EPOCH);
+        let now = crate::testing::moment(crate::time::Timestamp::UNIX_EPOCH);
 
         for attempt in 1..=3 {
             let outcome = ScenarioCompletionService::record(

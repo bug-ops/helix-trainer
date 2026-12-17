@@ -1,6 +1,6 @@
 //! Streak tracking and management
 
-use chrono::{DateTime, Utc};
+use crate::time::Timestamp;
 
 use super::{GamificationError, Result, UserProfile};
 use crate::constants::{
@@ -51,7 +51,7 @@ impl StreakManager {
     ///
     /// ```
     /// use helix_trainer::gamification::{StreakManager, UserProfile};
-    /// # let now = helix_trainer::time::Moment::new(chrono::DateTime::UNIX_EPOCH, helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
     ///
     /// let mut profile = UserProfile::new();
     /// assert_eq!(StreakManager::record_quest_day(&mut profile, now.day()), Some(1));
@@ -86,13 +86,13 @@ impl StreakManager {
     ///
     /// ```
     /// use helix_trainer::gamification::{StreakChange, StreakManager, UserProfile};
-    /// use chrono::{DateTime, Duration, Utc};
+    /// use helix_trainer::time::Timestamp;
     ///
-    /// let today: DateTime<Utc> = "2026-01-15T12:00:00Z".parse().unwrap();
+    /// let today: Timestamp = "2026-01-15T12:00:00Z".parse().unwrap();
     /// let mut profile = UserProfile::new_at(today);
     /// profile.set_current_streak(5);
     ///
-    /// let tomorrow = helix_trainer::time::Moment::new(today + Duration::days(1), helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)));
+    /// let tomorrow = helix_trainer::time::Moment::new(today.plus_days(1), helix_trainer::time::Zone::UTC);
     /// assert_eq!(StreakManager::update_streak(&mut profile, tomorrow), StreakChange::Continued);
     /// assert_eq!(profile.current_streak(), 5);
     /// ```
@@ -217,7 +217,7 @@ impl StreakManager {
     }
 
     /// Local player days from the day of `start` to `now`
-    fn days_between(now: &Moment, start: DateTime<Utc>) -> i64 {
+    fn days_between(now: &Moment, start: Timestamp) -> i64 {
         now.day().days_since(now.day_of(start))
     }
 
@@ -249,7 +249,6 @@ mod tests {
     use super::*;
     use crate::testing::{ncmd, qid};
     use crate::time::{Clock, FakeClock};
-    use chrono::Duration;
     use std::assert_matches;
 
     #[test]
@@ -273,11 +272,11 @@ mod tests {
             .daily_quests
             .push(crate::testing::rewarded_quest("done"));
 
-        clock.advance(Duration::hours(1)); // 16:30 local, next UTC date
+        clock.advance(std::time::Duration::from_hours(1)); // 16:30 local, next UTC date
         let change = StreakManager::update_streak(&mut profile, clock.moment());
 
         assert_eq!(change, StreakChange::Incremented { new_streak: 3 });
-        clock.advance(Duration::minutes(1));
+        clock.advance(std::time::Duration::from_mins(1));
         assert_eq!(
             StreakManager::update_streak(&mut profile, clock.moment()),
             StreakChange::Continued
@@ -293,7 +292,7 @@ mod tests {
             .daily_quests
             .push(crate::testing::rewarded_quest("done"));
 
-        clock.advance(Duration::hours(10)); // 09:00 local the 16th
+        clock.advance(std::time::Duration::from_hours(10)); // 09:00 local the 16th
         let change = StreakManager::update_streak(&mut profile, clock.moment());
 
         assert_eq!(change, StreakChange::Incremented { new_streak: 3 });
@@ -533,7 +532,7 @@ mod tests {
         profile.current_streak = 10;
         profile.streak_freeze_available = true;
         // Simulate a backwards clock: last_activity is after `now`.
-        let last_activity = clock.now() + Duration::days(1);
+        let last_activity = clock.now().plus_days(1);
         profile.last_activity = last_activity;
 
         let change = StreakManager::update_streak(&mut profile, clock.moment());
@@ -725,8 +724,8 @@ mod tests {
     fn test_days_between() {
         let clock = FakeClock::at_offset("2026-03-29T12:00:00Z", 0);
         let now = clock.now();
-        let yesterday = now - Duration::days(1);
-        let week_ago = now - Duration::days(7);
+        let yesterday = now.plus_days(-1);
+        let week_ago = now.plus_days(-7);
 
         let moment = clock.moment();
         assert_eq!(StreakManager::days_between(&moment, now), 0);

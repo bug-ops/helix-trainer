@@ -119,8 +119,8 @@ fn create_profile_with_completions(scenario_ids: &[ScenarioId]) -> UserProfile {
                 helix_trainer::learning::CompletionQuality::Perfect,
                 50,
                 helix_trainer::time::Moment::new(
-                    chrono::DateTime::UNIX_EPOCH,
-                    helix_trainer::time::Zone::Fixed(chrono::Offset::fix(&chrono::Utc)),
+                    helix_trainer::time::Timestamp::UNIX_EPOCH,
+                    helix_trainer::time::Zone::UTC,
                 ),
             );
         }

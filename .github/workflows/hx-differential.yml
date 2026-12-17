@@ -1,0 +1,67 @@
+name: Helix Differential
+
+# Compares the golden table and the scenario solutions with a real hx; not a required check
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/helix/**'
+      - 'src/input/**'
+      - 'scenarios/**'
+      - 'examples/hx_differential.rs'
+      - '.github/workflows/hx-differential.yml'
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Must match the helix-core tag in Cargo.toml
+  HX_VERSION: '25.07.1'
+  HX_SHA256: 3f08e63ecd388fff657ad39722f88bb03dcf326f1f2da2700d99e1dc40ab2e8b
+
+jobs:
+  differential:
+    name: Differential against hx
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+
+      - name: Cache Rust artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: "hx-differential"
+
+      - name: Install tmux
+        run: sudo apt-get update && sudo apt-get install -y tmux
+
+      - name: Install hx
+        run: |
+          set -euo pipefail
+          archive="helix-$HX_VERSION-x86_64-linux.tar.xz"
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "https://github.com/helix-editor/helix/releases/download/$HX_VERSION/$archive"
+          echo "$HX_SHA256  $archive" | sha256sum --check
+          tar -xf "$archive"
+          dir="$RUNNER_TEMP/helix-$HX_VERSION-x86_64-linux"
+          echo "$dir" >> "$GITHUB_PATH"
+          echo "HELIX_RUNTIME=$dir/runtime" >> "$GITHUB_ENV"
+
+      - name: Replay the golden table
+        run: cargo run --locked --no-default-features --example hx_differential
+
+      - name: Replay the scenario solutions
+        if: success() || failure()
+        run: cargo run --locked --no-default-features --example hx_differential -- --scenarios

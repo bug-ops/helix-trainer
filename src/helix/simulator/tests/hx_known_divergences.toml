@@ -1,0 +1,33 @@
+# Scenarios whose canonical solution is known to end differently in hx 25.07.1
+# than in the simulator (see examples/hx_differential.rs). An entry that no
+# longer differs fails the run. Each entry:
+#
+# [[divergence]]
+# id = "scenario_id"
+# reason = "what differs and why it is accepted"
+# issue = "#123"
+
+[[divergence]]
+id = "delete_current_line_001"
+reason = "the scenario solution agrees; the probe c on the empty line it ends on opens an indented line in hx and none in the simulator"
+issue = "#734"
+
+[[divergence]]
+id = "open_below_001"
+reason = "the scenario solution agrees; the probe c on the empty line it ends on opens an indented line in hx and none in the simulator"
+issue = "#734"
+
+[[divergence]]
+id = "open_above_001"
+reason = "the scenario solution agrees; the probe c on the empty line it ends on opens an indented line in hx and none in the simulator"
+issue = "#734"
+
+[[divergence]]
+id = "move_down_multiple_001"
+reason = "the scenario solution agrees; the probe c on the empty line it ends on opens an indented line in hx and none in the simulator"
+issue = "#734"
+
+[[divergence]]
+id = "text_object_map_001"
+reason = "the scenario solution agrees; the probe c on the empty line it ends on opens an indented line in hx and none in the simulator"
+issue = "#734"

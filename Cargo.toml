@@ -50,7 +50,7 @@ proc-macro2 = "1"
 regex = "1.13"
 syn = { version = "3.0", features = ["full", "visit"] }
 tempfile = "3.27"
-walkdir = "2.5"
+walkdir = "3.1"
 
 [[bin]]
 name = "helix-trainer"

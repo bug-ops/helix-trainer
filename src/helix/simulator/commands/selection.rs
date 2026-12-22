@@ -3,6 +3,7 @@
 use crate::helix::error::SimulatorError;
 use crate::helix::indent::TabWidth;
 use crate::helix::language::LanguageRules;
+use crate::helix::register::WriteTarget;
 use crate::helix::simulator::search_state::compile_smart_case;
 use crate::helix::simulator::{EditorMode, HelixSimulator, check_document_len};
 use crate::limits::MAX_REGEX_SELECTION_MATCHES;
@@ -19,7 +20,7 @@ use helix_core::selection::{
 };
 use helix_core::syntax::config::BlockCommentToken;
 use helix_core::{Range, Rope, Selection, Transaction};
-use helix_stdx::rope::RopeSliceExt;
+use helix_stdx::rope::{Regex, RopeSliceExt};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 
@@ -368,6 +369,16 @@ pub fn merge_consecutive_selections<M: EditorMode>(
     Ok(())
 }
 
+/// Compile the pattern of a confirmed selection prompt, storing its text in the
+/// `/` register first, as Helix does, so `n` continues with it.
+fn remember_and_compile<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+    pattern: &str,
+) -> Result<Regex, SimulatorError> {
+    sim.registers.set(WriteTarget::SEARCH, pattern.to_string());
+    compile_smart_case(pattern)
+}
+
 /// Truncate a selection to at most `max` ranges.
 ///
 /// Belt-and-suspenders bound for `select_on_matches`/`split_on_matches`,
@@ -394,7 +405,7 @@ pub(crate) fn select_regex<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     pattern: &str,
 ) -> Result<(), SimulatorError> {
-    let regex = compile_smart_case(pattern)?;
+    let regex = remember_and_compile(sim, pattern)?;
     let slice = sim.doc.slice(..);
     if let Some(new_selection) = select_on_matches(slice, &sim.selection, &regex) {
         sim.set_aligned_selection(truncate_matches(new_selection, MAX_REGEX_SELECTION_MATCHES));
@@ -414,7 +425,7 @@ pub(crate) fn split_selection<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     pattern: &str,
 ) -> Result<(), SimulatorError> {
-    let regex = compile_smart_case(pattern)?;
+    let regex = remember_and_compile(sim, pattern)?;
     let slice = sim.doc.slice(..);
     let new_selection = split_on_matches(slice, &sim.selection, &regex);
     sim.set_aligned_selection(truncate_matches(new_selection, MAX_REGEX_SELECTION_MATCHES));
@@ -477,7 +488,7 @@ fn filter_selections_by_regex<M: EditorMode>(
     pattern: &str,
     remove: bool,
 ) -> Result<(), SimulatorError> {
-    let regex = compile_smart_case(pattern)?;
+    let regex = remember_and_compile(sim, pattern)?;
     let slice = sim.doc.slice(..);
     let kept = keep_or_remove_matches(slice, &sim.selection, &regex, remove)
         .ok_or(SimulatorError::NoSelections)?;

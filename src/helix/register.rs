@@ -84,6 +84,18 @@ pub enum Register {
     Named(NamedRegister),
 }
 
+impl Register {
+    /// `/`: the text of the last search, what `n` and `N` read.
+    ///
+    /// An ordinary named register, so `"/y` and `"/p` work on it too.
+    pub const SEARCH: Self = Self::Named(NamedRegister('/'));
+}
+
+impl WriteTarget {
+    /// The `/` register ([`Register::SEARCH`]) as a write destination.
+    pub const SEARCH: Self = Self::Named(NamedRegister('/'));
+}
+
 impl From<char> for Register {
     fn from(name: char) -> Self {
         match name {
@@ -155,6 +167,15 @@ mod tests {
         for name in ['"', '_', '%', '#', '.', 'a', 'Z', '*', 'é'] {
             assert_eq!(Register::from(name).to_string(), name.to_string());
         }
+    }
+
+    #[test]
+    fn the_search_register_is_the_typed_slash() {
+        assert_eq!(Register::from('/'), Register::SEARCH);
+        assert_eq!(
+            Register::SEARCH.write_target().unwrap(),
+            WriteTarget::SEARCH
+        );
     }
 
     #[test]

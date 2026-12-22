@@ -5,6 +5,7 @@
 //! pattern without moving it.
 
 use crate::helix::error::SimulatorError;
+use crate::helix::register::{Register, WriteTarget};
 use crate::helix::simulator::HelixSimulator;
 use crate::helix::simulator::search_state::SearchDirection;
 use helix_core::chars::char_is_word;
@@ -75,24 +76,59 @@ fn search_impl<M: crate::helix::simulator::EditorMode>(
     }
 }
 
+/// Search in `direction` for the text of the `/` register
+///
+/// An unset or empty register is a no-op.
+fn repeat_search<M: crate::helix::simulator::EditorMode>(
+    sim: &mut HelixSimulator<M>,
+    direction: SearchDirection,
+) -> Result<(), SimulatorError> {
+    let Some(pattern) = sim
+        .registers
+        .get(Register::SEARCH)
+        .filter(|pattern| !pattern.is_empty())
+    else {
+        return Ok(());
+    };
+    sim.search_state.compile(pattern)?;
+    search_impl(sim, direction);
+    Ok(())
+}
+
 /// Search forward (/) command
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform with the
-/// fallible commands that share the registry's function type.
+/// Returns a [`SimulatorError`] if the `/` register holds an invalid or over-long pattern; the
+/// selection is left unchanged.
 pub fn search_forward<M: crate::helix::simulator::EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
-    search_impl(sim, SearchDirection::Forward);
-    Ok(())
+    repeat_search(sim, SearchDirection::Forward)
+}
+
+/// Store a confirmed `/` or `?` pattern, then search for it
+///
+/// The text is stored before it is compiled, as Helix's prompt does, so after
+/// an invalid pattern `n` reports it instead of using the older one.
+fn confirm_search<M: crate::helix::simulator::EditorMode>(
+    sim: &mut HelixSimulator<M>,
+    pattern: &str,
+    direction: SearchDirection,
+) -> Result<(), SimulatorError> {
+    if pattern.is_empty() {
+        return Ok(());
+    }
+    sim.registers.set(WriteTarget::SEARCH, pattern.to_string());
+    sim.search_state.set_direction(direction);
+    repeat_search(sim, direction)
 }
 
 /// Search forward for `pattern` (`/ <pattern>` prompt invocation)
 ///
-/// Stores the pattern so `n`/`N` continue from it, then selects the next
-/// match after the cursor, wrapping at the end of the buffer. An empty
-/// pattern is a no-op.
+/// Stores the pattern in the `/` register so `n`/`N` continue from it, then
+/// selects the next match after the cursor, wrapping at the end of the buffer.
+/// An empty pattern is a no-op.
 ///
 /// # Errors
 ///
@@ -102,19 +138,13 @@ pub(crate) fn search_pattern_forward<M: crate::helix::simulator::EditorMode>(
     sim: &mut HelixSimulator<M>,
     pattern: &str,
 ) -> Result<(), SimulatorError> {
-    if pattern.is_empty() {
-        return Ok(());
-    }
-    sim.search_state
-        .set_pattern(pattern, SearchDirection::Forward)?;
-    search_forward(sim)
+    confirm_search(sim, pattern, SearchDirection::Forward)
 }
 
 /// Search backward for `pattern` (`? <pattern>` prompt invocation)
 ///
-/// Stores the pattern so `n`/`N` continue from it in the backward direction,
-/// then selects the previous match before the cursor, wrapping at the start
-/// of the buffer. An empty pattern is a no-op.
+/// The backward twin of [`search_pattern_forward`]: selects the previous match
+/// before the cursor, wrapping at the start of the buffer.
 ///
 /// # Errors
 ///
@@ -124,40 +154,29 @@ pub(crate) fn search_pattern_backward<M: crate::helix::simulator::EditorMode>(
     sim: &mut HelixSimulator<M>,
     pattern: &str,
 ) -> Result<(), SimulatorError> {
-    if pattern.is_empty() {
-        return Ok(());
-    }
-    sim.search_state
-        .set_pattern(pattern, SearchDirection::Backward)?;
-    search_backward(sim)
+    confirm_search(sim, pattern, SearchDirection::Backward)
 }
 
 /// Search backward (?) command
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform with the
-/// fallible commands that share the registry's function type.
+/// Returns a [`SimulatorError`] if the `/` register holds an invalid or over-long pattern; the
+/// selection is left unchanged.
 pub fn search_backward<M: crate::helix::simulator::EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
-    search_impl(sim, SearchDirection::Backward);
-    Ok(())
+    repeat_search(sim, SearchDirection::Backward)
 }
 
 /// Go to next match (n command)
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform with the
-/// fallible commands that share the registry's function type.
+/// See [`search_forward`].
 pub(crate) fn goto_next_match<M: crate::helix::simulator::EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
-    if !sim.search_state.has_pattern() {
-        return Ok(());
-    }
-
     search_forward(sim)
 }
 
@@ -165,15 +184,10 @@ pub(crate) fn goto_next_match<M: crate::helix::simulator::EditorMode>(
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform with the
-/// fallible commands that share the registry's function type.
+/// See [`search_backward`].
 pub(crate) fn goto_prev_match<M: crate::helix::simulator::EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
-    if !sim.search_state.has_pattern() {
-        return Ok(());
-    }
-
     search_backward(sim)
 }
 
@@ -236,51 +250,57 @@ fn selection_pattern(doc: &Rope, selection: &Selection, boundaries: WordBoundari
 /// Use the selection as the search pattern (`*`, Helix
 /// `search_selection_detect_word_boundaries`)
 ///
-/// The escaped selection becomes the pattern, with `\b` at each end that
-/// sits on a word boundary. The selection does not move; `n` jumps to the
+/// The escaped selection is stored in the `/` register, with `\b` at each end
+/// that sits on a word boundary. The selection does not move; `n` jumps to the
 /// next match. An empty pattern (a cursor past the last character) is ignored.
 ///
 /// # Errors
 ///
-/// Returns a [`SimulatorError`] if the pattern exceeds the maximum pattern
-/// length; the previous pattern is kept.
+/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform with the
+/// fallible commands that share the registry's function type.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the registry stores fallible command functions"
+)]
 pub(crate) fn search_selection_detect_word_boundaries<M: crate::helix::simulator::EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
-    set_selection_pattern(sim, WordBoundaries::Detect)
+    set_selection_pattern(sim, WordBoundaries::Detect);
+    Ok(())
 }
 
 fn set_selection_pattern<M: crate::helix::simulator::EditorMode>(
     sim: &mut HelixSimulator<M>,
     boundaries: WordBoundaries,
-) -> Result<(), SimulatorError> {
+) {
     let pattern = selection_pattern(&sim.doc, &sim.selection, boundaries);
-    if pattern.is_empty() {
-        return Ok(());
+    if !pattern.is_empty() {
+        sim.registers.set(WriteTarget::SEARCH, pattern);
     }
-    sim.search_state
-        .set_pattern(&pattern, SearchDirection::Forward)
 }
 
 /// Search selection text (`Alt-*`, Helix `search_selection`)
 ///
-/// The escaped selection becomes the pattern with no word boundaries; a point
-/// cursor stands for the one character under it. The selection does not move.
+/// The escaped selection is stored in the `/` register with no word boundaries;
+/// a point cursor stands for the one character under it. The selection does not
+/// move.
 ///
 /// # Errors
 ///
-/// Returns a [`SimulatorError`] if the pattern exceeds the maximum pattern
-/// length; the previous pattern is kept.
+/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform with the
+/// fallible commands that share the registry's function type.
 pub fn search_selection<M: crate::helix::simulator::EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
-    set_selection_pattern(sim, WordBoundaries::Ignore)
+    set_selection_pattern(sim, WordBoundaries::Ignore);
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::helix::simulator::NormalMode;
+    use std::assert_matches;
 
     #[test]
     fn star_uses_the_selection_with_word_boundaries_and_keeps_it() {
@@ -290,7 +310,7 @@ mod tests {
 
         search_selection_detect_word_boundaries(&mut sim).unwrap();
 
-        assert_eq!(sim.search_state.pattern(), Some(r"\bhello\b"));
+        assert_eq!(sim.registers.get(Register::SEARCH), Some(r"\bhello\b"));
         assert_eq!(sim.selection, Selection::single(0, 5));
     }
 
@@ -300,15 +320,15 @@ mod tests {
 
         sim.selection = Selection::single(0, 3); // "fn "
         search_selection_detect_word_boundaries(&mut sim).unwrap();
-        assert_eq!(sim.search_state.pattern(), Some(r"\bfn "));
+        assert_eq!(sim.registers.get(Register::SEARCH), Some(r"\bfn "));
 
         sim.selection = Selection::single(4, 6); // "dd"
         search_selection_detect_word_boundaries(&mut sim).unwrap();
-        assert_eq!(sim.search_state.pattern(), Some(r"dd\b"));
+        assert_eq!(sim.registers.get(Register::SEARCH), Some(r"dd\b"));
 
         sim.selection = Selection::single(6, 8); // "(a"
         search_selection_detect_word_boundaries(&mut sim).unwrap();
-        assert_eq!(sim.search_state.pattern(), Some(r"\(a\b"));
+        assert_eq!(sim.registers.get(Register::SEARCH), Some(r"\(a\b"));
     }
 
     #[test]
@@ -318,7 +338,7 @@ mod tests {
 
         search_selection_detect_word_boundaries(&mut sim).unwrap();
 
-        assert_eq!(sim.search_state.pattern(), Some(r"\bf"));
+        assert_eq!(sim.registers.get(Register::SEARCH), Some(r"\bf"));
         assert_eq!(sim.selection, Selection::point(0));
     }
 
@@ -330,7 +350,7 @@ mod tests {
 
         search_selection_detect_word_boundaries(&mut sim).unwrap();
 
-        assert_eq!(sim.search_state.pattern(), Some(r"\bab\b|\bcd\b"));
+        assert_eq!(sim.registers.get(Register::SEARCH), Some(r"\bab\b|\bcd\b"));
     }
 
     #[test]
@@ -363,6 +383,40 @@ mod tests {
     }
 
     #[test]
+    fn an_invalid_prompt_pattern_replaces_the_older_one_and_n_reports_it() {
+        let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("a(a".to_string());
+        search_pattern_forward(&mut sim, "a").unwrap();
+        let selection = sim.selection.clone();
+
+        assert_matches!(
+            search_pattern_forward(&mut sim, "("),
+            Err(SimulatorError::InvalidRegex(_))
+        );
+        assert_matches!(
+            goto_next_match(&mut sim),
+            Err(SimulatorError::InvalidRegex(_))
+        );
+
+        assert_eq!(sim.registers.get(Register::SEARCH), Some("("));
+        assert_eq!(sim.selection, selection);
+    }
+
+    #[test]
+    fn an_over_long_register_is_reported_by_n_and_kept() {
+        let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("aaa".to_string());
+        let long = "a".repeat(1001);
+        sim.registers.set(WriteTarget::SEARCH, long.clone());
+
+        assert_matches!(
+            goto_prev_match(&mut sim),
+            Err(SimulatorError::PatternTooLong { max: 1000 })
+        );
+
+        assert_eq!(sim.registers.get(Register::SEARCH), Some(long.as_str()));
+        assert_eq!(sim.selection, Selection::point(0));
+    }
+
+    #[test]
     fn test_search_selection() {
         let mut sim: HelixSimulator<NormalMode> =
             HelixSimulator::new("foo bar foo baz foo".to_string());
@@ -373,7 +427,7 @@ mod tests {
         search_selection(&mut sim).unwrap();
 
         // Should have pattern set
-        assert!(sim.search_state.has_pattern());
+        assert!(sim.registers.get(Register::SEARCH).is_some());
 
         // Selection should remain unchanged (already set at 0..3)
         let range = sim.selection.primary();
@@ -385,10 +439,8 @@ mod tests {
     fn test_goto_next_match() {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("abc abc abc".to_string());
 
-        // Set pattern manually
-        sim.search_state
-            .set_pattern("abc", SearchDirection::Forward)
-            .unwrap();
+        // Set the register manually
+        sim.registers.set(WriteTarget::SEARCH, "abc".to_string());
 
         // Position at first match
         sim.selection = Selection::point(0);
@@ -413,9 +465,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("abc abc abc".to_string());
 
         // Set pattern
-        sim.search_state
-            .set_pattern("abc", SearchDirection::Forward)
-            .unwrap();
+        sim.registers.set(WriteTarget::SEARCH, "abc".to_string());
 
         // Position at last match
         sim.selection = Selection::point(10);
@@ -432,9 +482,7 @@ mod tests {
     fn test_search_wrap_around() {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("abc xyz abc".to_string());
 
-        sim.search_state
-            .set_pattern("abc", SearchDirection::Forward)
-            .unwrap();
+        sim.registers.set(WriteTarget::SEARCH, "abc".to_string());
 
         // Position past last match
         sim.selection = Selection::point(10);
@@ -466,7 +514,7 @@ mod tests {
 
         search_selection(&mut sim).unwrap();
 
-        assert_eq!(sim.search_state.pattern(), Some(r"\."));
+        assert_eq!(sim.registers.get(Register::SEARCH), Some(r"\."));
         assert_eq!(sim.selection, Selection::point(1));
     }
 
@@ -478,7 +526,7 @@ mod tests {
 
         search_selection(&mut sim).unwrap();
 
-        assert_eq!(sim.search_state.pattern(), Some("hello"));
+        assert_eq!(sim.registers.get(Register::SEARCH), Some("hello"));
     }
 
     #[test]
@@ -487,9 +535,7 @@ mod tests {
             HelixSimulator::new("hello world hello".to_string());
 
         // Set pattern first
-        sim.search_state
-            .set_pattern("hello", SearchDirection::Forward)
-            .unwrap();
+        sim.registers.set(WriteTarget::SEARCH, "hello".to_string());
 
         // Call search_forward
         search_forward(&mut sim).unwrap();
@@ -509,9 +555,7 @@ mod tests {
         sim.selection = Selection::point(17);
 
         // Set pattern
-        sim.search_state
-            .set_pattern("hello", SearchDirection::Backward)
-            .unwrap();
+        sim.registers.set(WriteTarget::SEARCH, "hello".to_string());
 
         // Call search_backward
         search_backward(&mut sim).unwrap();
@@ -550,14 +594,13 @@ mod tests {
             HelixSimulator::new("hello \u{1F600} world \u{1F600} end".to_string());
 
         // Set pattern for emoji
-        sim.search_state
-            .set_pattern("\u{1F600}", SearchDirection::Forward)
-            .unwrap();
+        sim.registers
+            .set(WriteTarget::SEARCH, "\u{1F600}".to_string());
 
         search_forward(&mut sim).unwrap();
 
         // Should find the first emoji
-        assert!(sim.search_state.has_pattern());
+        assert!(sim.registers.get(Register::SEARCH).is_some());
         assert_eq!(sim.selection.primary().from(), 6);
     }
 
@@ -565,9 +608,7 @@ mod tests {
     fn repeated_search_navigates_through_different_matches() {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("abc abc abc".to_string());
 
-        sim.search_state
-            .set_pattern("abc", SearchDirection::Forward)
-            .unwrap();
+        sim.registers.set(WriteTarget::SEARCH, "abc".to_string());
 
         search_forward(&mut sim).unwrap();
         let first_match = sim.selection.primary().from();

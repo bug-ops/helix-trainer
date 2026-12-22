@@ -3937,3 +3937,67 @@ language = "rs"
 keys = ["v", "j", "Ctrl-d"]
 probe = "selection"
 expected = "@\n"
+
+[[case]]
+id = "search_register_slash_pastes_pattern"
+text = "bar foo\n"
+language = "rs"
+keys = ["/ foo", "\"/P"]
+probe = "selection"
+expected = "bar @foo\n"
+
+[[case]]
+id = "search_register_yanked_text_drives_n"
+text = "ab cd ab cd\n"
+language = "rs"
+keys = ["w", "\"/y", "n"]
+probe = "selection"
+expected = "ab cd @cd\n"
+
+[[case]]
+id = "search_register_paren_yank_and_paste"
+text = "(x\n"
+language = "rs"
+keys = ["\"/y", "\"/p"]
+probe = "selection"
+expected = "(@x\n"
+
+[[case]]
+id = "search_register_select_regex_sets_it"
+text = "foo x foo y foo\n"
+language = "rs"
+keys = ["x", "s foo", ",", "n"]
+probe = "selection"
+expected = "foo x @ y foo\n"
+
+[[case]]
+id = "search_register_split_sets_it"
+text = "a,b c,d\n"
+language = "rs"
+keys = ["x", "S ,", ",", "n"]
+probe = "selection"
+expected = "a@b c,d\n"
+
+[[case]]
+id = "search_register_keep_sets_it"
+text = "ab cd ab\n"
+language = "rs"
+keys = ["x", "s ab|cd", "K cd", "gg", "n"]
+probe = "selection"
+expected = "ab @ ab\n"
+
+[[case]]
+id = "search_register_remove_sets_it"
+text = "ab cd ab\n"
+language = "rs"
+keys = ["x", "s ab|cd", "Alt-K cd", "gg", "n"]
+probe = "selection"
+expected = "ab @ ab\n"
+
+[[case]]
+id = "search_register_star_pastes_escaped"
+text = "a.b x\n"
+language = "rs"
+keys = ["v", "l", "l", "*", "Escape", "\"/P"]
+probe = "selection"
+expected = "@a.b x\n"

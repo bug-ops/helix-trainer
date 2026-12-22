@@ -2,20 +2,127 @@
 
 use crate::config::json_store::QuarantineError;
 use std::fs;
-use std::io::{Read, Seek};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
 use crate::config::data_dir::DataDir;
 use crate::config::json_store::{Document, JsonStore, StorageError, write_atomic};
-use crate::limits::MAX_PROFILE_FILE_SIZE;
+use crate::learning::review_log::ReviewEvent;
+use crate::limits::{MAX_PROFILE_FILE_SIZE, MAX_REVIEW_LOG_FILE_SIZE};
 use crate::security::{CappedReadError, private_fs};
 
 use super::UserProfile;
 
 const PROFILE_FILE_NAME: &str = "profile.json";
+const REVIEW_LOG_FILE_NAME: &str = "review_log.jsonl";
+
+/// What [`ReviewLogStorage::append`] did with a batch of events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewLogAppend {
+    /// Every event is in the log.
+    Appended,
+    /// The batch would take the log over [`MAX_REVIEW_LOG_FILE_SIZE`] and was dropped.
+    Full,
+}
+
+/// The append-only `review_log.jsonl`: one JSON object per line and attempt.
+///
+/// The application only ever appends to it, never reads it back, rewrites or truncates it, and
+/// keeps it on this machine. Deleting the file is always safe.
+///
+/// # Examples
+///
+/// ```
+/// use helix_trainer::gamification::{ReviewLogAppend, ReviewLogStorage};
+///
+/// let dir = tempfile::tempdir().unwrap();
+/// let log = ReviewLogStorage::with_path(dir.path().join("review_log.jsonl"));
+///
+/// assert_eq!(log.append(&[]).unwrap(), ReviewLogAppend::Appended);
+/// ```
+#[derive(Debug, Clone)]
+pub struct ReviewLogStorage {
+    path: PathBuf,
+    full_reported: Arc<AtomicBool>,
+}
+
+impl ReviewLogStorage {
+    /// The log stored at `path`.
+    pub fn with_path(path: impl Into<PathBuf>) -> Self {
+        Self {
+            path: path.into(),
+            full_reported: Arc::default(),
+        }
+    }
+
+    /// Path of the log file.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Append `events`, one line each, creating the file (owner-private) when missing.
+    ///
+    /// A last line torn by an earlier crash is closed first, so it cannot swallow the first
+    /// new event.
+    ///
+    /// # Errors
+    ///
+    /// Returns the underlying I/O error, and [`io::ErrorKind::InvalidInput`] when the path
+    /// exists but is not a regular file.
+    pub fn append(&self, events: &[ReviewEvent]) -> io::Result<ReviewLogAppend> {
+        if events.is_empty() {
+            return Ok(ReviewLogAppend::Appended);
+        }
+        let mut batch = Vec::new();
+        for event in events {
+            serde_json::to_writer(&mut batch, event)?;
+            batch.push(b'\n');
+        }
+
+        // Opening a FIFO would block, so the file type is checked first
+        match fs::metadata(&self.path) {
+            Ok(metadata) if !metadata.is_file() => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "the review log is not a regular file",
+                ));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+        if let Some(parent) = self.path.parent() {
+            private_fs::create_dir_all(parent)?;
+        }
+        let mut file = private_fs::open_append_file(&self.path)?;
+
+        let len = file.metadata()?.len();
+        if len > 0 {
+            let mut last = [0_u8];
+            file.seek(SeekFrom::End(-1))?;
+            file.read_exact(&mut last)?;
+            if last != *b"\n" {
+                batch.insert(0, b'\n');
+            }
+        }
+        if len.saturating_add(batch.len() as u64) > MAX_REVIEW_LOG_FILE_SIZE {
+            if !self.full_reported.swap(true, Ordering::Relaxed) {
+                tracing::warn!(
+                    limit = MAX_REVIEW_LOG_FILE_SIZE,
+                    "the review log is full; no further reviews are captured"
+                );
+            }
+            return Ok(ReviewLogAppend::Full);
+        }
+        file.write_all(&batch)?;
+        Ok(ReviewLogAppend::Appended)
+    }
+}
 
 /// Whether two files of equal length hold the same bytes; `a` is rewound first.
 fn same_content(a: &mut fs::File, b: &mut fs::File) -> std::io::Result<bool> {
@@ -110,6 +217,7 @@ pub struct ProfileStorage {
     store: JsonStore<ProfileData>,
     last_valid: Arc<Mutex<Option<Arc<str>>>>,
     instance_lock: Arc<Mutex<Option<fs::File>>>,
+    review_log: ReviewLogStorage,
 }
 
 impl std::fmt::Debug for ProfileStorage {
@@ -141,6 +249,7 @@ impl ProfileStorage {
             .migrating_from(data_dir.legacy_file(PROFILE_FILE_NAME)),
             last_valid: Arc::default(),
             instance_lock: Arc::default(),
+            review_log: ReviewLogStorage::with_path(data_dir.file(REVIEW_LOG_FILE_NAME)),
         }
     }
 
@@ -150,6 +259,9 @@ impl ProfileStorage {
             store: JsonStore::new(path.as_ref(), Document::Profile, MAX_PROFILE_FILE_SIZE),
             last_valid: Arc::default(),
             instance_lock: Arc::default(),
+            review_log: ReviewLogStorage::with_path(
+                path.as_ref().with_file_name(REVIEW_LOG_FILE_NAME),
+            ),
         }
     }
 
@@ -512,6 +624,26 @@ impl ProfileStorage {
         Ok(())
     }
 
+    /// The review log kept next to the profile.
+    ///
+    /// It is independent of the profile's lifecycle: starting fresh and quarantine leave it
+    /// alone.
+    #[must_use]
+    pub fn review_log(&self) -> &ReviewLogStorage {
+        &self.review_log
+    }
+
+    /// Append `events` to the review log, logging a failure instead of returning it.
+    pub(crate) fn record_reviews(&self, events: &[ReviewEvent]) {
+        if let Err(error) = self.review_log.append(events) {
+            tracing::warn!(
+                %error,
+                dropped = events.len(),
+                "failed to append to the review log"
+            );
+        }
+    }
+
     /// Path of the lock file that sits alongside the profile file.
     fn lock_path(&self) -> PathBuf {
         self.path().with_added_extension("lock")
@@ -848,6 +980,73 @@ mod tests {
         assert_eq!(loaded.total_xp, 300);
         assert_eq!(loaded.achievements_unlocked.len(), 1);
         assert!(loaded.has_achievement(&crate::gamification::AchievementId::Streak7Days));
+    }
+
+    fn review_event() -> ReviewEvent {
+        serde_json::from_str(r#"{"at":"2026-01-15T23:00:00Z","command":"d","rating":"good"}"#)
+            .unwrap()
+    }
+
+    /// #638: the log sits next to the profile, only grows, and closes a torn last line.
+    #[test]
+    fn test_review_log_appends_after_a_torn_line() {
+        let temp_dir = TempDir::new().unwrap();
+        let storage = ProfileStorage::with_path(temp_dir.path().join("profile.json"));
+        let log = storage.review_log();
+        assert_eq!(log.path(), temp_dir.path().join("review_log.jsonl"));
+
+        log.append(&[review_event()]).unwrap();
+        let mut torn = fs::read(log.path()).unwrap();
+        torn.extend_from_slice(br#"{"at":"#);
+        fs::write(log.path(), &torn).unwrap();
+        log.append(&[review_event(), review_event()]).unwrap();
+
+        let written = fs::read(log.path()).unwrap();
+        assert!(written.starts_with(&torn));
+        let parsed = crate::learning::review_log::parse_review_log(written.as_slice());
+        assert_eq!(parsed.events.len(), 3);
+        assert_eq!(parsed.malformed, 1);
+    }
+
+    #[test]
+    fn test_review_log_is_never_grown_past_its_cap() {
+        let temp_dir = TempDir::new().unwrap();
+        let log = ReviewLogStorage::with_path(temp_dir.path().join("review_log.jsonl"));
+        let file = fs::File::create(log.path()).unwrap();
+        file.set_len(MAX_REVIEW_LOG_FILE_SIZE - 10).unwrap();
+        drop(file);
+
+        assert_eq!(
+            log.append(&[review_event()]).unwrap(),
+            ReviewLogAppend::Full
+        );
+
+        let len = fs::metadata(log.path()).unwrap().len();
+        assert_eq!(len, MAX_REVIEW_LOG_FILE_SIZE - 10);
+    }
+
+    #[test]
+    fn test_review_log_refuses_a_directory_in_its_place() {
+        let temp_dir = TempDir::new().unwrap();
+        let log = ReviewLogStorage::with_path(temp_dir.path());
+
+        let error = log.append(&[review_event()]).unwrap_err();
+
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_review_log_is_owner_private() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp_dir = TempDir::new().unwrap();
+        let log = ReviewLogStorage::with_path(temp_dir.path().join("review_log.jsonl"));
+
+        log.append(&[review_event()]).unwrap();
+
+        let mode = fs::metadata(log.path()).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     /// A profile document whose sets and maps list their members in the given order.

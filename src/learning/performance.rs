@@ -7,6 +7,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use super::LearningError;
+use super::review_log::{PendingReviews, ReviewEvent};
 use super::traits::ProgressionTier;
 use crate::constants::PER_ACTION_BUDGET;
 use crate::ids::CommandId;
@@ -93,7 +94,8 @@ pub struct MasteryChange {
 /// assert_eq!(Rating::for_attempt(Succeeded, Duration::from_secs(20), reference), Rating::Hard);
 /// assert_eq!(Rating::for_attempt(Failed, Duration::ZERO, reference), Rating::Again);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Rating {
     /// Failed attempt.
     Again,
@@ -698,6 +700,7 @@ pub struct PerformanceTracker {
     stats: BTreeMap<CommandId, CommandPerformance>,
     fsrs: FSRS, // FSRS scheduler instance
     clock: Arc<dyn Clock>,
+    reviews: PendingReviews,
 }
 
 impl PerformanceTracker {
@@ -712,6 +715,7 @@ impl PerformanceTracker {
             stats: BTreeMap::new(),
             fsrs: default_fsrs(),
             clock,
+            reviews: PendingReviews::default(),
         }
     }
 
@@ -794,6 +798,9 @@ impl PerformanceTracker {
         perf.total_time = perf.total_time.saturating_add(duration);
 
         let rating = Rating::for_attempt(outcome, duration, reference);
+        // Logged before the FSRS step, so an attempt it rejects is still on record
+        self.reviews
+            .push(ReviewEvent::new(now, command.clone(), rating));
         let elapsed_days = Self::elapsed_days_since_review(perf, now);
         let next_state =
             Self::next_item_state(&self.fsrs, perf.memory_state(), elapsed_days, rating)?;
@@ -826,6 +833,16 @@ impl PerformanceTracker {
         }
     }
 
+    /// Take the review events recorded since the last call, oldest first.
+    pub(crate) fn take_pending_reviews(&mut self) -> Vec<ReviewEvent> {
+        self.reviews.take()
+    }
+
+    /// Put back review events a save could not take.
+    pub(crate) fn restore_pending_reviews(&mut self, events: Vec<ReviewEvent>) {
+        self.reviews.restore(events);
+    }
+
     /// Clones the tracked data for persistence.
     pub fn stats_clone(&self) -> PerformanceData {
         PerformanceData(self.stats.clone())
@@ -842,6 +859,7 @@ impl PerformanceTracker {
             stats: stats.into(),
             fsrs: default_fsrs(),
             clock,
+            reviews: PendingReviews::default(),
         }
     }
 
@@ -1139,6 +1157,32 @@ mod tests {
         assert_eq!(perf.successes(), 1);
         assert_eq!(perf.reps(), 2);
         assert_eq!(perf.state(), CardState::Review);
+        assert_eq!(tracker.take_pending_reviews().len(), 1);
+    }
+
+    /// #638: each attempt is one event, carrying the time and rating the tracker used.
+    #[test]
+    fn each_attempt_leaves_one_review_event() {
+        let clock = Arc::new(crate::time::FakeClock::at("2026-01-15T12:00:05.250Z"));
+        let mut tracker = PerformanceTracker::with_clock(clock);
+
+        for outcome in [AttemptOutcome::Succeeded, AttemptOutcome::Failed] {
+            tracker.record_attempt(
+                &cid("x"),
+                Duration::from_secs(1),
+                outcome,
+                Duration::from_secs(3),
+            );
+        }
+
+        let events = tracker.take_pending_reviews();
+        let ratings: Vec<_> = events.iter().map(ReviewEvent::rating).collect();
+        assert_eq!(ratings, [Rating::Easy, Rating::Again]);
+        for event in &events {
+            assert_eq!(event.command(), &cid("x"));
+            assert_eq!(event.at().to_string(), "2026-01-15T12:00:05Z");
+        }
+        assert_eq!(tracker.take_pending_reviews(), Vec::new());
     }
 
     #[test]

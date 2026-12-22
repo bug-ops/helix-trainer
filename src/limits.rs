@@ -91,6 +91,15 @@ pub(crate) const MAX_KEYMAP_BINDINGS: usize = 1000;
 /// revisiting.
 pub(crate) const MAX_PROFILE_FILE_SIZE: u64 = 1024 * 1024;
 
+/// Maximum size of `review_log.jsonl` (4 MiB, about 70,000 events).
+///
+/// Capture stops at the cap: the file is never truncated or rotated, because the oldest
+/// history is the most valuable.
+pub const MAX_REVIEW_LOG_FILE_SIZE: u64 = 4 * 1024 * 1024;
+
+/// Most review events buffered between two profile saves.
+pub(crate) const MAX_PENDING_REVIEW_EVENTS: usize = 1024;
+
 /// Maximum size of `config.json` (1 MB). `AppConfig` today is a
 /// handful of booleans (well under 1 KB serialized), so this leaves
 /// generous headroom for new settings fields.

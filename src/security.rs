@@ -346,6 +346,32 @@ pub mod private_fs {
         private_options(&mut options).open(path)
     }
 
+    /// Opens `path` for appending and reading, creating it owner-only (`0600` on Unix) when
+    /// missing.
+    ///
+    /// Existing content is left as it is.
+    ///
+    /// # Errors
+    ///
+    /// Returns the underlying I/O error if the file cannot be opened.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::security::private_fs;
+    /// use std::io::Write;
+    ///
+    /// let path = std::env::temp_dir().join("helix-trainer-doc.jsonl");
+    /// private_fs::open_append_file(&path)?.write_all(b"{}\n")?;
+    /// # std::fs::remove_file(path)?;
+    /// # Ok::<(), std::io::Error>(())
+    /// ```
+    pub fn open_append_file(path: &Path) -> io::Result<fs::File> {
+        let mut options = fs::OpenOptions::new();
+        options.read(true).append(true).create(true);
+        private_options(&mut options).open(path)
+    }
+
     /// Opens `path` for locking, creating it owner-only (`0600` on Unix) when missing.
     ///
     /// Existing content is left as it is.

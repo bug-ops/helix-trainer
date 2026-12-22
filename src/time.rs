@@ -111,6 +111,12 @@ impl Timestamp {
         self.0.duration_since(earlier.0).as_secs() / SECONDS_PER_DAY
     }
 
+    /// The instant without its fraction of a second.
+    #[must_use]
+    pub(crate) fn truncated_to_seconds(self) -> Self {
+        jiff::Timestamp::from_second(self.0.as_second()).map_or(self, Self)
+    }
+
     /// `YYYYMMDDTHHMMSS` in UTC, for file names.
     pub(crate) fn file_stamp(self) -> String {
         self.0.strftime("%Y%m%dT%H%M%S").to_string()
@@ -669,6 +675,16 @@ impl Clock for FakeClock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn truncation_drops_the_fraction_of_a_second() {
+        let fraction: Timestamp = "2026-01-15T12:00:05.999999Z".parse().unwrap();
+
+        assert_eq!(
+            fraction.truncated_to_seconds().to_string(),
+            "2026-01-15T12:00:05Z"
+        );
+    }
 
     #[test]
     fn system_clock_now_is_current() {

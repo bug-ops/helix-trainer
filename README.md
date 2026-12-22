@@ -153,7 +153,7 @@ helix-trainer
 
 On Linux and macOS, `SIGTERM` and `SIGHUP` (for example, from closing the terminal window) quit the trainer cleanly: the terminal is restored and your progress is saved.
 
-Type keys one by one: the trainer ignores pasted text and shows a notice instead of running it as key presses.
+Type keys one by one. On Linux and macOS, the trainer ignores pasted text and shows a notice. On Windows, pasted text still runs as key presses, so avoid pasting while the trainer has focus.
 
 > [!TIP]
 > **First time?** Start with Daily Quests! The system intelligently selects scenarios based on your current skill level and schedules reviews using FSRS spaced repetition.

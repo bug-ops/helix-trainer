@@ -1,5 +1,6 @@
 //! Shared driver: physical key events in, application state and screen out.
 
+use std::assert_matches;
 use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -133,7 +134,7 @@ pub(crate) fn bundled(id: &str) -> Scenario {
 pub(crate) fn start_first(state: &mut AppState) {
     state.screen = TypedScreen::Menu(MenuData::default());
     update(state, Message::MenuSelect);
-    assert!(matches!(state.screen, TypedScreen::Task(_)), "task started");
+    assert_matches!(state.screen, TypedScreen::Task(_), "task started");
 }
 
 pub(crate) fn play(scenario: Scenario) -> AppState {

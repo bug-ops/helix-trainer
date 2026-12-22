@@ -36,6 +36,9 @@ pub(crate) fn unique_tmp_path(base_path: &Path) -> PathBuf {
 /// Number of fresh temp names tried before giving up when each one is taken.
 const TMP_CREATE_ATTEMPTS: u32 = 16;
 
+/// Byte order mark that some editors, notably on Windows, put before the text.
+const UTF8_BOM: char = '\u{feff}';
+
 /// Creates a new owner-private sibling temp file for `base_path`.
 ///
 /// The file is created with `O_EXCL` semantics, so a pre-planted file or
@@ -341,6 +344,8 @@ impl<T> JsonStore<T> {
 impl<T: DeserializeOwned> JsonStore<T> {
     /// Loads the document; `Ok(None)` means the file does not exist.
     ///
+    /// One leading UTF-8 byte order mark is skipped.
+    ///
     /// # Errors
     ///
     /// Returns [`StorageError`] when the path exists but is not a regular file, is
@@ -350,7 +355,8 @@ impl<T: DeserializeOwned> JsonStore<T> {
         Ok(self.load_with_source()?.map(|(document, _)| document))
     }
 
-    /// Like [`JsonStore::load`], also returning the exact text the document was parsed from.
+    /// Like [`JsonStore::load`], also returning the exact text the document was parsed from,
+    /// which excludes a leading byte order mark.
     ///
     /// The text is known to parse, so callers that must keep a last known-valid copy hold it
     /// instead of re-reading the file later.
@@ -360,11 +366,14 @@ impl<T: DeserializeOwned> JsonStore<T> {
     /// Same as [`JsonStore::load`].
     pub fn load_with_source(&self) -> Result<Option<(T, String)>, StorageError> {
         self.migrate_legacy()?;
-        let contents = match path_validator::read_capped(&self.path, self.max_size) {
+        let mut contents = match path_validator::read_capped(&self.path, self.max_size) {
             Ok(contents) => contents,
             Err(e) if e.is_not_found() => return Ok(None),
             Err(e) => return Err(StorageError::read(self.doc, &self.path, e)),
         };
+        if contents.starts_with(UTF8_BOM) {
+            contents.drain(..UTF8_BOM.len_utf8());
+        }
 
         match serde_json::from_str(&contents) {
             Ok(document) => Ok(Some((document, contents))),
@@ -527,6 +536,27 @@ mod tests {
     fn missing_file_loads_as_none() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(store(dir.path(), 1024).load().unwrap(), None);
+    }
+
+    #[test]
+    fn one_leading_byte_order_mark_is_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path(), 1024);
+        write_atomic(store.path(), "\u{feff}{\"value\":7}".as_bytes()).unwrap();
+
+        let (document, source) = store.load_with_source().unwrap().unwrap();
+
+        assert_eq!(document, Doc { value: 7 });
+        assert_eq!(source, "{\"value\":7}");
+    }
+
+    #[test]
+    fn a_second_byte_order_mark_is_corrupt() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path(), 1024);
+        write_atomic(store.path(), "\u{feff}\u{feff}{\"value\":7}".as_bytes()).unwrap();
+
+        assert_matches!(store.load(), Err(StorageError::Corrupt { .. }));
     }
 
     #[test]

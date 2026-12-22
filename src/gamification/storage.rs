@@ -850,6 +850,21 @@ mod tests {
         assert!(loaded.has_achievement(&crate::gamification::AchievementId::Streak7Days));
     }
 
+    /// #667: a profile saved by an editor that adds a byte order mark is not quarantined.
+    #[test]
+    fn test_load_skips_a_byte_order_mark() {
+        let temp_dir = TempDir::new().unwrap();
+        let storage = ProfileStorage::with_path(temp_dir.path().join("profile.json"));
+        let mut profile = UserProfile::new();
+        profile.add_xp(300);
+        let json = saved_profile_json(&storage, &profile);
+        fs::write(storage.path(), format!("\u{feff}{json}")).unwrap();
+
+        let loaded = storage.load().unwrap();
+
+        assert_eq!(loaded.total_xp, 300);
+    }
+
     /// #450: a stored level inconsistent with `total_xp` is silently corrected.
     #[test]
     fn test_load_recomputes_level_from_total_xp() {

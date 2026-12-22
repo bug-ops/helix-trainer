@@ -259,7 +259,11 @@ fn paste_from_register<M: EditorMode>(
 /// The selection a pasted value of `len` chars leaves in a range, keeping
 /// the range's direction. A single char is a plain cursor, matching how the
 /// simulator represents Helix's one-wide cursor range.
-pub(in crate::helix::simulator) fn select_pasted(start: usize, len: usize, original: &Range) -> Range {
+pub(in crate::helix::simulator) fn select_pasted(
+    start: usize,
+    len: usize,
+    original: &Range,
+) -> Range {
     if len <= 1 {
         Range::point(start)
     } else if original.head < original.anchor {

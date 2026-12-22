@@ -3,8 +3,8 @@
 //! [`UserError`] is the sanitized error the UI shows. It sits above every domain module in
 //! the layer order, so each domain returns its own typed error ([`SecurityError`],
 //! [`GameError`](crate::game::GameError), [`ConfigError`](crate::config::ConfigError),
-//! [`SimulatorError`], `GamificationError`,
-//! `LearningError`) and the layers above convert it with `?` through the `From` impls here.
+//! [`SimulatorError`], `LearningError`) and the layers above convert it with `?` through the
+//! `From` impls here.
 
 use crate::helix::error::SimulatorError;
 use crate::security::SecurityError;
@@ -41,10 +41,6 @@ pub enum ErrorCause {
     /// Input validation or limit failure.
     #[error(transparent)]
     Security(#[from] SecurityError),
-
-    /// Gamification (quests, streaks, achievements) failure.
-    #[error(transparent)]
-    Gamification(#[from] crate::gamification::GamificationError),
 
     /// Learning (FSRS, scheduling) failure.
     #[error(transparent)]
@@ -186,20 +182,6 @@ impl From<SecurityError> for UserError {
             | SecurityError::TooManyKeymapBindings { .. }
             | SecurityError::NotRegularFile
             | SecurityError::ReadFailed(_)) => UserError::OperationFailed {
-                cause: Some(e.into()),
-            },
-        }
-    }
-}
-
-impl From<crate::gamification::GamificationError> for UserError {
-    fn from(err: crate::gamification::GamificationError) -> Self {
-        use crate::gamification::GamificationError;
-
-        match err {
-            e @ (GamificationError::StreakFreezeUnavailable
-            | GamificationError::StreakFreezeNothingToProtect
-            | GamificationError::StreakFreezeGapOutOfRange { .. }) => UserError::OperationFailed {
                 cause: Some(e.into()),
             },
         }
@@ -372,12 +354,6 @@ mod tests {
         assert!(error_chain(&user).contains("Invalid TOML format: "));
         assert!(error_chain(&user).contains("TOML parse error"));
         assert!(!user.to_string().contains("TOML parse error"));
-
-        let user = UserError::from(crate::gamification::GamificationError::StreakFreezeUnavailable);
-        assert_matches!(
-            std::error::Error::source(&user).and_then(|e| e.downcast_ref::<ErrorCause>()),
-            Some(ErrorCause::Gamification(_))
-        );
     }
 
     #[test]

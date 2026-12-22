@@ -1,6 +1,6 @@
 //! Streak tracking and management
 
-use super::{GamificationError, Result, UserProfile};
+use super::UserProfile;
 use crate::constants::{
     MILESTONE_7_DAY_XP, MILESTONE_30_DAY_XP, MILESTONE_90_DAY_XP, MILESTONE_365_DAY_XP,
     STREAK_FREEZE_MAX_GAP_DAYS, STREAK_MILESTONE_MONTH, STREAK_MILESTONE_QUARTER,
@@ -148,57 +148,11 @@ impl StreakManager {
         change
     }
 
-    /// Use streak freeze manually to cover a gap of `days_since_active` days
-    ///
-    /// Applies the same coverage policy as the freeze branch of
-    /// [`Self::update_streak`]: the freeze only protects a non-zero streak
-    /// across a gap in `2..=STREAK_FREEZE_MAX_GAP_DAYS`. Fails loud rather
-    /// than silently no-oping when the gap is out of that range - the
-    /// freeze is left untouched (held for next time), consistent with
-    /// `update_streak`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if no freeze is available, if there is no active
-    /// streak to protect, or if `days_since_active` falls outside the
-    /// coverable range.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use helix_trainer::gamification::{StreakManager, UserProfile};
-    ///
-    /// let mut profile = UserProfile::new();
-    /// profile.set_current_streak(5);
-    /// StreakManager::grant_freeze(&mut profile);
-    ///
-    /// // A 2-day gap is within the freeze's coverage.
-    /// StreakManager::use_freeze(&mut profile, 2).unwrap();
-    /// assert!(!profile.streak_freeze_available());
-    /// ```
-    pub fn use_freeze(profile: &mut UserProfile, days_since_active: i64) -> Result<()> {
-        if !profile.streak_freeze_available {
-            return Err(GamificationError::StreakFreezeUnavailable);
-        }
-
-        if profile.current_streak == 0 {
-            return Err(GamificationError::StreakFreezeNothingToProtect);
-        }
-
-        Self::try_consume_freeze(profile, days_since_active).ok_or(
-            GamificationError::StreakFreezeGapOutOfRange {
-                days_since_active,
-                max_gap_days: STREAK_FREEZE_MAX_GAP_DAYS,
-            },
-        )
-    }
-
     /// Try to consume a streak freeze to cover a gap of
     /// `days_since_streak_day` days.
     ///
-    /// Shared coverage policy for [`Self::update_streak`] and
-    /// [`Self::use_freeze`]: the freeze only applies to a non-zero streak
-    /// across a gap in `2..=STREAK_FREEZE_MAX_GAP_DAYS` (a brief lapse, not
+    /// The coverage policy of [`Self::update_streak`]: the freeze only applies to a
+    /// non-zero streak across a gap in `2..=STREAK_FREEZE_MAX_GAP_DAYS` (a brief lapse, not
     /// an arbitrary absence). The lower bound also rejects a negative gap
     /// from a backwards clock/NTP correction, which would otherwise satisfy
     /// a `<=`-only upper bound. Returns `true` and consumes the freeze if it
@@ -603,73 +557,6 @@ mod tests {
 
         StreakManager::update_streak(&mut profile, clock.moment());
         assert_eq!(profile.longest_streak, 6);
-    }
-
-    #[test]
-    fn test_use_freeze_manually() {
-        let mut profile = UserProfile::new();
-        profile.current_streak = 10;
-        profile.streak_freeze_available = true;
-
-        let result = StreakManager::use_freeze(&mut profile, 2);
-        assert!(result.is_ok());
-        assert!(!profile.streak_freeze_available);
-
-        // Try again - should fail, no freeze available
-        let result = StreakManager::use_freeze(&mut profile, 2);
-        assert!(result.is_err());
-    }
-
-    /// `use_freeze` must reject an out-of-range gap the same way
-    /// `update_streak` does - the freeze is left unconsumed (an `Err` is
-    /// returned) rather than silently no-oping or panicking.
-    #[test]
-    fn test_use_freeze_rejects_gap_beyond_cap() {
-        let mut profile = UserProfile::new();
-        profile.current_streak = 10;
-        profile.streak_freeze_available = true;
-
-        let result = StreakManager::use_freeze(&mut profile, STREAK_FREEZE_MAX_GAP_DAYS + 1);
-        assert_matches!(
-            result,
-            Err(GamificationError::StreakFreezeGapOutOfRange { .. })
-        );
-        assert!(
-            profile.streak_freeze_available,
-            "freeze must remain held when the gap exceeds the coverage cap"
-        );
-    }
-
-    /// Regression test for #346 follow-up (N1): with no active streak, the
-    /// gap is irrelevant - a gap that would otherwise be in range must still
-    /// be rejected, and with a distinct error from `StreakFreezeGapOutOfRange`
-    /// so the failure reason doesn't misname an in-range gap as the cause.
-    #[test]
-    fn test_use_freeze_rejects_zero_streak_with_distinct_reason() {
-        let mut profile = UserProfile::new();
-        profile.current_streak = 0;
-        profile.streak_freeze_available = true;
-
-        let result = StreakManager::use_freeze(&mut profile, 2);
-        assert_matches!(result, Err(GamificationError::StreakFreezeNothingToProtect));
-        assert!(
-            profile.streak_freeze_available,
-            "freeze must remain held when there is no streak to protect"
-        );
-    }
-
-    /// `use_freeze` and `update_streak` must agree at the exact boundary
-    /// `STREAK_FREEZE_MAX_GAP_DAYS` (the cap is inclusive), mirroring
-    /// `test_streak_freeze_protects_at_max_gap_boundary` for `update_streak`.
-    #[test]
-    fn test_use_freeze_accepts_gap_at_max_boundary() {
-        let mut profile = UserProfile::new();
-        profile.current_streak = 10;
-        profile.streak_freeze_available = true;
-
-        let result = StreakManager::use_freeze(&mut profile, STREAK_FREEZE_MAX_GAP_DAYS);
-        assert!(result.is_ok());
-        assert!(!profile.streak_freeze_available);
     }
 
     #[test]

@@ -1056,6 +1056,7 @@ dependencies = [
 name = "helix-trainer-fuzz"
 version = "0.0.0"
 dependencies = [
+ "crossterm",
  "helix-trainer",
  "libfuzzer-sys",
  "tempfile",

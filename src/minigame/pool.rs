@@ -3,21 +3,33 @@
 use crate::config::Scenario;
 use std::sync::Arc;
 
-/// Immutable set of scenarios a [`crate::minigame::MiniGameSession`] picks from.
+/// Immutable, ordered set of scenarios a [`crate::minigame::MiniGameSession`] picks from.
 ///
-/// Cloning shares the pool instead of copying the scenarios.
+/// A pick hands out a shared handle, and cloning the pool shares it, so no
+/// scenario is copied after the pool is built.
+///
+/// # Examples
+///
+/// ```
+/// use helix_trainer::config::ScenarioLoader;
+/// use helix_trainer::minigame::{MiniGameSession, ScenarioPool};
+///
+/// let pool = ScenarioPool::from(ScenarioLoader::new().load_from_embedded("en")?);
+/// let first = MiniGameSession::new(pool.clone(), None);
+/// let second = MiniGameSession::new(pool, None);
+/// # Ok::<(), helix_trainer::error::UserError>(())
+/// ```
 #[derive(Debug, Clone)]
-pub struct ScenarioPool(pub(super) Arc<Vec<Scenario>>);
+pub struct ScenarioPool(Arc<[Arc<Scenario>]>);
 
-impl From<Vec<Scenario>> for ScenarioPool {
-    fn from(_scenarios: Vec<Scenario>) -> Self {
-        todo!("#636")
+impl ScenarioPool {
+    pub(super) fn scenarios(&self) -> &[Arc<Scenario>] {
+        &self.0
     }
 }
 
-// TODO(#636): remove once callers build the pool from a `Vec`.
-impl From<Arc<Vec<Scenario>>> for ScenarioPool {
-    fn from(scenarios: Arc<Vec<Scenario>>) -> Self {
-        Self(scenarios)
+impl From<Vec<Scenario>> for ScenarioPool {
+    fn from(scenarios: Vec<Scenario>) -> Self {
+        Self(scenarios.into_iter().map(Arc::new).collect())
     }
 }

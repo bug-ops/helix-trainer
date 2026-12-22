@@ -1207,7 +1207,6 @@ mod tests {
             use crate::minigame::MiniGameSession;
             use crate::testing::{ScenarioBuilder, update_executing_effects as update};
             use crate::ui::state::MiniGameData;
-            use std::sync::Arc;
 
             type Setup = fn(&mut MiniGameSession);
             let cases: [(&str, Setup, bool); 4] = [
@@ -1239,7 +1238,7 @@ mod tests {
             ];
             for (name, setup, forwarded) in cases {
                 let scenario = ScenarioBuilder::new().id("s1").build();
-                let mut session = MiniGameSession::new(Arc::new(vec![scenario]), None);
+                let mut session = MiniGameSession::new(vec![scenario], None);
                 session.start();
                 setup(&mut session);
                 let mut state = create_test_app_state();
@@ -1417,7 +1416,6 @@ mod tests {
         use crate::minigame::MiniGameSession;
         use crate::testing::ScenarioBuilder;
         use crate::ui::state::MiniGameData;
-        use std::sync::Arc;
 
         let mut state = create_test_app_state();
 
@@ -1427,7 +1425,7 @@ mod tests {
             .difficulty(Difficulty::Beginner)
             .build();
 
-        let scenarios = Arc::new(vec![scenario]);
+        let scenarios = vec![scenario];
 
         // Create and pause the minigame session
         let mut session = MiniGameSession::new(scenarios, None);
@@ -1896,7 +1894,6 @@ mod tests {
         use crate::minigame::MiniGameSession;
         use crate::testing::ScenarioBuilder;
         use crate::ui::state::{InputStateAccess, MiniGameData};
-        use std::sync::Arc;
 
         fn playing_minigame_state() -> AppState {
             let mut state = create_test_app_state();
@@ -1905,7 +1902,7 @@ mod tests {
                 .id("test_minigame")
                 .difficulty(Difficulty::Beginner)
                 .build();
-            let mut session = MiniGameSession::new(Arc::new(vec![scenario]), None);
+            let mut session = MiniGameSession::new(vec![scenario], None);
             session.start();
             session.tick_countdown();
             session.tick_countdown();
@@ -2154,13 +2151,12 @@ mod tests {
             use crate::minigame::MiniGameSession;
             use crate::testing::ScenarioBuilder;
             use crate::ui::state::MiniGameData;
-            use std::sync::Arc;
 
             let scenario = ScenarioBuilder::new()
                 .id("s1")
                 .setup_content("test")
                 .build();
-            let mut session = MiniGameSession::new(Arc::new(vec![scenario]), None);
+            let mut session = MiniGameSession::new(vec![scenario], None);
             session.start();
             for _ in 0..4 {
                 session.tick_countdown();

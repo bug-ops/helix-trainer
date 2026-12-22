@@ -57,12 +57,8 @@ pub(in crate::ui::state) fn create_minigame_session(
         return None;
     }
 
-    let mut session = MiniGameSession::with_clock(
-        Arc::new(scenarios),
-        tracker.cloned(),
-        MiniGameMode::default(),
-        clock,
-    );
+    let mut session =
+        MiniGameSession::with_clock(scenarios, tracker.cloned(), MiniGameMode::default(), clock);
     session.start(); // Begin countdown
     Some(session)
 }
@@ -1850,7 +1846,7 @@ mod tests {
         let mut state = create_single_scenario_state(scenario.clone());
         let clock = Arc::new(crate::time::FakeMonotonicClock::new());
         let mut session = MiniGameSession::with_sources(
-            Arc::new(vec![scenario]),
+            vec![scenario],
             None,
             crate::minigame::MiniGameMode::default(),
             clock.clone(),
@@ -2160,7 +2156,7 @@ mod tests {
 
         // Swap in a short session-duration Arcade mode so the session timer can be
         // waited out with a short real-time sleep, using an injected fake clock.
-        let scenarios = Arc::new(vec![create_test_scenario("s1")]);
+        let scenarios = vec![create_test_scenario("s1")];
         let mode = MiniGameMode::Arcade(ArcadeConfig {
             session_duration: Duration::from_millis(200),
             ..ArcadeConfig::default()
@@ -2229,7 +2225,7 @@ mod tests {
         state.progress.storage = ProfileStorage::with_path(temp_dir.path().join("profile.json"));
         start_minigame(&mut state);
 
-        let scenarios = Arc::new(vec![create_test_scenario("s1")]);
+        let scenarios = vec![create_test_scenario("s1")];
         let mode = MiniGameMode::Arcade(ArcadeConfig {
             session_duration: Duration::from_millis(200),
             ..ArcadeConfig::default()

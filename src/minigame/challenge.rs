@@ -12,7 +12,7 @@ use rand::prelude::SliceRandom;
 
 use crate::config::Scenario;
 
-use super::ChallengeConfig;
+use super::{ChallengeConfig, ScenarioPool};
 
 /// Select scenarios for a challenge using deterministic seeded RNG.
 ///
@@ -29,34 +29,33 @@ use super::ChallengeConfig;
 ///
 /// # Performance
 ///
-/// Uses index-based shuffling and returns `Arc<Scenario>` handles, so the
-/// selection costs k deep clones once (k is `config.scenario_count`) and the
-/// session shares them through its queue and active scenario without cloning.
+/// Shuffles indices and hands out shared handles; no scenario is copied.
 ///
 /// # Examples
 ///
 /// ```
 /// # let now = helix_trainer::time::Moment::new(helix_trainer::time::Timestamp::UNIX_EPOCH, helix_trainer::time::Zone::UTC);
 /// use helix_trainer::config::ScenarioLoader;
-/// use helix_trainer::minigame::{ChallengeConfig, select_challenge_scenarios};
+/// use helix_trainer::minigame::{ChallengeConfig, ScenarioPool, select_challenge_scenarios};
 ///
-/// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
+/// let pool = ScenarioPool::from(ScenarioLoader::new().load_from_embedded("en")?);
 /// let config = ChallengeConfig::for_date(now.day());
-/// let selected = select_challenge_scenarios(&scenarios, &config);
+/// let selected = select_challenge_scenarios(&pool, &config);
 /// assert_eq!(selected.len(), 10);
 /// # Ok::<(), helix_trainer::error::UserError>(())
 /// ```
 pub fn select_challenge_scenarios(
-    scenarios: &[Scenario],
+    pool: &ScenarioPool,
     config: &ChallengeConfig,
 ) -> Vec<Arc<Scenario>> {
+    let scenarios = pool.scenarios();
     if scenarios.is_empty() {
         return Vec::new();
     }
 
     if scenarios.len() < config.scenario_count {
         // Not enough scenarios, return all available
-        return scenarios.iter().cloned().map(Arc::new).collect();
+        return scenarios.to_vec();
     }
 
     // CR-004: Use index-based shuffling to reduce clones from O(n) to O(k)
@@ -66,7 +65,7 @@ pub fn select_challenge_scenarios(
     indices.truncate(config.scenario_count);
     indices
         .into_iter()
-        .map(|i| Arc::new(scenarios[i].clone()))
+        .map(|i| Arc::clone(&scenarios[i]))
         .collect()
 }
 
@@ -287,12 +286,13 @@ mod tests {
         let scenarios: Vec<Scenario> = (0..20)
             .map(|i| create_test_scenario(&format!("scenario_{i}")))
             .collect();
+        let pool = ScenarioPool::from(scenarios);
 
         let config =
             ChallengeConfig::for_date(crate::time::PlayerDay::from_ymd(2025, 1, 15).unwrap());
 
-        let selected1 = select_challenge_scenarios(&scenarios, &config);
-        let selected2 = select_challenge_scenarios(&scenarios, &config);
+        let selected1 = select_challenge_scenarios(&pool, &config);
+        let selected2 = select_challenge_scenarios(&pool, &config);
 
         // Same config should produce same selection
         assert_eq!(selected1.len(), selected2.len());
@@ -306,14 +306,15 @@ mod tests {
         let scenarios: Vec<Scenario> = (0..20)
             .map(|i| create_test_scenario(&format!("scenario_{i}")))
             .collect();
+        let pool = ScenarioPool::from(scenarios);
 
         let config1 =
             ChallengeConfig::for_date(crate::time::PlayerDay::from_ymd(2025, 1, 15).unwrap());
         let config2 =
             ChallengeConfig::for_date(crate::time::PlayerDay::from_ymd(2025, 1, 16).unwrap());
 
-        let selected1 = select_challenge_scenarios(&scenarios, &config1);
-        let selected2 = select_challenge_scenarios(&scenarios, &config2);
+        let selected1 = select_challenge_scenarios(&pool, &config1);
+        let selected2 = select_challenge_scenarios(&pool, &config2);
 
         // Different days should produce different selections
         let ids1: Vec<_> = selected1.iter().map(|s| &s.id).collect();
@@ -326,10 +327,11 @@ mod tests {
         let scenarios: Vec<Scenario> = (0..5)
             .map(|i| create_test_scenario(&format!("scenario_{i}")))
             .collect();
+        let pool = ScenarioPool::from(scenarios);
 
         let today = crate::time::PlayerDay::from_ymd(2026, 1, 15).unwrap();
         let config = ChallengeConfig::for_date(today);
-        let selected = select_challenge_scenarios(&scenarios, &config);
+        let selected = select_challenge_scenarios(&pool, &config);
 
         // Should return all available scenarios
         assert_eq!(selected.len(), 5);
@@ -340,10 +342,11 @@ mod tests {
         let scenarios: Vec<Scenario> = (0..50)
             .map(|i| create_test_scenario(&format!("scenario_{i}")))
             .collect();
+        let pool = ScenarioPool::from(scenarios);
 
         let today = crate::time::PlayerDay::from_ymd(2026, 1, 15).unwrap();
         let config = ChallengeConfig::for_date(today);
-        let selected = select_challenge_scenarios(&scenarios, &config);
+        let selected = select_challenge_scenarios(&pool, &config);
 
         // Should only return scenario_count scenarios
         assert_eq!(selected.len(), CHALLENGE_SCENARIO_COUNT);
@@ -516,9 +519,10 @@ mod tests {
     #[test]
     fn test_select_challenge_scenarios_empty_input() {
         let scenarios: Vec<Scenario> = vec![];
+        let pool = ScenarioPool::from(scenarios);
         let today = crate::time::PlayerDay::from_ymd(2026, 1, 15).unwrap();
         let config = ChallengeConfig::for_date(today);
-        let selected = select_challenge_scenarios(&scenarios, &config);
+        let selected = select_challenge_scenarios(&pool, &config);
         assert!(selected.is_empty());
     }
 
@@ -532,14 +536,15 @@ mod tests {
             let scenarios: Vec<Scenario> = (0..pool_size)
                 .map(|i| create_test_scenario(&format!("scenario_{i}")))
                 .collect();
+            let pool = ScenarioPool::from(scenarios.clone());
 
             let mut config =
                 ChallengeConfig::for_date(crate::time::PlayerDay::from_ymd(2026, 1, 15).unwrap());
             config.scenario_count = scenario_count;
             config.seed = seed;
 
-            let selected1 = select_challenge_scenarios(&scenarios, &config);
-            let selected2 = select_challenge_scenarios(&scenarios, &config);
+            let selected1 = select_challenge_scenarios(&pool, &config);
+            let selected2 = select_challenge_scenarios(&pool, &config);
 
             // Same config must always select the same scenarios, in the same order
             prop_assert_eq!(
@@ -568,6 +573,7 @@ mod tests {
             let scenarios: Vec<Scenario> = (0..pool_size)
                 .map(|i| create_test_scenario(&format!("scenario_{i}")))
                 .collect();
+            let pool = ScenarioPool::from(scenarios);
 
             let mut config =
                 ChallengeConfig::for_date(crate::time::PlayerDay::from_ymd(2026, 1, 15).unwrap());
@@ -577,7 +583,7 @@ mod tests {
                 .into_iter()
                 .map(|seed| {
                     config.seed = seed;
-                    select_challenge_scenarios(&scenarios, &config)
+                    select_challenge_scenarios(&pool, &config)
                         .into_iter()
                         .map(|s| s.id.clone())
                         .collect()

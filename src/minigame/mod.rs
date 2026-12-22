@@ -19,7 +19,7 @@
 //! use helix_trainer::config::ScenarioLoader;
 //! use std::sync::Arc;
 //!
-//! let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+//! let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
 //! let mut session = MiniGameSession::new(scenarios, None);
 //!
 //! session.start();

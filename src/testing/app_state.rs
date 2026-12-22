@@ -182,7 +182,7 @@ pub fn review_session(state: &AppState) -> Option<&crate::learning::ReviewSessio
 
 /// A mini-game screen payload around a freshly started session over the default test scenario.
 pub fn started_minigame_data() -> MiniGameData {
-    let mut session = MiniGameSession::new(Arc::new(vec![default_test_scenario()]), None);
+    let mut session = MiniGameSession::new(vec![default_test_scenario()], None);
     session.start();
     MiniGameData::new(session)
 }

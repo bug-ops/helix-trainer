@@ -521,10 +521,10 @@ mod tests {
 
         let mut state = create_test_state_with_categories();
         let mut session = crate::minigame::MiniGameSession::new(
-            std::sync::Arc::new(vec![create_test_scenario_with_category(
+            vec![create_test_scenario_with_category(
                 "s1",
                 ScenarioCategory::Movement,
-            )]),
+            )],
             None,
         );
         session.start();

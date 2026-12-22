@@ -2156,7 +2156,6 @@ mod minigame_screen_tests {
     use crate::ui::state::{MiniGameData, TypedScreen};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
-    use std::sync::Arc;
 
     fn create_terminal() -> Terminal<TestBackend> {
         let backend = TestBackend::new(100, 40);
@@ -2181,7 +2180,7 @@ mod minigame_screen_tests {
         let scenario = create_test_scenario();
         let mut state = create_test_app_state(vec![scenario]);
 
-        let scenarios = Arc::new(vec![create_minigame_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_minigame_scenario("s1", Difficulty::Beginner)];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         // Advance past countdown
@@ -2204,7 +2203,7 @@ mod minigame_screen_tests {
         let scenario = create_test_scenario();
         let mut state = create_test_app_state(vec![scenario]);
 
-        let scenarios = Arc::new(vec![create_minigame_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_minigame_scenario("s1", Difficulty::Beginner)];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         for _ in 0..4 {
@@ -2227,7 +2226,7 @@ mod minigame_screen_tests {
         let scenario = create_test_scenario();
         let mut state = create_test_app_state(vec![scenario]);
 
-        let scenarios = Arc::new(vec![create_minigame_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_minigame_scenario("s1", Difficulty::Beginner)];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         // Only tick once - still in countdown
@@ -2248,12 +2247,12 @@ mod minigame_screen_tests {
         let scenario = create_test_scenario();
         let mut state = create_test_app_state(vec![scenario]);
 
-        let scenarios = Arc::new(vec![
+        let scenarios = vec![
             create_minigame_scenario("s1", Difficulty::Beginner),
             create_minigame_scenario("s2", Difficulty::Intermediate),
             create_minigame_scenario("s3", Difficulty::Advanced),
             create_minigame_scenario("s4", Difficulty::Beginner),
-        ]);
+        ];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         for _ in 0..4 {
@@ -2275,7 +2274,7 @@ mod minigame_screen_tests {
         let scenario = create_test_scenario();
         let mut state = create_test_app_state(vec![scenario]);
 
-        let scenarios = Arc::new(vec![create_minigame_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_minigame_scenario("s1", Difficulty::Beginner)];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         for _ in 0..4 {
@@ -2301,7 +2300,7 @@ mod minigame_screen_tests {
         let scenario = create_test_scenario();
         let mut state = create_test_app_state(vec![scenario]);
 
-        let scenarios = Arc::new(vec![create_minigame_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_minigame_scenario("s1", Difficulty::Beginner)];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         for _ in 0..4 {
@@ -2325,10 +2324,7 @@ mod minigame_screen_tests {
         let scenario = create_test_scenario();
         let mut state = create_test_app_state(vec![scenario]);
 
-        let scenarios = Arc::new(vec![create_minigame_scenario(
-            "s1",
-            Difficulty::Intermediate,
-        )]);
+        let scenarios = vec![create_minigame_scenario("s1", Difficulty::Intermediate)];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         for _ in 0..4 {
@@ -2350,7 +2346,7 @@ mod minigame_screen_tests {
         let scenario = create_test_scenario();
         let mut state = create_test_app_state(vec![scenario]);
 
-        let scenarios = Arc::new(vec![create_minigame_scenario("s1", Difficulty::Advanced)]);
+        let scenarios = vec![create_minigame_scenario("s1", Difficulty::Advanced)];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         for _ in 0..4 {
@@ -2373,7 +2369,7 @@ mod minigame_screen_tests {
         let mut state = create_test_app_state(vec![scenario]);
 
         // Single scenario - queue will be empty after first
-        let scenarios = Arc::new(vec![create_minigame_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_minigame_scenario("s1", Difficulty::Beginner)];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         for _ in 0..4 {
@@ -2397,7 +2393,7 @@ mod minigame_screen_tests {
         let scenario = create_test_scenario();
         let mut state = create_test_app_state(vec![scenario]);
 
-        let scenarios = Arc::new(vec![create_minigame_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_minigame_scenario("s1", Difficulty::Beginner)];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         for _ in 0..4 {
@@ -2421,7 +2417,7 @@ mod minigame_screen_tests {
         let scenario = create_test_scenario();
         let mut state = create_test_app_state(vec![scenario]);
 
-        let scenarios = Arc::new(vec![create_minigame_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_minigame_scenario("s1", Difficulty::Beginner)];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         for _ in 0..4 {

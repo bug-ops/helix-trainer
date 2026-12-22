@@ -25,11 +25,12 @@ use crate::constants::{
     RECENT_TREND_WINDOW,
 };
 use crate::learning::{AttemptOutcome, PerformanceTracker};
-use crate::minigame::ScenarioPrioritizer;
+use crate::minigame::{ScenarioPool, ScenarioPrioritizer};
 use rand::RngExt;
 use rand::distr::weighted::WeightedIndex;
 use rand::prelude::Distribution;
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Performance data point for adaptive difficulty tracking
@@ -427,7 +428,7 @@ impl DifficultyController {
     ///
     /// # Arguments
     ///
-    /// * `scenarios` - All available scenarios
+    /// * `pool` - All available scenarios
     /// * `tracker` - Optional performance tracker for FSRS-based weighted selection.
     ///   When `Some`, scenarios with commands needing practice are prioritized.
     ///   When `None`, random selection is used (backward compatibility).
@@ -436,37 +437,38 @@ impl DifficultyController {
     ///
     /// # Returns
     ///
-    /// Returns `Some(Scenario)` if candidates exist, `None` if collection is empty
-    /// or no scenarios match the current difficulty level.
+    /// Returns a shared handle to a pooled scenario, or `None` if the pool is
+    /// empty. When no scenario matches the difficulty level, any one is picked.
     ///
     /// # Examples
     ///
     /// ```
     /// use helix_trainer::config::ScenarioLoader;
     /// use helix_trainer::learning::PerformanceTracker;
-    /// use helix_trainer::minigame::DifficultyController;
+    /// use helix_trainer::minigame::{DifficultyController, ScenarioPool};
     ///
     /// let mut controller = DifficultyController::new();
-    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
+    /// let pool = ScenarioPool::from(ScenarioLoader::new().load_from_embedded("en")?);
     /// let tracker = PerformanceTracker::new();
     ///
     /// // With FSRS weighting
-    /// if let Some(scenario) = controller.next_scenario(&scenarios, Some(&tracker), &mut rand::rng()) {
+    /// if let Some(scenario) = controller.next_scenario(&pool, Some(&tracker), &mut rand::rng()) {
     ///     println!("Selected: {}", scenario.name);
     /// }
     ///
     /// // Without FSRS weighting (backward compat)
-    /// if let Some(scenario) = controller.next_scenario(&scenarios, None, &mut rand::rng()) {
+    /// if let Some(scenario) = controller.next_scenario(&pool, None, &mut rand::rng()) {
     ///     println!("Selected: {}", scenario.name);
     /// }
     /// # Ok::<(), helix_trainer::error::UserError>(())
     /// ```
     pub fn next_scenario<R: RngExt + ?Sized>(
         &mut self,
-        scenarios: &[Scenario],
+        pool: &ScenarioPool,
         tracker: Option<&PerformanceTracker>,
         rng: &mut R,
-    ) -> Option<Scenario> {
+    ) -> Option<Arc<Scenario>> {
+        let scenarios = pool.scenarios();
         if scenarios.is_empty() {
             return None;
         }
@@ -490,7 +492,7 @@ impl DifficultyController {
         if candidates.is_empty() {
             // Fallback: pick any random scenario
             let idx = rng.random_range(0..scenarios.len());
-            return Some(scenarios[idx].clone());
+            return Some(Arc::clone(&scenarios[idx]));
         }
 
         // Use FSRS-weighted selection if tracker provided, otherwise random
@@ -498,7 +500,7 @@ impl DifficultyController {
             Self::weighted_select(&candidates, t, rng)
         } else {
             let idx = rng.random_range(0..candidates.len());
-            Some(candidates[idx].clone())
+            Some(Arc::clone(candidates[idx]))
         }
     }
 
@@ -520,10 +522,10 @@ impl DifficultyController {
     /// Returns `Some(Scenario)` selected via weighted random, or `None` if
     /// weight distribution construction fails (should not happen with positive base weight).
     fn weighted_select<R: RngExt + ?Sized>(
-        candidates: &[&Scenario],
+        candidates: &[&Arc<Scenario>],
         tracker: &PerformanceTracker,
         rng: &mut R,
-    ) -> Option<Scenario> {
+    ) -> Option<Arc<Scenario>> {
         let scorer = ScenarioPrioritizer::new(tracker);
 
         // Calculate weights: FSRS score + base weight (ensures non-zero probability)
@@ -536,7 +538,7 @@ impl DifficultyController {
         let dist = WeightedIndex::new(&weights).ok()?;
         let idx = dist.sample(rng);
 
-        Some(candidates[idx].clone())
+        Some(Arc::clone(candidates[idx]))
     }
 
     /// Get available difficulties for current level
@@ -1213,12 +1215,13 @@ mod tests {
             create_test_scenario(Difficulty::Intermediate, "i1"),
             create_test_scenario(Difficulty::Advanced, "a1"),
         ];
+        let pool = ScenarioPool::from(scenarios);
 
         // Level 1-3: only beginner
         controller.level = DifficultyLevel::new(1).unwrap();
         for _ in 0..10 {
             let selected = controller
-                .next_scenario(&scenarios, None, &mut rand::rng())
+                .next_scenario(&pool, None, &mut rand::rng())
                 .unwrap();
             assert_eq!(selected.metadata.difficulty, Some(Difficulty::Beginner));
         }
@@ -1230,7 +1233,7 @@ mod tests {
 
         for _ in 0..50 {
             let selected = controller
-                .next_scenario(&scenarios, None, &mut rand::rng())
+                .next_scenario(&pool, None, &mut rand::rng())
                 .unwrap();
             if let Some(diff) = selected.metadata.difficulty {
                 match diff {
@@ -1655,6 +1658,7 @@ mod tests {
             let mastered_scenario = create_scenario_with_commands("mastered", vec!["h"]);
             let novel_scenario = create_scenario_with_commands("novel", vec!["dd"]);
             let scenarios = vec![mastered_scenario, novel_scenario];
+            let pool = ScenarioPool::from(scenarios);
 
             // Master the "h" command with many successful attempts
             for _ in 0..10 {
@@ -1672,10 +1676,8 @@ mod tests {
             let mut rng = StdRng::seed_from_u64(42);
 
             for _ in 0..iterations {
-                if let Some(scenario) =
-                    controller.next_scenario(&scenarios, Some(&tracker), &mut rng)
-                {
-                    *selection_counts.entry(scenario.id).or_insert(0) += 1;
+                if let Some(scenario) = controller.next_scenario(&pool, Some(&tracker), &mut rng) {
+                    *selection_counts.entry(scenario.id.clone()).or_insert(0) += 1;
                 }
             }
 
@@ -1708,14 +1710,15 @@ mod tests {
             let scenario2 = create_scenario_with_commands("s2", vec!["l"]);
             let scenario3 = create_scenario_with_commands("s3", vec!["j"]);
             let scenarios = vec![scenario1, scenario2, scenario3];
+            let pool = ScenarioPool::from(scenarios);
 
             // Without tracker, should use random selection (backward compatibility)
             let mut selection_counts: HashMap<crate::ids::ScenarioId, u32> = HashMap::new();
             let mut rng = StdRng::seed_from_u64(42);
 
             for _ in 0..300 {
-                if let Some(scenario) = controller.next_scenario(&scenarios, None, &mut rng) {
-                    *selection_counts.entry(scenario.id).or_insert(0) += 1;
+                if let Some(scenario) = controller.next_scenario(&pool, None, &mut rng) {
+                    *selection_counts.entry(scenario.id.clone()).or_insert(0) += 1;
                 }
             }
 
@@ -1753,6 +1756,7 @@ mod tests {
             let mastered = create_scenario_with_commands("mastered", vec!["h"]);
             let novel = create_scenario_with_commands("novel", vec!["dd"]);
             let scenarios = vec![mastered, novel];
+            let pool = ScenarioPool::from(scenarios);
 
             // Heavily master "h" command
             for _ in 0..50 {
@@ -1770,9 +1774,7 @@ mod tests {
             let mut rng = StdRng::seed_from_u64(42);
 
             for _ in 0..500 {
-                if let Some(scenario) =
-                    controller.next_scenario(&scenarios, Some(&tracker), &mut rng)
-                {
+                if let Some(scenario) = controller.next_scenario(&pool, Some(&tracker), &mut rng) {
                     match scenario.id.as_str() {
                         "mastered" => mastered_selected = true,
                         "novel" => novel_selected = true,
@@ -1805,16 +1807,15 @@ mod tests {
             let scenario2 = create_scenario_with_commands("s2", vec!["j"]);
             let scenario3 = create_scenario_with_commands("s3", vec!["k"]);
             let scenarios = vec![scenario1, scenario2, scenario3];
+            let pool = ScenarioPool::from(scenarios);
 
             // With empty tracker, all commands are novel and should have equal weight
             let mut selection_counts: HashMap<crate::ids::ScenarioId, u32> = HashMap::new();
             let mut rng = StdRng::seed_from_u64(42);
 
             for _ in 0..300 {
-                if let Some(scenario) =
-                    controller.next_scenario(&scenarios, Some(&tracker), &mut rng)
-                {
-                    *selection_counts.entry(scenario.id).or_insert(0) += 1;
+                if let Some(scenario) = controller.next_scenario(&pool, Some(&tracker), &mut rng) {
+                    *selection_counts.entry(scenario.id.clone()).or_insert(0) += 1;
                 }
             }
 
@@ -1837,10 +1838,11 @@ mod tests {
 
             let scenario = create_scenario_with_commands("single", vec!["h"]);
             let scenarios = vec![scenario];
+            let pool = ScenarioPool::from(scenarios);
 
             // Should always return the single scenario
             for _ in 0..10 {
-                let result = controller.next_scenario(&scenarios, Some(&tracker), &mut rand::rng());
+                let result = controller.next_scenario(&pool, Some(&tracker), &mut rand::rng());
                 assert!(result.is_some());
                 assert_eq!(result.unwrap().id.as_str(), "single");
             }
@@ -1852,9 +1854,10 @@ mod tests {
             let tracker = PerformanceTracker::new();
 
             let scenarios: Vec<Scenario> = vec![];
+            let pool = ScenarioPool::from(scenarios);
 
             // Should return None for empty scenarios
-            let result = controller.next_scenario(&scenarios, Some(&tracker), &mut rand::rng());
+            let result = controller.next_scenario(&pool, Some(&tracker), &mut rand::rng());
             assert!(result.is_none());
         }
 
@@ -1885,14 +1888,13 @@ mod tests {
                 .build();
 
             let scenarios = vec![beginner, advanced];
+            let pool = ScenarioPool::from(scenarios);
 
             // At level 1, only beginner scenarios should be selected
             controller.level = DifficultyLevel::new(1).unwrap();
             let mut rng = StdRng::seed_from_u64(42);
             for _ in 0..20 {
-                if let Some(scenario) =
-                    controller.next_scenario(&scenarios, Some(&tracker), &mut rng)
-                {
+                if let Some(scenario) = controller.next_scenario(&pool, Some(&tracker), &mut rng) {
                     assert_eq!(
                         scenario.id.as_str(),
                         "beginner",
@@ -1907,8 +1909,7 @@ mod tests {
             let mut rng = StdRng::seed_from_u64(42);
             let mut found_advanced = false;
             for _ in 0..20 {
-                if let Some(scenario) =
-                    controller.next_scenario(&scenarios, Some(&tracker), &mut rng)
+                if let Some(scenario) = controller.next_scenario(&pool, Some(&tracker), &mut rng)
                     && scenario.id.as_str() == "advanced"
                 {
                     found_advanced = true;

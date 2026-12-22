@@ -604,7 +604,6 @@ mod tests {
     use crate::testing::ScenarioBuilder;
     use crate::ui::state::{MiniGameData, TypedScreen};
     use ratatui::{Terminal, backend::TestBackend};
-    use std::sync::Arc;
 
     fn create_test_scenario(id: &str) -> Scenario {
         ScenarioBuilder::new()
@@ -630,7 +629,7 @@ mod tests {
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
 
-        let scenarios = Arc::new(vec![create_test_scenario("s1")]);
+        let scenarios = vec![create_test_scenario("s1")];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
 
@@ -653,7 +652,7 @@ mod tests {
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
 
-        let scenarios = Arc::new(vec![create_test_scenario("s1")]);
+        let scenarios = vec![create_test_scenario("s1")];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         session.tick_countdown();
@@ -708,7 +707,7 @@ mod tests {
             let backend = TestBackend::new(80, 24);
             let mut terminal = Terminal::new(backend).unwrap();
 
-            let scenarios = Arc::new(vec![create_test_scenario("s1")]);
+            let scenarios = vec![create_test_scenario("s1")];
             let mut session = MiniGameSession::new(scenarios, None);
             session.start();
             session.tick_countdown();
@@ -794,7 +793,7 @@ mod tests {
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
 
-        let scenarios = Arc::new(vec![create_test_scenario("s1")]);
+        let scenarios = vec![create_test_scenario("s1")];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         session.tick_countdown();
@@ -832,7 +831,7 @@ mod tests {
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
 
-        let scenarios = Arc::new(vec![create_test_scenario("s1")]);
+        let scenarios = vec![create_test_scenario("s1")];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         assert!(session.state().is_countdown());
@@ -866,7 +865,7 @@ mod tests {
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
 
-        let scenarios = Arc::new(vec![create_test_scenario("s1")]);
+        let scenarios = vec![create_test_scenario("s1")];
         let mut session = MiniGameSession::new(scenarios, None);
         session.start();
         session.tick_countdown();

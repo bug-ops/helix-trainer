@@ -8,6 +8,7 @@ use helix_trainer::gamification::{
 use helix_trainer::ids::{CommandId, NormalizedCommand, QuestId, ScenarioId};
 use helix_trainer::time::PlayerDay;
 use serde_json::{Value, json};
+use std::assert_matches;
 use tempfile::TempDir;
 
 const PERFORMANCE_FIXTURE: &str = include_str!("fixtures/fsrs6_profile_performance.json");
@@ -256,12 +257,10 @@ fn rename_history_entry(profile: &mut Value, new_key: &str) {
 
 fn assert_corrupt(site: &str, mutate: impl FnOnce(&mut Value)) {
     let err = load_error_for(mutate);
-    assert!(
-        matches!(
-            err,
-            helix_trainer::config::json_store::StorageError::Corrupt { .. }
-        ),
-        "{site}: {err}"
+    assert_matches!(
+        err,
+        helix_trainer::config::json_store::StorageError::Corrupt { .. },
+        "{site}"
     );
 }
 

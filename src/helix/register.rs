@@ -148,6 +148,7 @@ impl Register {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn display_prints_the_typed_character() {
@@ -163,10 +164,10 @@ mod tests {
             ('#', ReadOnlyRegister::SelectionIndices),
             ('.', ReadOnlyRegister::SelectionContents),
         ] {
-            assert!(matches!(
+            assert_matches!(
                 Register::from(name).write_target(),
                 Err(SimulatorError::ReadOnlyRegister { register }) if register == expected
-            ));
+            );
         }
         for name in ['"', '_', 'a', '*', '/'] {
             assert!(Register::from(name).write_target().is_ok());

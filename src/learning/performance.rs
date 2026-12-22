@@ -510,10 +510,15 @@ impl CommandPerformance {
 
     /// Average time per attempt, derived from the totals.
     #[must_use]
+    #[cfg_attr(
+        not(test),
+        expect(
+            clippy::arithmetic_side_effects,
+            reason = "the divisor is at least 1"
+        )
+    )]
     pub fn avg_time(&self) -> Duration {
-        self.total_time
-            .checked_div(self.attempts.max(1))
-            .unwrap_or_default()
+        self.total_time / self.attempts.max(1)
     }
 
     /// Timestamp of the last review.

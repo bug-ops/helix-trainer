@@ -1,6 +1,7 @@
 //! Tests for quest tracking and XP rewards
 
 use crate::testing::{ncmd, qid, sid};
+use std::assert_matches;
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -518,10 +519,10 @@ fn test_scenario_completed_event_feeds_time_invested() {
     )
     .unwrap();
 
-    assert!(matches!(
+    assert_matches!(
         state.progress.profile.daily_quests()[0].quest_type(),
         QuestType::TimeInvested { progress } if progress.current() == 1
-    ));
+    );
 }
 
 /// FR-032: arcade scenarios last seconds; their durations add up to whole minutes.

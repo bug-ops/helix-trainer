@@ -17,11 +17,11 @@ use std::time::Duration;
 
 /// The quest form of an executed Normal-mode command, or `None` (logged) when it has none.
 pub(crate) fn quest_command(command: &NormalCommand) -> Option<NormalizedCommand> {
-    // A count only picks which pair or span is meant, or how many lines a
-    // change opens, so the skill practised is the same.
+    // Uncounted here for exploration too; `practised_skill` drops other counts for practice.
     let skill = match command {
         NormalCommand::Surround(_)
         | NormalCommand::TextObject { .. }
+        | NormalCommand::Register { .. }
         | NormalCommand::InsertEntry(
             InsertEntryCommand::Change { .. } | InsertEntryCommand::ChangeNoYank { .. },
         ) => Cow::Owned(command.uncounted()),
@@ -42,7 +42,7 @@ pub(crate) fn quest_command(command: &NormalCommand) -> Option<NormalizedCommand
 ///
 /// The command is already normalized (register ops `"ay` -> `"y`, command lines
 /// `:g 3` -> `:goto`). Exploration quests count it in that form; practice quests
-/// also ignore surround and replace arguments.
+/// count its base command, without count, register or surround and replace arguments.
 ///
 /// Returns the quests this command newly completed.
 #[must_use]
@@ -308,7 +308,7 @@ pub(crate) fn format_quest_description(quest_type: &QuestType) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::gamification::{Quest, QuestDifficulty};
     use crate::learning::ProgressTracker;
@@ -355,9 +355,17 @@ mod tests {
     }
 
     fn practised(quest: &str, executed: &str) -> u64 {
-        let mut quests = [practice_quest(quest)];
         let command = NormalCommand::parse(executed).expect("executable command");
-        let command = quest_command(&command).expect("quest form");
+        practised_by(quest, &command)
+    }
+
+    /// The progress of a `quest` practice quest after `command` ran once.
+    pub(in crate::ui::state::handlers) fn practised_by(
+        quest: &str,
+        command: &NormalCommand,
+    ) -> u64 {
+        let mut quests = [practice_quest(quest)];
+        let command = quest_command(command).expect("quest form");
         drop(QuestTracker::update_command_progress(&mut quests, &command));
         quests[0].quest_type().current()
     }
@@ -387,6 +395,41 @@ mod tests {
             ("mip", "miw"),
         ] {
             assert_eq!(practised(quest, executed), 0, "{quest} <- {executed}");
+        }
+    }
+
+    #[test]
+    fn counted_commands_advance_the_base_command_quest_once() {
+        for (quest, executed) in [
+            ("w", "3w"),
+            ("x", "12x"),
+            ("o", "2o"),
+            ("O", "3O"),
+            ("p", "2p"),
+            ("c", "2c"),
+        ] {
+            assert_eq!(practised(quest, executed), 1, "{quest} <- {executed}");
+        }
+    }
+
+    #[test]
+    fn register_commands_advance_the_base_command_quest() {
+        for (quest, executed) in [
+            ("y", "\"ay"),
+            ("p", "\"ap"),
+            ("P", "\"_P"),
+            ("c", "\"ac"),
+            ("c", "2\"ac"),
+        ] {
+            assert_eq!(practised(quest, executed), 1, "{quest} <- {executed}");
+        }
+    }
+
+    #[test]
+    fn counted_and_register_commands_keep_their_exploration_form() {
+        for (executed, form) in [("3w", "3w"), ("2o", "2o"), ("\"ay", "\"y")] {
+            let command = NormalCommand::parse(executed).expect("command");
+            assert_eq!(quest_command(&command), Some(ncmd(form)), "{executed}");
         }
     }
 

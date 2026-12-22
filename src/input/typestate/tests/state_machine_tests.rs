@@ -5,8 +5,11 @@ use std::assert_matches;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use super::nz;
 use crate::grammar::commands::*;
-use crate::input::typestate::{HandlerResult, InputState, InputStateMachine};
+use crate::input::typestate::{
+    HandlerResult, InputState, InputStateMachine, handlers::count::MAX_COUNT,
+};
 
 #[test]
 fn test_state_machine_initial_state() {
@@ -97,17 +100,76 @@ fn test_state_machine_count_then_register_drops_the_count() {
     assert!(sm.state().is_base());
 }
 
+fn press(sm: &mut InputStateMachine, keys: &str) -> HandlerResult {
+    keys.chars()
+        .map(|c| sm.process_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)))
+        .last()
+        .expect("non-empty key sequence")
+}
+
+/// #770: a count typed after the register name reaches the register command
 #[test]
-fn test_state_machine_register_then_digit_cancels_to_base() {
+fn test_state_machine_register_then_count_reaches_the_command() {
     let mut sm = InputStateMachine::new();
+    for (keys, command) in [("\"a2c", "\"ac"), ("\"a12c", "\"ac"), ("\"a10c", "\"ac")] {
+        let count = keys[2..keys.len() - 1].parse().unwrap();
+        assert_eq!(
+            press(&mut sm, keys),
+            HandlerResult::Execute(normal(command).with_count(nz(count))),
+            "{keys}"
+        );
+        assert!(sm.state().is_base(), "{keys}");
+    }
+    for op in ['p', 'P', 'R', 'y', 'd'] {
+        assert_eq!(
+            press(&mut sm, &format!("\"a3{op}")),
+            HandlerResult::Execute(normal(&format!("\"a{op}")).with_count(nz(3))),
+            "{op}"
+        );
+        assert!(sm.state().is_base(), "{op}");
+    }
+}
 
-    sm.process_key(KeyEvent::new(KeyCode::Char('"'), KeyModifiers::NONE));
-    sm.process_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
-    assert!(sm.state().is_waiting_for_char()); // RegisterOpPending
+/// #770: hx drops a count typed before the register
+#[test]
+fn test_state_machine_count_before_register_does_not_reach_change() {
+    let mut sm = InputStateMachine::new();
+    assert_eq!(
+        press(&mut sm, "2\"ac"),
+        HandlerResult::Execute(normal("\"ac"))
+    );
+    assert_eq!(
+        press(&mut sm, "2\"a3c"),
+        HandlerResult::Execute(normal("\"ac").with_count(nz(3)))
+    );
+}
 
-    let result = sm.process_key(KeyEvent::new(KeyCode::Char('3'), KeyModifiers::NONE));
-    assert_matches!(result, HandlerResult::Cancel);
-    assert!(sm.state().is_base());
+#[test]
+fn test_state_machine_register_count_is_clamped() {
+    let mut sm = InputStateMachine::new();
+    assert_eq!(
+        press(&mut sm, "\"a99999c"),
+        HandlerResult::Execute(normal("\"ac").with_count(nz(MAX_COUNT)))
+    );
+}
+
+#[test]
+fn test_state_machine_counted_register_still_cancels_other_keys() {
+    let mut sm = InputStateMachine::new();
+    for keys in ["\"a0", "\"a2x", "\"a2\u{1b}"] {
+        assert_eq!(press(&mut sm, keys), HandlerResult::Cancel, "{keys:?}");
+        assert!(sm.state().is_base(), "{keys:?}");
+    }
+}
+
+#[test]
+fn test_state_machine_counted_register_passes_the_count_to_a_chord() {
+    let mut sm = InputStateMachine::new();
+    press(&mut sm, "\"a2");
+    assert_eq!(
+        sm.process_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::CONTROL)),
+        HandlerResult::Execute(normal("Ctrl-d").with_count(nz(2)))
+    );
 }
 
 #[test]

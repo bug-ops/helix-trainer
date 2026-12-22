@@ -292,6 +292,36 @@ fn test_counted_big_c_copies_the_selection_to_the_following_lines() {
     assert_eq!(run_keys("ab\ncd\nef\n", "2Cd").content(), "b\nd\nf\n");
 }
 
+/// #770: the count after the register name reaches `c`, which opens that many lines; a
+/// count before the register is dropped, as in hx 25.07.1
+#[test]
+fn test_count_after_register_reaches_change_and_count_before_is_dropped() {
+    assert_eq!(run_keys("abc\n", "x\"a2cz\u{1b}").content(), "z\nz\n");
+    assert_eq!(run_keys("abc\n", "x2\"acz\u{1b}").content(), "z\n");
+}
+
+#[test]
+fn test_count_after_register_repeats_paste_and_replace_in_one_undo_step() {
+    for (keys, content) in [
+        ("\"ay\"a3p", "aaaabc\n"),
+        ("\"ay\"a3P", "aaaabc\n"),
+        ("\"ayl\"a3R", "aaaac\n"),
+        ("\"ay2\"ap", "aabc\n"),
+    ] {
+        assert_eq!(run_keys("abc\n", keys).content(), content, "{keys}");
+        assert_eq!(
+            run_keys("abc\n", &format!("{keys}u")).content(),
+            "abc\n",
+            "{keys}u"
+        );
+    }
+}
+
+#[test]
+fn test_count_after_register_is_ignored_by_delete() {
+    assert_eq!(run_keys("abc\n", "\"a2d"), run_keys("abc\n", "\"ad"));
+}
+
 /// #716: a count stays through one `[` or `]` and reaches the command after it
 #[test]
 fn test_machine_counted_bracket_and_goto_sequences_keep_the_count() {

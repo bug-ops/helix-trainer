@@ -82,6 +82,8 @@ pub enum InputState {
     RegisterOpPending {
         /// Register chosen after `"`.
         register: Register,
+        /// Count typed after the register name.
+        count: Option<NonZeroUsize>,
     },
     /// After ':' - accumulating a command-line buffer
     CommandLinePending {
@@ -230,7 +232,8 @@ mod key_context_tests {
         );
         assert_eq!(
             InputState::RegisterOpPending {
-                register: Register::from('a')
+                register: Register::from('a'),
+                count: None,
             }
             .key_context(),
             Some(KeyContext::Base)

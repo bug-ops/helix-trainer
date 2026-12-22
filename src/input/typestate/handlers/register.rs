@@ -4,6 +4,7 @@
 //! operations:
 //! - `"` - select a register (waiting for the register character)
 //! - `"{register}` - register selected (waiting for y/p/P/R/d/c)
+//! - `"{register}{count}` - a count for that command, as in `"a2p`
 //!
 //! Register scope is deliberately limited to the six commands that can be
 //! targeted at a *named* register via this `"<reg>` prefix (`y`, `p`, `P`,
@@ -19,7 +20,10 @@ use std::num::NonZeroUsize;
 
 use crossterm::event::{KeyCode, KeyEvent};
 
-use super::{InputHandler, KeyHandler};
+use super::{
+    InputHandler, KeyHandler,
+    count::{append_digit, count_from_digit, with_pending_count},
+};
 use crate::helix::normal_command::{NormalCommand, RegisterOp};
 use crate::helix::register::Register;
 use crate::helix::simulator::InsertEntryCommand;
@@ -44,6 +48,7 @@ impl InputHandler<RegisterPending> for KeyHandler {
             // Every character names a register; `Register` sorts out the special ones
             KeyCode::Char(c) => HandlerResult::Transition(InputState::RegisterOpPending {
                 register: Register::from(c),
+                count: None,
             }),
             // Escape - cancel
             KeyCode::Esc => HandlerResult::Cancel,
@@ -63,10 +68,21 @@ impl InputHandler<RegisterOpPending> for KeyHandler {
         if Chord::of(key.modifiers) != Chord::Plain {
             return match KeyHandler::handle_key(&BaseState, key) {
                 HandlerResult::Stay => HandlerResult::Cancel,
-                other => other,
+                other => with_pending_count(state.count, other),
             };
         }
-        match key.code {
+        let result = match key.code {
+            KeyCode::Char(c @ '0'..='9')
+                if let Some(count) = state
+                    .count
+                    .map(|count| append_digit(count, c))
+                    .or_else(|| count_from_digit(c)) =>
+            {
+                return HandlerResult::Transition(InputState::RegisterOpPending {
+                    register: state.register,
+                    count: Some(count),
+                });
+            }
             // Only y/p/P/R/d/c are register-scoped in this trainer
             KeyCode::Char('c') => {
                 HandlerResult::Execute(NormalCommand::InsertEntry(InsertEntryCommand::Change {
@@ -82,7 +98,8 @@ impl InputHandler<RegisterOpPending> for KeyHandler {
             }
             // Any other key - cancel (including Escape)
             _ => HandlerResult::Cancel,
-        }
+        };
+        with_pending_count(state.count, result)
     }
 }
 
@@ -103,7 +120,8 @@ mod tests {
         assert_eq!(
             result,
             HandlerResult::Transition(InputState::RegisterOpPending {
-                register: Register::from('a')
+                register: Register::from('a'),
+                count: None,
             })
         );
     }
@@ -121,6 +139,7 @@ mod tests {
     fn register_op_pending_accepts_yank() {
         let state = RegisterOpPending {
             register: Register::from('a'),
+            count: None,
         };
         let result = KeyHandler::handle_key(&state, key('y'));
         assert_eq!(result, HandlerResult::Execute(normal("\"ay")));
@@ -130,6 +149,7 @@ mod tests {
     fn register_op_pending_accepts_paste_after_before_and_replace() {
         let state = RegisterOpPending {
             register: Register::from('b'),
+            count: None,
         };
         assert_eq!(
             KeyHandler::handle_key(&state, key('p')),
@@ -149,6 +169,7 @@ mod tests {
     fn register_op_pending_accepts_delete_and_change() {
         let state = RegisterOpPending {
             register: Register::from('a'),
+            count: None,
         };
         assert_eq!(
             KeyHandler::handle_key(&state, key('d')),
@@ -164,6 +185,7 @@ mod tests {
     fn register_op_pending_accepts_blackhole_register_delete_and_change() {
         let state = RegisterOpPending {
             register: Register::from('_'),
+            count: None,
         };
         assert_eq!(
             KeyHandler::handle_key(&state, key('d')),
@@ -179,6 +201,7 @@ mod tests {
     fn register_op_pending_rejects_out_of_scope_operator() {
         let state = RegisterOpPending {
             register: Register::from('a'),
+            count: None,
         };
         assert_eq!(
             KeyHandler::handle_key(&state, key('x')),
@@ -194,6 +217,7 @@ mod tests {
     fn register_op_pending_runs_ctrl_key_as_its_own_command_and_drops_register() {
         let state = RegisterOpPending {
             register: Register::from('a'),
+            count: None,
         };
         for c in ['c', 'b', 'f', 'u', 'd', 'r'] {
             let key = modified(c, KeyModifiers::CONTROL);
@@ -213,6 +237,7 @@ mod tests {
     fn register_op_pending_cancels_unbound_ctrl_key() {
         let state = RegisterOpPending {
             register: Register::from('a'),
+            count: None,
         };
         assert_eq!(
             KeyHandler::handle_key(&state, modified('x', KeyModifiers::CONTROL)),
@@ -224,6 +249,7 @@ mod tests {
     fn register_op_pending_runs_alt_key_as_its_own_command() {
         let state = RegisterOpPending {
             register: Register::from('a'),
+            count: None,
         };
         let key = modified('c', KeyModifiers::ALT);
         assert_eq!(
@@ -240,6 +266,7 @@ mod tests {
     fn register_op_pending_escape_cancels() {
         let state = RegisterOpPending {
             register: Register::from('a'),
+            count: None,
         };
         let result =
             KeyHandler::handle_key(&state, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));

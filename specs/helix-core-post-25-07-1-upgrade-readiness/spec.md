@@ -198,7 +198,7 @@ Known keymap changes on master relevant here:
 | FR-022 | WHEN `u`/`U` undo or redo a change THE SIMULATOR SHALL restore the selection that existed with that history state (history entries store the text and the selection) so `x d u d` removes line 1 again | #501 | must |
 | FR-023 | WHEN `gl` runs THE SIMULATOR SHALL move to the last character of the line (not the line ending, and not past the end on the last line) | #492 | must |
 | FR-024 | WHEN `p` or `P` completes THE SIMULATOR SHALL select the pasted text in each range (`w y P d` restores the original text) | #491 | must |
-| FR-025 | THE SIMULATOR SHALL expose ONE counted-execution mechanism (a counted execute taking the base command and a non-zero count; it is crate-internal and not part of the public API) driven by per-command metadata `CountBehavior::{Repeat, Ignore, Native}` in the command registry: `Repeat` applies the command n times (the default, e.g. `h`, `j`, `x`, `.`, `q`), `Ignore` applies it once (`d`, `Alt-d`, `i`, `a`, `I`, `A`, `Alt-,` (`remove_primary_selection`), `J`, `Alt-J`, `~`, `` ` ``, ``Alt-` ``, `Alt-;` (`flip_selections`), `v`, `Ctrl-c`, `Q`, and the register-scoped form `"<r>d`, decided by the rule in `CommandRegistry::count_behavior`; hx 25.07.1 reads or ignores the count there per the `helix-term` sources, so `3d` on `abcdef` gives `bcdef`), `Native` passes the count into the command (`c`, `Alt-c` and `"<r>c`, which ignore it for the deletion and, WHEN they act on a whole-line selection, pass it to the line opening, so `Nc` opens N lines per range with one cursor on each as `NO` does (`a`/`b`/`c`, `x 2c @ Escape` gives `@`/`@`/`b`/`c`), #762; a count typed around a register prefix is lost by keyboard input, known limitation #770; also `G`, `gg`, `f`, `t`, `F`, `T`, `o`, `O`, and `p`, `P`, `R`, whose value is repeated count times inside one transaction, one undo step); counted native commands are carried as one closed typed `NormalCommand` (`GotoLine`, `Find`, `OpenBelow`, `OpenAbove`, see [[module-layering-and-typed-commands/spec]] FR-001) parsed by ONE parser, not as strings re-parsed per call site. Commands where hx reads the count and repetition is equivalent (`h`/`j`/`k`/`l`, `w`/`b`/`e`, `x`/`X`, `u`/`U`, `>`/`<`, `n`/`N` and similar) stay `Repeat`. A count SHALL be accepted by the input layer before every command (FR-070): `y`, `v`, `i`, `a`, `I` and `A` are `Ignore`, `C` is `Repeat` (`copy_selection_on_next_line` reads the count) and `r` ignores the count (it replaces with the following character once). A `Repeat` loop SHALL stop as soon as a command has switched the simulator into Insert mode, so a counted Insert-entering command never types the base command as text. `o` and `O` are NOT counted-equivalent and are `Native`: `No` opens N lines below each range with N cursors (one per opened line), `NO` N lines above, as hx `open` does (FR-053, #596; the earlier single-line, swallowed-count divergence of #577 is removed). The authoritative per-command list is the registry; this table is checked by a registry test. The game and minigame layers SHALL call this mechanism and SHALL NOT repeat the base command themselves. In Select mode a counted `j`/`k` is not a repetition: it moves once by the whole count (FR-075) | #493, #499, #577, #596, #762 | must |
+| FR-025 | THE SIMULATOR SHALL expose ONE counted-execution mechanism (a counted execute taking the base command and a non-zero count; it is crate-internal and not part of the public API) driven by per-command metadata `CountBehavior::{Repeat, Ignore, Native}` in the command registry: `Repeat` applies the command n times (the default, e.g. `h`, `j`, `x`, `.`, `q`), `Ignore` applies it once (`d`, `Alt-d`, `i`, `a`, `I`, `A`, `Alt-,` (`remove_primary_selection`), `J`, `Alt-J`, `~`, `` ` ``, ``Alt-` ``, `Alt-;` (`flip_selections`), `v`, `Ctrl-c`, `Q`, and the register-scoped form `"<r>d`, decided by the rule in `CommandRegistry::count_behavior`; hx 25.07.1 reads or ignores the count there per the `helix-term` sources, so `3d` on `abcdef` gives `bcdef`), `Native` passes the count into the command (`c`, `Alt-c` and `"<r>c`, which ignore it for the deletion and, WHEN they act on a whole-line selection, pass it to the line opening, so `Nc` opens N lines per range with one cursor on each as `NO` does (`a`/`b`/`c`, `x 2c @ Escape` gives `@`/`@`/`b`/`c`), #762; a count typed after the register name reaches the register command and one typed before the prefix is dropped, section 11; also `G`, `gg`, `f`, `t`, `F`, `T`, `o`, `O`, and `p`, `P`, `R`, whose value is repeated count times inside one transaction, one undo step); counted native commands are carried as one closed typed `NormalCommand` (`GotoLine`, `Find`, `OpenBelow`, `OpenAbove`, see [[module-layering-and-typed-commands/spec]] FR-001) parsed by ONE parser, not as strings re-parsed per call site. Commands where hx reads the count and repetition is equivalent (`h`/`j`/`k`/`l`, `w`/`b`/`e`, `x`/`X`, `u`/`U`, `>`/`<`, `n`/`N` and similar) stay `Repeat`. A count SHALL be accepted by the input layer before every command (FR-070): `y`, `v`, `i`, `a`, `I` and `A` are `Ignore`, `C` is `Repeat` (`copy_selection_on_next_line` reads the count) and `r` ignores the count (it replaces with the following character once). A `Repeat` loop SHALL stop as soon as a command has switched the simulator into Insert mode, so a counted Insert-entering command never types the base command as text. `o` and `O` are NOT counted-equivalent and are `Native`: `No` opens N lines below each range with N cursors (one per opened line), `NO` N lines above, as hx `open` does (FR-053, #596; the earlier single-line, swallowed-count divergence of #577 is removed). The authoritative per-command list is the registry; this table is checked by a registry test. The game and minigame layers SHALL call this mechanism and SHALL NOT repeat the base command themselves. In Select mode a counted `j`/`k` is not a repetition: it moves once by the whole count (FR-075) | #493, #499, #577, #596, #762 | must |
 | FR-027 | WHEN `ms`, `md` or `mr` completes THE SIMULATOR SHALL record it as ONE undo step (one transaction, as hx), so `m s (` followed by `u` restores the text before the surround in one press | #502 | must |
 | FR-026 | WHEN `o`, `O` or Enter in Insert mode creates a new line THE SIMULATOR SHALL copy the leading whitespace of the current line onto it (`j o xyz Enter abc Escape` on scenario 14 keeps the 4-space indent), amended by FR-039 for lines that open a block | #490, #516 | must |
 
@@ -749,7 +749,32 @@ The closest-pair lookup (`mm`, `mim`, `mam`, and the `m` object of `md`/`mr`) SH
 | Code outside every pair | nothing changes |
 
 > [!warning] Residual differences (accepted)
-> Correctness is claimed only for the cases above. The result can differ from `hx` for: unparsable or partially typed code (tree-sitter error recovery); `<>` written without spaces as a comparison, or inside macro token trees; Python triple-quoted, raw and f-strings and Python `<>`; Markdown emphasis, code blocks and injected languages; comment injections such as doc comments; strings inside format-style macros (`println!`, `format!`, `panic!`, `assert!`), where `hx` finds no quote pair and the simulator does; generic lists such as `Foo<-1>` and `Foo<{ 1 + 2 }>`, where `hx` pairs `<>` and the simulator does not; byte strings (`b"abc"`), where `hx` has no quote pair and the simulator does; quotes in comments that nest or interleave with apostrophes (`// it's 'a b' c`); `mm` on the first `#` of a Python comment, where `hx` jumps to a bracket inside the comment and the simulator stays put; a search position on whitespace inside a comment, where `hx` often finds no pair and the simulator pairs the brackets (`// (ab cd) ef`, `mim d` on `b`: `hx` deletes `b`, the simulator empties the parentheses; tracked in #772); `mm` on a typographic or full-width bracket in an `md` paragraph that holds more than plain text (`He said: «a, b.»`, emphasis, links, other brackets) or in a code block, where `hx` stays or finds another bracket and the simulator goes to the partner; and in Rust doc comments, where `hx` goes to the partner and the simulator stays. These have no entry in `hx_known_divergences.toml`, which accepts scenario ids only.
+> Correctness is claimed only for the cases above. The result can differ from `hx` for: unparsable or partially typed code (tree-sitter error recovery); `<>` written without spaces as a comparison, or inside macro token trees; Python triple-quoted, raw and f-strings and Python `<>`; Markdown emphasis, code blocks and injected languages; comment injections such as doc comments; strings inside format-style macros (`println!`, `format!`, `panic!`, `assert!`), where `hx` finds no quote pair and the simulator does; generic lists such as `Foo<-1>` and `Foo<{ 1 + 2 }>`, where `hx` pairs `<>` and the simulator does not; byte strings (`b"abc"`), where `hx` has no quote pair and the simulator does; quotes in comments that nest or interleave with apostrophes (`// it's 'a b' c`); `mm` on the first `#` of a Python comment, where `hx` jumps to a bracket inside the comment and the simulator stays put; the comment lookups listed after the whitespace rule below; `mm` on a typographic or full-width bracket in an `md` paragraph that holds more than plain text (`He said: «a, b.»`, emphasis, links, other brackets) or in a code block, where `hx` stays or finds another bracket and the simulator goes to the partner; and in Rust doc comments, where `hx` goes to the partner and the simulator stays. These have no entry in `hx_known_divergences.toml`, which accepts scenario ids only.
+
+**Search position on whitespace in comment text** (#772; refines the "Search position in a comment's text" row): The *ending pair* closes on the last non-whitespace character of that text; its opener is that closer's partner, and it exists only WHEN the first non-whitespace character is the same opener. A bracket closer with no partner takes the first character as its opener (ASCII brackets).
+
+- Comment text excludes delimiters and the doc marker in `rs` (as in the FR-073 table). In `py`, `hx` counts `#` as part of the text, so no pair qualifies.
+- The two end characters decide, not the nesting around the position: in `// (a) (b c)` the ending pair is `(b c)`.
+- Plain comments (`//`, `/* */`): `mim`, `mam`, `mdm` and `mrm` SHALL use only the ending pair, WHEN it encloses the range and no count above 1 is given; otherwise they change nothing. `mm` goes to its closer from any such position in a `//` comment, but in `/* */` only from inside the pair, and otherwise stays.
+- Doc comments (`///`, `//!`, `/** */`, `/*! */`): the ending pair SHALL be used WHEN it encloses the range and no count above 1 is given, and otherwise the usual nesting lookup. `mm` takes the ending pair only from inside it, and otherwise the nesting lookup.
+
+| Text | Keys (cursor) | Result |
+|---|---|---|
+| `// (ab cd) ef` | `mim d` (on `b`) | `// (a cd) ef` |
+| `// (ab cd) ef` | `mm` (on the inner space) | cursor stays |
+| `// (ab cd)` | `mim d` (on `b`) | `// ()` |
+| `// ((ab cd) e)` | `mim d` (on `b`) | `// ()` |
+| `# (ab cd)` (`py`) | `mim d` (on `b`) | `# (a cd)` |
+| `// (a) (b c)` | `mim d` (on `b`) | `// (a) ()` |
+| `// (a) x (b)` | `mm` (on the space before `x`) | cursor on the last `)` |
+| `// (ab cd) )` | `mim d` (on `b`) | `// ()` |
+| `/// see (ab cd)` | `mim d` (on `b`) | `/// see ()` |
+
+> [!warning] Residual differences from comment whitespace and in doc comments
+> - Positions where `hx` hangs (for example the first inner space of `/* (a b) */`) keep the simulator behavior and have no golden; the hang is deliberately not mirrored.
+> - In plain comments, WHEN the ending pair does not enclose the range (`// (a b) (c)`, `mim` on `a`), `hx` goes on to the surrounding code pair and the simulator changes nothing.
+> - In plain comments with a count above 1, `hx` goes on into the code (`// ((ab cd))`, `2mim d` on `b` empties the body of the enclosing function; `// (x (ab cd))`, `2mdm` deletes the body braces) and the simulator does nothing.
+> - In doc comments the simulator can differ from `hx` for several shapes: two pairs in one line, nested pairs, a pair across two `///` lines, the cursor on a closer, and `mm` from outside the ending pair. Tracked with the two items above in #782.
 
 **Priority**: should
 
@@ -778,7 +803,48 @@ THE SIMULATOR SHALL place ranges at the end of the document as `hx` does.
 
 **Priority**: must
 
-## 11. See Also
+## 11. Surround Add, Register Counts (#769, #770, 2026-12-22)
+
+The reference is `hx` 25.07.1 with an empty configuration. The #772 comment lookup rule is under FR-073.
+
+### FR-076 (#769)
+
+WHEN `ms<char>` runs THE SIMULATOR SHALL first widen every selection range to whole graphemes and merge ranges that then overlap, and only then build the changes. It SHALL NOT panic or damage the text, whatever the ranges. Each remaining range is surrounded once (regex-selection FR-107 and FR-027 unchanged).
+
+**Priority**: must
+
+```
+GIVEN the text "e" + U+0301 with two empty selections, at 0 and 1
+WHEN m s U+00E9 is pressed
+THEN the text is U+00E9 + "e" + U+0301 + U+00E9, with one selection
+```
+
+The minimal input is added to the proptest regressions.
+
+### FR-077 (#770)
+
+A count typed after the register name (`"a2c`, `"a2p`) SHALL reach the register command, which applies or ignores it by its FR-025 `CountBehavior` (`"a3p` pastes three times in one undo step, `"a2d` equals `"ad`), and the keys after it SHALL NOT be cancelled or leak (FR-070). A count typed before the register prefix (`2"ac`, `2"ap`) SHALL be dropped, as `hx` 25.07.1 does; `2"a3p` pastes three times.
+
+The command string of a counted register command SHALL be spelled as it is typed (`"a3p`, `"a3c`). A leading count stays accepted as an alias on a string that has no count after the name (`2"ap` displays as `"a2p`) and is dropped WHEN both are given (`2"a3p`). This alias concerns command strings only; keyboard input still drops a count before the prefix.
+
+**Priority**: must
+
+> [!info] Correction to #770
+> The issue expects the count before the register to apply too; that is wrong for `hx` 25.07.1. Observed with an empty configuration (a05c151): on a selected whole line `2"ac` opens one line and `2"ap` pastes once, while `"a2c` opens two and `"a2p` pastes twice. `helix-term` `ui/editor.rs` `command_mode` clears `editor.count` once `"` has run.
+
+### Known limitations
+
+- Keyboard input drops non-ASCII command arguments and prompt text, so FR-049 holds for command strings only (#778).
+- `s` and `S` can leave ranges that split a grapheme; only surround add widens them (#779).
+- On a point cursor `d`, `c`, `y` and `r` act on one `char`, not one grapheme (#780).
+- Combining marks are not drawn on the cursor line (#781).
+
+### Deviations recorded at implementation
+
+- #770: the count of a register command is carried by the repeating `RegisterOp` variants (paste after, paste before, replace with yanked), so `y` and `d` cannot hold one. This and the added `count` arguments of the public register paste and replace functions are breaking changes (CHANGELOG).
+- #770: the command-string parser in `grammar` keeps its own copy of the register syntax, because `grammar` is the lowest layer and may not depend on `helix`.
+
+## 12. See Also
 
 - [[constitution]] - project principles, including the pinned-core invariant
 - [[custom-helix-keymap-support/spec]] - command-name resolution keys affected by renames

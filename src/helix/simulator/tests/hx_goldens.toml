@@ -3161,3 +3161,179 @@ probe = "delete"
 expected = """
 fn f() { g(""); }
 """
+
+[[case]]
+id = "comment_space_skips_an_inner_pair"
+text = "fn f() {\n    // (ab cd) ef\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mim"]
+probe = "delete"
+expected = "fn f() {\n    // (a cd) ef\n}\n"
+
+[[case]]
+id = "comment_space_match_stays"
+text = "fn f() {\n    // (ab cd) ef\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "l", "mm"]
+probe = "selection"
+expected = "fn f() {\n    // (ab@cd) ef\n}\n"
+
+[[case]]
+id = "comment_space_wrapping_pair"
+text = "fn f() {\n    // (ab cd)\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mim"]
+probe = "delete"
+expected = "fn f() {\n    // ()\n}\n"
+
+[[case]]
+id = "comment_space_wrapping_pair_not_the_nearest"
+text = "fn f() {\n    // ((ab cd) e)\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mim"]
+probe = "delete"
+expected = "fn f() {\n    // ()\n}\n"
+
+[[case]]
+id = "comment_space_match_wrapping_pair"
+text = "fn f() {\n    // (ab cd)\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "l", "mm"]
+probe = "selection"
+expected = "fn f() {\n    // (ab cd@\n}\n"
+
+[[case]]
+id = "comment_space_match_before_the_pair"
+text = "fn f() {\n    //  (ab cd)\n}\n"
+language = "rs"
+keys = ["j", "f(", ";", "h", "mm"]
+probe = "selection"
+expected = "fn f() {\n    //  (ab cd@\n}\n"
+
+[[case]]
+id = "comment_space_match_after_the_pair"
+text = "fn f() {\n    // (ab cd) \n}\n"
+language = "rs"
+keys = ["j", "f)", ";", "l", "mm"]
+probe = "selection"
+expected = "fn f() {\n    // (ab cd@ \n}\n"
+
+[[case]]
+id = "comment_space_python_has_no_wrapping_pair"
+text = "# (ab cd)\n"
+language = "py"
+keys = ["fb", ";", "mim"]
+probe = "delete"
+expected = "# (a cd)\n"
+
+[[case]]
+id = "comment_space_inside_the_pair_ending_the_text"
+text = "fn f() {\n    // (a) (b c)\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mim"]
+probe = "delete"
+expected = "fn f() {\n    // (a) ()\n}\n"
+
+[[case]]
+id = "comment_space_match_the_pair_ending_the_text"
+text = "fn f() {\n    // (a) x (b)\n}\n"
+language = "rs"
+keys = ["j", "fx", ";", "h", "mm"]
+probe = "selection"
+expected = "fn f() {\n    // (a) x (b@\n}\n"
+
+[[case]]
+id = "comment_space_doc_inner_select"
+text = "fn f() {\n    /// see (ab cd)\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mim"]
+probe = "delete"
+expected = "fn f() {\n    /// see ()\n}\n"
+
+[[case]]
+id = "comment_space_doc_surround_delete"
+text = "fn f() {\n    /// see (ab cd)\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mdm"]
+probe = "none"
+expected = "fn f() {\n    /// see ab cd\n}\n"
+
+[[case]]
+id = "comment_space_doc_match"
+text = "fn f() {\n    /// see (ab cd) more\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "l", "mm"]
+probe = "selection"
+expected = "fn f() {\n    /// see (ab cd@ more\n}\n"
+
+[[case]]
+id = "comment_space_doc_text_after_the_pair"
+text = "fn f() {\n    /// (ab cd) more\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mim"]
+probe = "delete"
+expected = "fn f() {\n    /// () more\n}\n"
+
+[[case]]
+id = "comment_space_doc_around"
+text = "fn f() {\n    //! see (ab cd)\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mam"]
+probe = "delete"
+expected = "fn f() {\n    //! see \n}\n"
+
+[[case]]
+id = "comment_space_doc_block"
+text = "fn f() {\n    /** see (ab cd) */\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mim"]
+probe = "delete"
+expected = "fn f() {\n    /** see () */\n}\n"
+
+[[case]]
+id = "comment_space_doc_pair_ending_the_text"
+text = "fn f() {\n    /// (x (ab cd) y)\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mim"]
+probe = "delete"
+expected = "fn f() {\n    /// ()\n}\n"
+
+[[case]]
+id = "comment_space_unmatched_closer"
+text = "fn f() {\n    // (ab cd) )\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mim"]
+probe = "delete"
+expected = "fn f() {\n    // ()\n}\n"
+
+[[case]]
+id = "comment_space_match_unmatched_closer"
+text = "fn f() {\n    // (ab cd) )\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "l", "mm"]
+probe = "selection"
+expected = "fn f() {\n    // (ab cd) @\n}\n"
+
+[[case]]
+id = "comment_space_doc_match_pair_ending_the_text"
+text = "fn f() {\n    /// (x (ab cd) y)\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "l", "mm"]
+probe = "selection"
+expected = "fn f() {\n    /// (x (ab cd) y@\n}\n"
+
+[[case]]
+id = "register_count_typed_after_the_name"
+text = "abc\n"
+language = "rs"
+keys = ["l", "\"ry", "\"r3p"]
+probe = "none"
+expected = "abbbbc\n"
+
+[[case]]
+id = "comment_inner_pair_inside_the_ending_pair"
+text = "fn f() {\n    // ((ab) cd)\n}\n"
+language = "rs"
+keys = ["j", "fa", ";", "mim"]
+probe = "delete"
+expected = "fn f() {\n    // (() cd)\n}\n"

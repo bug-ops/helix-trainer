@@ -3,6 +3,7 @@
 //! Handles sequences like `gg`, `gh`, `fx`, `rx`, and count prefixes like `3h`, `10j`
 //! by determining if a buffer contains a complete command, partial sequence, or invalid input.
 
+use crate::grammar::commands::CMD_SELECT_REGISTER;
 use std::collections::{HashMap, HashSet};
 use std::num::NonZeroUsize;
 
@@ -73,6 +74,28 @@ pub fn parse_counted_command(cmd: &str) -> Option<(NonZeroUsize, &str)> {
         return None;
     }
     Some((NonZeroUsize::new(count)?, base))
+}
+
+/// The register, count and operation of `"<reg>[count]<op>`, the order they are
+/// typed in
+///
+/// Any character names a register, so only digits after it are a count. A count
+/// before the `"`, which `hx` drops from keys, is an alias used when there is none.
+pub(crate) fn parse_register_command(cmd: &str) -> Option<(char, Option<NonZeroUsize>, char)> {
+    let (leading, typed) =
+        parse_counted_command(cmd).map_or((None, cmd), |(count, base)| (Some(count), base));
+    let mut chars = typed.strip_prefix(CMD_SELECT_REGISTER)?.chars();
+    let register = chars.next()?;
+    let rest = chars.as_str();
+    let (count, op) = match parse_counted_command(rest) {
+        Some((count, op)) => (Some(count), op),
+        None => (None, rest),
+    };
+    let mut op = op.chars();
+    match (op.next(), op.next()) {
+        (Some(op), None) => Some((register, count.or(leading), op)),
+        _ => None,
+    }
 }
 
 /// `KeyTrie` for resolving multi-key command sequences
@@ -187,30 +210,24 @@ impl KeyTrie {
         // No count prefix - use standard resolution
         let len = buffer.len();
 
-        // Named register prefix ("<reg><op>): "<reg> is always partial,
-        // waiting for the operator character. No allow-list on the register
-        // char itself, same as the 'r' replace-char prefix - but the
-        // operator IS allow-listed to y/p/P/R/d/c, matching
-        // `RegisterOpPending` (`src/input/typestate/handlers/register.rs`),
-        // which cancels on any other key. Uses `chars().count()`, not the
-        // byte-based `len` above: a multi-byte register char (e.g. `"é`)
-        // would otherwise make `len() == 3` true for only 2 actual chars
-        // (missing the operator).
+        // `"<reg>` and `"<reg><count>` wait for an operator, one of those
+        // `RegisterOpPending` accepts.
         if first_char == '"' {
-            let char_count = buffer.chars().count();
-            if char_count <= 2 {
+            let mut after_register = buffer.chars();
+            after_register.next();
+            after_register.next();
+            let rest = after_register.as_str();
+            let counting =
+                !rest.starts_with('0') && matches!(split_count_prefix(rest), (Some(_), ""));
+            if rest.is_empty() || counting {
                 return KeyMatch::Partial;
             }
-            if char_count == 3
-                && let Some(op) = buffer.chars().nth(2)
-            {
-                return if matches!(op, 'y' | 'p' | 'P' | 'R' | 'd' | 'c') {
+            return match parse_register_command(buffer) {
+                Some((_, _, 'y' | 'p' | 'P' | 'R' | 'd' | 'c')) => {
                     KeyMatch::Complete(buffer.to_string())
-                } else {
-                    KeyMatch::Invalid
-                };
-            }
-            return KeyMatch::Invalid;
+                }
+                _ => KeyMatch::Invalid,
+            };
         }
 
         // Check for multi-key command
@@ -576,6 +593,23 @@ mod tests {
         let trie = KeyTrie::new();
         assert_eq!(trie.resolve("\"é"), KeyMatch::Partial);
         assert_eq!(trie.resolve("\"éy"), KeyMatch::Complete("\"éy".to_string()));
+    }
+
+    #[test]
+    fn test_register_count_waits_for_the_operator() {
+        let trie = KeyTrie::new();
+        for partial in ["\"a2", "\"a12", "\"33"] {
+            assert_eq!(trie.resolve(partial), KeyMatch::Partial, "{partial}");
+        }
+        for complete in ["\"a2p", "\"a12c", "\"32y"] {
+            assert_eq!(
+                trie.resolve(complete),
+                KeyMatch::Complete(complete.to_string())
+            );
+        }
+        for invalid in ["\"a0", "\"a2x", "\"a2pp"] {
+            assert_eq!(trie.resolve(invalid), KeyMatch::Invalid, "{invalid}");
+        }
     }
 
     #[test]

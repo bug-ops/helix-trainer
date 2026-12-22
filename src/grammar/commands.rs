@@ -290,6 +290,7 @@ pub(crate) const CMD_SCROLL_UP: &str = "zk";
 /// use helix_trainer::grammar::commands::normalize_command_id;
 ///
 /// assert_eq!(normalize_command_id("\"ay"), "\"y");
+/// assert_eq!(normalize_command_id("\"a3p"), "\"p");
 /// assert_eq!(normalize_command_id(":goto 3"), ":goto");
 /// assert_eq!(normalize_command_id(":g 3"), ":goto");
 /// assert_eq!(normalize_command_id("s foo"), "s");
@@ -300,14 +301,17 @@ pub fn normalize_command_id(cmd: &str) -> std::borrow::Cow<'_, str> {
     use std::borrow::Cow;
 
     if cmd.starts_with(CMD_SELECT_REGISTER) {
-        // Destructure via `chars()`, not `len() == 3` (bytes) + `.nth(2)`:
-        // a multi-byte register char would make `len()` 3 for only 2 chars,
-        // and `.nth(2).expect(...)` would then panic on `None`. This form
-        // only matches when there are exactly 3 chars total.
+        // By `chars()`, as a register name may be multi-byte; the digits after it are a count.
         let mut chars = cmd.chars();
         chars.next(); // the leading '"', already confirmed by starts_with
-        if let (Some(_register), Some(op), None) = (chars.next(), chars.next(), chars.next()) {
-            return Cow::Owned(format!("{CMD_SELECT_REGISTER}{op}"));
+        if chars.next().is_some() {
+            let mut op = chars
+                .as_str()
+                .trim_start_matches(|c: char| c.is_ascii_digit())
+                .chars();
+            if let (Some(op), None) = (op.next(), op.next()) {
+                return Cow::Owned(format!("{CMD_SELECT_REGISTER}{op}"));
+            }
         }
     }
 
@@ -347,11 +351,16 @@ pub fn normalize_command_id(cmd: &str) -> std::borrow::Cow<'_, str> {
     Cow::Borrowed(cmd)
 }
 
-/// The bare skill an uncounted command practises: surround and replace without their
-/// character arguments, so one practice quest covers every pair and character.
+/// The base command a practice quest counts: without the count, the register prefix
+/// and the character arguments of surround and replace, so one quest covers every form.
 ///
 /// Unlike [`normalize_command_id`], this is not a card id: cards keep the argument.
 pub(crate) fn practised_skill(command: &str) -> &str {
+    // ASSUMPTION: `3gg` arrives as the goto-line command `3G`, so it does not count for `gg`.
+    let uncounted = command.trim_start_matches(|c: char| c.is_ascii_digit());
+    let base = uncounted
+        .strip_prefix(CMD_SELECT_REGISTER)
+        .unwrap_or(uncounted);
     [
         (CMD_REPLACE, 1),
         (CMD_SURROUND_ADD_PREFIX, 1),
@@ -360,11 +369,10 @@ pub(crate) fn practised_skill(command: &str) -> &str {
     ]
     .into_iter()
     .find(|(prefix, arguments)| {
-        command
-            .strip_prefix(prefix)
+        base.strip_prefix(prefix)
             .is_some_and(|rest| rest.chars().count() == *arguments)
     })
-    .map_or(command, |(skill, _)| skill)
+    .map_or(base, |(skill, _)| skill)
 }
 
 #[cfg(test)]

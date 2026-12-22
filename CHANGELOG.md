@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking**: `RegisterOp` paste and replace variants, `InputState::RegisterOpPending` and `RegisterOpPending` gain a `count` field, the paste and replace-from-register functions take a count, and counted register commands are spelled `"a2c` (#783)
 - **Breaking**: `PairSyntax` and `LanguageRules::pair_syntax` are added, `NewlineRules::dot_chains` is added, `SimulatorError` gains `SurroundCursorOverlap`, and `InsertEntryCommand::{Change, ChangeNoYank}` carry a count (#776)
 - **Breaking**: the streak gap is counted from the last streak day, so launches alone no longer keep a streak; an already stale streak breaks or uses a freeze on the first launch after upgrade (#768)
 - **Breaking**: `SurroundOp`, `NormalCommand::TextObject`, `InputState` match-mode variants and the text object and surround functions carry a count; `LanguageRules` gains `block_comment_tokens` and `SimulatorError` two variants; `MiniGameSession::unfinished_scenario` is `None` after a timeout or the last life (#768)
@@ -136,6 +137,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Surround add on overlapping selections no longer panics or corrupts the document (#783)
+- Match mode on whitespace inside a comment follows Helix pair lookup (#783)
+- A count typed after a register name reaches `c`, `p`, `P` and `R` (#783)
+- Counted and register command forms advance the base command's practice quest (#783)
 - Practice quests for surround, replace, `y`, `gh`, `gl` and `ge` (formerly `G`) commands progress (#776)
 - `mi`, `ma`, `md` and `mr` act on every selection (#776)
 - `mm` and closest-pair text objects skip strings and comments and match angle brackets (#776)

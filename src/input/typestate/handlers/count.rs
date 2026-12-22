@@ -4,6 +4,7 @@
 //! base state: a command carries it, a `g`, `[`, `]`, `m`, `f`, `F`, `t` or `T`
 //! sequence keeps it through its later keys, and every other prefix or prompt ignores
 //! it. A count never cancels a command and never lets its keys leak into another one.
+//! A count typed after a register name (`"a2p`) is built by the register handler.
 
 use std::num::NonZeroUsize;
 
@@ -28,6 +29,17 @@ pub(crate) const MAX_COUNT: usize = crate::helix::registry::MAX_COUNT_PREFIX;
 pub(crate) fn count_from_digit(c: char) -> Option<NonZeroUsize> {
     c.to_digit(10)
         .and_then(|digit| NonZeroUsize::new(digit as usize))
+}
+
+/// `count` with the digit `c` typed after it, clamped to [`MAX_COUNT`].
+pub(super) fn append_digit(count: NonZeroUsize, c: char) -> NonZeroUsize {
+    let digit = c.to_digit(10).map_or(0, |digit| digit as usize);
+    let appended = count
+        .get()
+        .saturating_mul(10)
+        .saturating_add(digit)
+        .min(MAX_COUNT);
+    NonZeroUsize::new(appended).unwrap_or(count)
 }
 
 /// What `result`, produced without a count, does after the count prefix `count`.
@@ -65,18 +77,9 @@ impl InputHandler<CountPending> for KeyHandler {
         let key = normalize_key_event(key);
         match key.code {
             // More digits - continue building count
-            KeyCode::Char(c @ '0'..='9') => {
-                let digit = c.to_digit(10).map_or(0, |d| d as usize);
-                let new_count = state
-                    .count
-                    .get()
-                    .saturating_mul(10)
-                    .saturating_add(digit)
-                    .min(MAX_COUNT);
-                HandlerResult::Transition(InputState::CountPending {
-                    count: NonZeroUsize::new(new_count).unwrap_or(state.count),
-                })
-            }
+            KeyCode::Char(c @ '0'..='9') => HandlerResult::Transition(InputState::CountPending {
+                count: append_digit(state.count, c),
+            }),
             KeyCode::Esc => HandlerResult::Cancel,
             // Bare `G` is a no-op in the base state, so only the count gives it a command
             KeyCode::Char('G') if Chord::of(key.modifiers) == Chord::Plain => {

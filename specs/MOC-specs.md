@@ -57,6 +57,8 @@ The 2026-12-21 P2-P3 issue batch adds one delta per changed capability (merged i
 
 The 2026-12-22 P2-P3 issue batch (#756-#762) adds one delta per changed capability (merged into its spec and archived on 2026-12-22) to [[helix-core-post-25-07-1-upgrade-readiness/changes/archive/2026-12-22-match-mode-and-cursor-fidelity|helix-core]] (#757-#762: FR-072..FR-075; FR-025, FR-043, FR-046 and FR-070 amended) and [[arcade-gamification-session-fixes/changes/archive/2026-12-22-command-practice-quest-matching|gamification]] (#756: FR-043, FR-044); #767 (CI only) needs no spec change.
 
+The batch for #769-#772 adds one delta per changed capability (merged into its spec and archived on 2026-12-22): [[helix-core-post-25-07-1-upgrade-readiness/changes/archive/2026-12-22-surround-comment-pair-register-count|helix-core]] (#769: FR-076; #772: FR-073; #770: FR-025 and new FR-077) and [[arcade-gamification-session-fixes/changes/archive/2026-12-22-counted-register-practice-quests|gamification]] (#771: FR-043). Follow-ups: #778-#782.
+
 | Feature | Phase | Status |
 |---------|-------|--------|
 | [[local-day-boundary-for-daily-rules/spec\|Daily Quests, Streaks and the Daily Challenge Roll Over at Local Midnight]] | specify (lightweight spec) | proposed — #660; `PlayerDay`, `today > stored`, upgrade-day and time-zone rules; user-approved local midnight |

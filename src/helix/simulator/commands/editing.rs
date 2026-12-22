@@ -494,11 +494,11 @@ pub(crate) fn replace_with_yanked<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    replace_from_register(sim, Register::Unnamed, count)?;
-    Ok(())
+    replace_with_yanked_from_register(sim, Register::Unnamed, count)
 }
 
-/// Replace selection with a named register's content (Helix 'R' command)
+/// Replace selection with a named register's content, `count` times over
+/// (Helix 'R' command)
 ///
 /// [`Register::Unnamed`] is plain `R`. See `replace_with_yanked`.
 ///
@@ -509,8 +509,9 @@ pub(crate) fn replace_with_yanked<M: EditorMode>(
 pub fn replace_with_yanked_from_register<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     register: Register,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    replace_from_register(sim, register, NonZeroUsize::MIN)?;
+    replace_from_register(sim, register, count)?;
     Ok(())
 }
 
@@ -567,7 +568,9 @@ fn replace_from_register<M: EditorMode>(
 /// Surround every range with a character pair (Helix 'ms{char}' command)
 ///
 /// One transaction (one undo step); each range then spans its surround
-/// characters, keeping its direction.
+/// characters, keeping its direction. Ranges are first widened to whole
+/// graphemes, and those that then overlap are surrounded once, as Helix's
+/// selection invariants have it.
 ///
 /// # Errors
 ///
@@ -579,25 +582,21 @@ pub fn surround_selection<M: EditorMode>(
 ) -> Result<(), SimulatorError> {
     let (open, close) = get_surround_pair(surround_char);
 
-    let mut changes = Vec::with_capacity(sim.selection.len() * 2);
-    let mut ranges = Vec::with_capacity(sim.selection.len());
-    let slice = sim.doc.slice(..);
+    // Cursors inside one grapheme would otherwise build overlapping changes.
+    let selection = sim.selection.clone().ensure_invariants(sim.doc.slice(..));
+    let mut changes = Vec::with_capacity(selection.len() * 2);
+    let mut ranges = Vec::with_capacity(selection.len());
     let mut offset = 0;
-    for range in sim.selection.ranges() {
-        // A point range is a one-grapheme cursor, which Helix wraps.
-        let (from, to) = if range.anchor == range.head {
-            (range.head, next_grapheme_boundary(slice, range.head))
-        } else {
-            (range.from(), range.to())
-        };
+    for range in &selection {
+        let (from, to) = (range.from(), range.to());
         changes.push((from, from, Some(Tendril::from(open.to_string()))));
         changes.push((to, to, Some(Tendril::from(close.to_string()))));
         ranges.push(Range::new(offset + from, offset + to + 2).with_direction(range.direction()));
         offset += 2;
     }
 
-    let selection = Selection::new(ranges.into(), sim.selection.primary_index());
-    let transaction = Transaction::change(&sim.doc, changes.into_iter()).with_selection(selection);
+    let surrounded = Selection::new(ranges.into(), selection.primary_index());
+    let transaction = Transaction::change(&sim.doc, changes.into_iter()).with_selection(surrounded);
     sim.apply_transaction(&transaction)?;
 
     Ok(())
@@ -978,6 +977,19 @@ mod tests {
         surround_selection(&mut sim, '(').unwrap();
 
         assert_eq!(sim.doc.to_string(), "(hello) world");
+    }
+
+    #[test]
+    fn surround_selection_keeps_the_primary_when_earlier_ranges_merge() {
+        let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("e\u{301} x".to_string());
+        // The first two cursors are inside one grapheme.
+        let ranges = vec![Range::new(0, 1), Range::new(1, 2), Range::new(3, 4)];
+        sim.selection = Selection::new(ranges.into(), 2);
+
+        surround_selection(&mut sim, '(').unwrap();
+
+        assert_eq!(sim.doc.to_string(), "(e\u{301}) (x)");
+        assert_eq!(sim.selection.primary(), Range::new(5, 8));
     }
 
     #[test]

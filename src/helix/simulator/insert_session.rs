@@ -14,6 +14,7 @@ use crate::grammar::commands::{
     CMD_INSERT_LINE_START, CMD_OPEN_ABOVE, CMD_OPEN_BELOW, CMD_SELECT_REGISTER,
 };
 use crate::helix::register::Register;
+use crate::helix::registry::{parse_counted_command, parse_register_command};
 use helix_core::{Assoc, ChangeSet, Operation, Range, Rope, Selection};
 use std::num::NonZeroUsize;
 
@@ -37,8 +38,8 @@ use std::num::NonZeroUsize;
 ///     Some("2O".to_string())
 /// );
 /// assert_eq!(
-///     InsertEntryCommand::parse("2\"ac").map(InsertEntryCommand::command),
-///     Some("2\"ac".to_string())
+///     InsertEntryCommand::parse("\"a2c").map(InsertEntryCommand::command),
+///     Some("\"a2c".to_string())
 /// );
 /// assert!(matches!(
 ///     InsertEntryCommand::parse("\"ac"),
@@ -89,7 +90,13 @@ impl InsertEntryCommand {
     /// `None` for any command that does not enter Insert mode, or for a count
     /// on one that takes none.
     pub fn parse(cmd: &str) -> Option<Self> {
-        match crate::helix::registry::parse_counted_command(cmd) {
+        if let Some((register, count, 'c')) = parse_register_command(cmd) {
+            return Some(Self::Change {
+                register: Register::from(register),
+                count: count.unwrap_or(Self::ONCE),
+            });
+        }
+        match parse_counted_command(cmd) {
             Some((count, base)) => Self::parse_uncounted(base)
                 .filter(|entry| entry.takes_count())
                 .map(|entry| entry.with_count(count)),
@@ -110,16 +117,7 @@ impl InsertEntryCommand {
                 count: Self::ONCE,
             }),
             CMD_CHANGE_SELECTION_NOYANK => Some(Self::ChangeNoYank { count: Self::ONCE }),
-            _ => {
-                let mut chars = cmd.chars();
-                match (chars.next(), chars.next(), chars.next(), chars.next()) {
-                    (Some('"'), Some(register), Some('c'), None) => Some(Self::Change {
-                        register: Register::from(register),
-                        count: Self::ONCE,
-                    }),
-                    _ => None,
-                }
-            }
+            _ => None,
         }
     }
 
@@ -136,9 +134,10 @@ impl InsertEntryCommand {
                 register: Register::Unnamed,
                 count,
             } => counted(count, CMD_CHANGE),
-            Self::Change { register, count } => counted(
-                count,
-                &format!("{CMD_SELECT_REGISTER}{register}{CMD_CHANGE}"),
+            // After the register name, the only place `hx` keeps a count.
+            Self::Change { register, count } => format!(
+                "{CMD_SELECT_REGISTER}{register}{}",
+                counted(count, CMD_CHANGE)
             ),
             Self::ChangeNoYank { count } => counted(count, CMD_CHANGE_SELECTION_NOYANK),
         }

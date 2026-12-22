@@ -3905,3 +3905,35 @@ language = "rs"
 keys = ["9gg"]
 probe = "selection"
 expected = "abc\ndef\nghi\n@kl\n"
+
+[[case]]
+id = "half_page_select_with_final_newline"
+text = "Zfn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}\n"
+language = "rs"
+keys = ["v", "Ctrl-d"]
+probe = "delete"
+expected = "fn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}\n"
+
+[[case]]
+id = "half_page_select_without_final_newline"
+text = "Zfn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}"
+language = "rs"
+keys = ["v", "Ctrl-d"]
+probe = "selection"
+expected = "@\n"
+
+[[case]]
+id = "half_page_select_from_line_two_with_final_newline"
+text = "Zfn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}\n"
+language = "rs"
+keys = ["v", "j", "Ctrl-d"]
+probe = "delete"
+expected = "   let sum = a + b;\n    sum\n}\n"
+
+[[case]]
+id = "half_page_select_from_line_two_without_final_newline"
+text = "Zfn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}"
+language = "rs"
+keys = ["v", "j", "Ctrl-d"]
+probe = "selection"
+expected = "@\n"

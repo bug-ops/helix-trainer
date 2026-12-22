@@ -295,8 +295,8 @@ impl NewlineIndent<'_> {
     /// Where `Tab` after text sends a cursor at char index `pos`: just after
     /// the closer of the innermost bracket pair around it or, with none, after
     /// the closing brace of the first block opened later on its line (outside
-    /// every bracket). Outside every bracket, a cursor in or behind a first word
-    /// that starts no item goes to the end of that word. `None` when the
+    /// every bracket). Outside every bracket, a cursor inside a first word that
+    /// starts no item goes to the end of that word. `None` when the
     /// language has no rule or nothing closes.
     pub(crate) fn bracket_closer_after(&self, pos: usize) -> Option<usize> {
         let rules = self.language.newline.as_ref()?;
@@ -342,14 +342,14 @@ impl NewlineIndent<'_> {
         None
     }
 
-    /// The column past the first word of `line`, when `col` is in that word or
-    /// at its end and the word starts no Rust item
+    /// The column past the first word of `line`, when `col` is inside that word
+    /// and the word starts no Rust item
     fn plain_first_word_end(&self, line: usize, col: usize) -> Option<usize> {
         let text = self.line_text(line);
         let indent = text.chars().take_while(|ch| ch.is_whitespace()).count();
         let word = first_word(&text);
         let end = indent + word.chars().count();
-        (indent < col && col <= end && !ITEM_KEYWORDS.contains(&word.as_str())).then_some(end)
+        (indent < col && col < end && !ITEM_KEYWORDS.contains(&word.as_str())).then_some(end)
     }
 
     /// `indent` minus one unit (as much of it as exists)

@@ -168,7 +168,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - One `q` press runs at most 10000 macro operations; a longer replay is refused and changes nothing (#PR)
 - `mr` reports a missing surround pair right after the first character (#PR)
 - Closest-pair commands in Markdown and Rust doc comments follow `hx` across the lines of a paragraph, past block markers and around code spans and links (#PR)
-- Insert-mode `Tab` in the first word of a Rust line moves to the end of that word instead of jumping past the following block (#PR)
+- Insert-mode `Tab` inside the first word of a Rust line moves to the end of that word instead of jumping past the following block (#PR)
 - The weekly Miri workflow fails when doc tests fail and records a failed or timed-out scheduled run in a tracking issue (#PR)
 - Surround add on overlapping selections no longer panics or corrupts the document (#783)
 - Match mode on whitespace inside a comment follows Helix pair lookup (#783)

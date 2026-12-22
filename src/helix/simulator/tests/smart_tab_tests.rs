@@ -27,6 +27,8 @@ fn tab_in_the_first_word_stops_at_its_end_outside_brackets_and_items() {
         ("foo bar {\n}\n", &["a"][..], "foo@ bar {\n}\n"),
         ("    foo bar\n", &["fo", ";", "i"], "    foo@ bar\n"),
         ("fn f() {\n}\n", &["a"], "fn f() {\n}@\n"),
+        // Behind the word the block is what follows.
+        ("foo bar {}\n", &["e", "a"], "foo bar {}@\n"),
         (
             "{\n    foo bar\n}\n",
             &["j", "fo", ";", "i"],

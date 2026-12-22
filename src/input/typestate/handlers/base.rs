@@ -50,7 +50,7 @@ fn plain_key(code: KeyCode, modifiers: KeyModifiers) -> HandlerResult {
         // Prefix commands - transition to pending states
         KeyCode::Char('g') => HandlerResult::Transition(InputState::GotoPending),
         KeyCode::Char('z') => HandlerResult::Transition(InputState::ViewPending),
-        KeyCode::Char('m') => HandlerResult::Transition(InputState::MatchPending),
+        KeyCode::Char('m') => HandlerResult::Transition(InputState::MatchPending { count: None }),
         KeyCode::Char('[') => HandlerResult::Transition(InputState::UnmatchedPrevPending),
         KeyCode::Char(']') => HandlerResult::Transition(InputState::UnmatchedNextPending),
 

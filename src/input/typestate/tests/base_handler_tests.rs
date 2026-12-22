@@ -33,7 +33,10 @@ fn test_base_state_match_prefix() {
         &BaseState,
         KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE),
     );
-    assert_matches!(result, HandlerResult::Transition(InputState::MatchPending));
+    assert_matches!(
+        result,
+        HandlerResult::Transition(InputState::MatchPending { count: None })
+    );
 }
 
 #[test]

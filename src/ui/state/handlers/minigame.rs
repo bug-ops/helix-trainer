@@ -262,8 +262,33 @@ pub(in crate::ui::state) fn handle_minigame_command(
     }
 }
 
+/// Rate the attempt the run has not rated yet, if any, as failed practice
+fn record_unfinished_attempt(state: &mut AppState) {
+    let Some(scenario) = state
+        .minigame_session()
+        .and_then(MiniGameSession::unfinished_scenario)
+    else {
+        return;
+    };
+    let record = CompletionRecord::new(scenario.scenario(), scenario.actions(), scenario.elapsed());
+    let changes = ScenarioCompletionService::record_failure(
+        &state.progress.scheduler,
+        &mut state.progress.performance_tracker,
+        &record,
+    );
+    notify_progress(&mut state.ui, changes, Vec::new());
+}
+
 /// Handle timeout on current mini-game scenario
 pub(in crate::ui::state) fn handle_minigame_timeout(state: &mut AppState) {
+    // A timeout is a failed review; an ended run has rated its last attempt already
+    if state
+        .minigame_session()
+        .is_some_and(|session| session.run_end().is_none())
+    {
+        record_unfinished_attempt(state);
+    }
+
     if let Some(session) = state
         .screen
         .minigame_data_mut()
@@ -332,7 +357,7 @@ pub(in crate::ui::state) fn handle_minigame_next_scenario(state: &mut AppState) 
 /// themselves; a second call for the same session is a no-op.
 ///
 /// Performs final integration with progression systems:
-/// - Records final FSRS data for last scenario
+/// - Rates the attempt cut off by the end of the run, if any
 /// - Calculates and awards XP
 /// - Updates high scores
 /// - Saves profile to disk (non-fatal on error)
@@ -349,20 +374,11 @@ pub(in crate::ui::state) fn handle_minigame_game_over(state: &mut AppState) {
         return;
     }
 
+    // 1. A scenario left unsolved counts as failed practice
+    record_unfinished_attempt(state);
+
     if let Some(session) = state.screen.minigame_data().map(|data| &*data.session) {
         let stats = session.stats();
-
-        // 1. A scenario left unsolved counts as failed practice
-        if let Some(scenario) = session.unfinished_scenario() {
-            let record =
-                CompletionRecord::new(scenario.scenario(), scenario.actions(), scenario.elapsed());
-            let changes = ScenarioCompletionService::record_failure(
-                &state.progress.scheduler,
-                &mut state.progress.performance_tracker,
-                &record,
-            );
-            notify_progress(&mut state.ui, changes, Vec::new());
-        }
 
         // 2. Calculate XP earned
         let xp = XPCalculator::minigame_xp(stats.score, stats.level(), stats.best_streak());
@@ -2323,6 +2339,40 @@ mod tests {
 
         apply(&mut state, Message::MiniGameTimeout);
         apply(&mut state, Message::MiniGameBackToMenu);
+
+        assert_eq!(rated(&state, "x"), (1, 0));
+    }
+
+    /// Regression test for #740: a timeout with lives left is a failed review, rated at the
+    /// timeout and not again however the run goes on.
+    #[test]
+    fn a_timeout_with_lives_left_rates_the_scenario_once() {
+        for next in [
+            Message::MiniGameBackToMenu,
+            Message::MiniGameSessionTimeout,
+            Message::QuitApp,
+            Message::MiniGameNextScenario,
+            Message::MiniGameTimeout,
+        ] {
+            let mut state = playing_completable_run();
+            press(&mut state, "x");
+
+            apply(&mut state, Message::MiniGameTimeout);
+            assert_eq!(rated(&state, "x"), (1, 0), "rated at the timeout");
+            apply(&mut state, next.clone());
+
+            assert_eq!(rated(&state, "x"), (1, 0), "after {next:?}");
+        }
+    }
+
+    /// A timeout that arrives after the run has ended rates nothing.
+    #[test]
+    fn a_timeout_after_the_run_ended_rates_nothing() {
+        let mut state = playing_completable_run();
+        press(&mut state, "x");
+
+        apply(&mut state, Message::MiniGameSessionTimeout);
+        apply(&mut state, Message::MiniGameTimeout);
 
         assert_eq!(rated(&state, "x"), (1, 0));
     }

@@ -51,17 +51,17 @@ A "day" is one calendar date in the player's local time zone, recorded in the ty
 | FR-002 | EVERY day-rollover check SHALL be `today > stored` on `PlayerDay` (strictly later): the quest refresh (`should_refresh_quests`), the daily challenge counter reset, and the scenario-history daily rollover. A reset happens only when today is strictly after the stored day | must |
 | FR-003 | A stored day equal to or after today SHALL count as today (no reset), and a stored day only ever moves forward (`max(stored, today)`); a clock or zone moved backward never rewinds it. EXCEPTION on load: a stored day later than `today + 2` days (2 days is the widest honest zone-change gap, UTC+14 to UTC-12) is not credible and SHALL be clamped to today; a stored day within `today + 2` stays forward-only. This bounds a clock that ran far ahead and was then corrected | must |
 | FR-010 | A stored `last_quest_refresh` later than the current time SHALL never be rewound, including when the quest list is empty (the refresh path must not write an earlier instant over a later one); the FR-003 clamp is the only way a later stored day is reduced | must |
-| FR-004 | THE streak gap SHALL be the number of local player days between the last activity day and today. A gap of 0 or less counts as the same day (the streak continues unchanged, the freeze is not consumed), a gap of 1 keeps the streak unchanged (growth is FR-013 only), a larger gap follows the existing freeze and break rules (`STREAK_FREEZE_MAX_GAP_DAYS`). The last activity day never moves backward. This replaces the "negative gap lower-bounded at 2 days" row of [[arcade-gamification-session-fixes/spec]] | must |
+| FR-004 | THE streak gap SHALL be the number of local player days between `last_streak_day` (FR-013) and today. A gap of 0 or less counts as the same day (the streak continues unchanged, the freeze is not consumed), a gap of 1 keeps the streak unchanged (growth is FR-013 only), a larger gap follows the existing freeze and break rules (`STREAK_FREEZE_MAX_GAP_DAYS`). `last_activity` still moves forward at each checkpoint and never backward, but does not decide the gap (except FR-014). This replaces the "negative gap lower-bounded at 2 days" row of [[arcade-gamification-session-fixes/spec]] | must |
 | FR-005 | PERSISTED instants stay UTC and are converted to a `PlayerDay` at read time with the zone in effect then. The `profile.json` wire format does not change (dates remain `YYYY-MM-DD` strings, instants remain RFC 3339 UTC) | must |
 | FR-006 | UPGRADE: dates stored by the previous version (UTC calendar dates) SHALL be read as local days without migration. Consequences, accepted and stated in the CHANGELOG breaking note: west of UTC, a player who used today's challenge attempts in the evening finds them locked through the following local day, once; east of UTC, the reset comes up to the offset's hours earlier, once | must |
 | FR-007 | TIME-ZONE CHANGE (travel, DST rule change, manual change) SHALL be safe: moving west cannot reset anything again that was already reset for the same stored day (FR-003); moving east and back (east, west, east) produces at most one reset per real day; a backward change keeps the streak (FR-004). A daylight-saving transition is not special: the day is derived from the local date, so a 23-hour or 25-hour day is one day | must |
-| FR-008 | THE rollover SHALL be evaluated at these checkpoints: profile ready, quest registry ready (or failed to load), mode-selection entry, training completion, arcade completion and the first quest event of a new day (in `apply_quest_event`); no new timer is introduced. Every checkpoint runs FR-012, and `last_activity` moves forward at each one, so a session kept open over midnight keeps or breaks the streak exactly as a restart at that moment would | must |
+| FR-008 | THE rollover SHALL be evaluated at these checkpoints: profile ready, quest registry ready (or failed to load), mode-selection entry, training completion, arcade completion and the first quest event of a new day (in `apply_quest_event`); no new timer is introduced. Every checkpoint runs FR-012, and `last_activity` moves forward at each one. A session kept open over midnight keeps or breaks the streak exactly as a restart at that moment would; launching or visiting a menu never extends the life of a streak. The gap SHALL be evaluated before a day is credited (FR-013), including at the first quest event of a new day | must |
 | FR-009 | WHEN the OS time zone cannot be determined THE SYSTEM SHALL behave as UTC (the previous behavior); this is the platform behavior of the date-time library and needs no error path | should |
 
 ## 3. Acceptance Criteria
 
 ```
-GIVEN a fake clock at UTC-8 and a streak whose last activity was today 15:30 local
+GIVEN a fake clock at UTC-8 and a streak whose last streak day is today, counted at 15:30 local
 WHEN  the next activity happens at 16:30 local the same day (00:30 UTC next date)
 THEN  the gap is 0 days, the streak is unchanged (it was 2 UTC days apart before)
 ```
@@ -164,6 +164,37 @@ A daily checkpoint SHALL, only while the profile is writable, evaluate the strea
 THE streak SHALL grow only for a `PlayerDay` with at least one completed quest, exactly once per day, at the moment the quest completes, and streak achievements are checked when a day is credited. Launch, mode selection and a scenario completion that completes no quest never increment it. The last counted day is persisted as `last_streak_day` (optional `YYYY-MM-DD`; absent means none counted); it only moves forward (FR-003) and the FR-003 load clamp applies to it. BEFORE a quest refresh clears completed quests, the day they belong to is counted if it has not been (profiles written by earlier versions).
 
 **Priority**: must
+
+### FR-014
+
+UPGRADE: WHEN a profile with a non-zero streak has no `last_streak_day` before an evaluation THE SYSTEM SHALL set it to `min(day of last_activity, today - 1)` (using `last_activity` as stored, before it moves; a later day counted by FR-013 in the same checkpoint wins) and evaluate the gap from it. An upgrade therefore never breaks a streak that the previous rule would keep, and today can still be counted. With a zero streak nothing is seeded.
+
+**Priority**: must
+
+### FR-015
+
+WHEN a streak freeze covers a gap THE SYSTEM SHALL move `last_streak_day` to `today - 1` without growing the streak, so the freeze is consumed once for that lapse and a later checkpoint does not break the streak it just protected. A further day without a completed quest is a new gap.
+
+**Priority**: must
+
+### Acceptance criteria of FR-014 and FR-015
+
+```
+GIVEN a streak of 5, last streak day D, no freeze
+WHEN  the trainer is launched on D+1 and D+2 and no quest completes
+THEN  the streak is 5 on D+1 and broken on D+2
+
+GIVEN a streak of 5, last streak day D, a freeze held
+WHEN  the first checkpoint of D+2 runs, then the app restarts that day
+THEN  the freeze is consumed once and the streak stays 5; a quest completed on D+2 makes it 6
+
+GIVEN a profile with streak 5, no last_streak_day, last activity yesterday or today
+WHEN  the first checkpoint after the upgrade runs
+THEN  the streak is 5 and a quest completed today makes it 6
+```
+
+> [!warning] Breaking change (CHANGELOG)
+> A profile that already stores a `last_streak_day` two or more days old, kept alive only by daily launches, breaks (or consumes its freeze) at the first checkpoint after upgrade.
 
 ### Note on the repeat penalty
 

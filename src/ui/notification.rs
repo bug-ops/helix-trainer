@@ -267,14 +267,14 @@ impl Notification {
             }
             NotificationType::Error(_)
             | NotificationType::SaveFailed
-            | NotificationType::QuestTemplatesMissing
-            | NotificationType::OtherInstanceRunning
-            | NotificationType::KeymapFingerprintMismatch
             | NotificationType::ProfileLoadFailed(_)
             | NotificationType::ConfigLoadFailed
+            | NotificationType::KeymapInvalid => t!("notification.error_title").to_string(),
+            NotificationType::QuestTemplatesMissing
+            | NotificationType::OtherInstanceRunning
+            | NotificationType::KeymapFingerprintMismatch
             | NotificationType::KeymapApplied { .. }
             | NotificationType::KeymapNotFound
-            | NotificationType::KeymapInvalid
             | NotificationType::NoDueReviews
             | NotificationType::NoScenariosAvailable
             | NotificationType::ChallengeAttemptsExhausted
@@ -729,10 +729,9 @@ mod tests {
         assert_eq!(streak.title(), "7 Day Streak!");
         assert_eq!(streak.message(), "Keep it up! 7 days in a row");
 
-        let info = Notification::new(NotificationType::SaveFailed);
-        assert_eq!(info.title(), "Info");
+        let save_failed = Notification::new(NotificationType::SaveFailed);
         assert_eq!(
-            info.message(),
+            save_failed.message(),
             "Failed to save progress. Will retry automatically."
         );
 
@@ -791,6 +790,29 @@ mod tests {
         });
         assert_eq!(mastery_up.title(), "Mastery Up: x");
         assert_eq!(mastery_up.message(), "Reached Intermediate level!");
+    }
+
+    /// #741: a failure must not read as an informational message
+    #[test]
+    fn failure_notifications_have_an_error_title() {
+        let title = |kind| Notification::new(kind).title();
+        for failure in [
+            NotificationType::Error(UserErrorKind::OperationFailed),
+            NotificationType::SaveFailed,
+            NotificationType::ProfileLoadFailed(ProfileBackup::Kept),
+            NotificationType::ProfileLoadFailed(ProfileBackup::Missing),
+            NotificationType::ConfigLoadFailed,
+            NotificationType::KeymapInvalid,
+        ] {
+            assert_eq!(title(failure.clone()), "Error", "{failure:?}");
+        }
+        for info in [
+            NotificationType::NoDueReviews,
+            NotificationType::NoMoreScenarios,
+            NotificationType::KeymapNotFound,
+        ] {
+            assert_eq!(title(info.clone()), "Info", "{info:?}");
+        }
     }
 
     #[test]

@@ -131,7 +131,7 @@ Comprehensive reference of all Helix editor keybindings for developing training 
 | <kbd>Alt</kbd>+<kbd>J</kbd> | | `join_selections_space` | Join lines with space |
 | <kbd>K</kbd> | | `keep_selections` | Keep selections matching regex |
 | <kbd>Alt</kbd>+<kbd>K</kbd> | | `remove_selections` | Remove selections matching regex |
-| <kbd>Ctrl</kbd>+<kbd>c</kbd> | | `toggle_comments` | Toggle line comments for selections |
+| <kbd>Ctrl</kbd>+<kbd>c</kbd> | | `toggle_comments` | Toggle comments for selections: block comments in Markdown (`<!-- -->`); in Rust, line comments, and also uncomments `/* */` |
 
 ### Tree-sitter Selection Commands
 
@@ -613,7 +613,7 @@ Track which commands have been implemented in the simulator:
 | ✅ | <kbd>Alt</kbd>+<kbd>J</kbd> | Join lines with space |
 | ✅ | <kbd>K</kbd> | Keep selections matching regex |
 | ✅ | <kbd>Alt</kbd>+<kbd>K</kbd> | Remove selections matching regex |
-| ✅ | <kbd>Ctrl</kbd>+<kbd>c</kbd> | Toggle line comments |
+| ✅ | <kbd>Ctrl</kbd>+<kbd>c</kbd> | Toggle line or block comments |
 | ✅ | <kbd>Alt</kbd>+<kbd>-</kbd> | Merge all selections |
 | ✅ | <kbd>Alt</kbd>+<kbd>_</kbd> | Merge consecutive selections |
 | ✅ | <kbd>v</kbd> | Enter select (extend) mode |

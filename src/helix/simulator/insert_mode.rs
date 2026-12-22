@@ -1,6 +1,10 @@
 //! Insert mode operations
 
-use super::commands::{self, clipboard::yank_to_register};
+use super::commands::{
+    self,
+    clipboard::yank_to_register,
+    editing::{change_selection_linewise, delete_active_selection, is_selection_linewise},
+};
 use super::composed_changes::ComposedChanges;
 use super::insert_session::{
     EntrySelection, InsertEntry, InsertEntryCommand, InsertSession, SessionChange,
@@ -710,12 +714,25 @@ impl HelixSimulator<NormalMode> {
     /// point where the deleted text used to start, each range is replaced
     /// with a blank line and the cursor lands on it (`Open::Above`), so
     /// `xc` behaves like `O` rather than a plain insert at the deletion
-    /// point.
+    /// point. A point cursor on an empty line covers that line's break, so
+    /// it is linewise too.
     fn change_selection_impl(&mut self) -> Result<(), SimulatorError> {
-        if super::commands::editing::is_selection_linewise(self) {
-            super::commands::editing::change_selection_linewise(self)?;
-        } else {
-            super::commands::editing::delete_active_selection(self);
+        let slice = self.doc.slice(..);
+        let widened = self
+            .selection
+            .clone()
+            .transform(|range| range.min_width_1(slice));
+        let original = std::mem::replace(&mut self.selection, widened);
+        if !is_selection_linewise(self) {
+            self.selection = original;
+            delete_active_selection(self);
+            return Ok(());
+        }
+        let history_len = self.history.len();
+        change_selection_linewise(self)?;
+        // Undo must restore the point cursor, not its widened form.
+        if let Some(before) = self.history.get_mut(history_len) {
+            before.selection = original;
         }
         Ok(())
     }
@@ -980,5 +997,87 @@ impl HelixSimulator<InsertMode> {
             }
             InsertCommand::Indent => (head, head),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::helix::{AnyModeSimulator, Language};
+
+    const BLOCK: &str = "fn f() {\n    a;\n\n    b;\n}\n";
+
+    /// The text after `keys`, typed into `text` as Rust; expectations are
+    /// those of `hx` 25.07.1.
+    fn typed(text: &str, keys: &[&str]) -> String {
+        let mut sim = AnyModeSimulator::new(text.to_string()).with_language(Language::Rs);
+        for key in keys {
+            sim.execute_command(key).unwrap();
+        }
+        sim.to_snapshot().content().to_string()
+    }
+
+    #[test]
+    fn change_on_an_empty_line_opens_an_indented_line() {
+        let changed = "fn f() {\n    a;\n    @\n    b;\n}\n";
+        assert_eq!(typed(BLOCK, &["j", "j", "c", "@", "Escape"]), changed);
+        assert_eq!(typed(BLOCK, &["j", "j", "Alt-c", "@", "Escape"]), changed);
+        assert_eq!(
+            typed(BLOCK, &["j", "j", "c", "Escape"]),
+            "fn f() {\n    a;\n    \n    b;\n}\n"
+        );
+    }
+
+    #[test]
+    fn change_on_an_empty_line_handles_crlf_and_the_first_line() {
+        assert_eq!(
+            typed(
+                "fn f() {\r\n    a;\r\n\r\n}\r\n",
+                &["j", "j", "c", "@", "Escape"]
+            ),
+            "fn f() {\r\n    a;\r\n    @\r\n}\r\n"
+        );
+        assert_eq!(
+            typed("\n    x;\n", &["c", "@", "Escape"]),
+            "    @\n    x;\n"
+        );
+    }
+
+    #[test]
+    fn change_on_an_empty_line_is_undone_to_the_same_cursor() {
+        let keys = ["j", "j", "c", "@", "Escape", "u"];
+        assert_eq!(typed(BLOCK, &keys), BLOCK);
+        let mut sim = AnyModeSimulator::new(BLOCK.to_string()).with_language(Language::Rs);
+        for key in ["j", "j"] {
+            sim.execute_command(key).unwrap();
+        }
+        let before = sim.to_snapshot();
+        for key in &keys[2..] {
+            sim.execute_command(key).unwrap();
+        }
+        assert_eq!(sim.to_snapshot(), before);
+    }
+
+    #[test]
+    fn change_on_an_empty_line_yanks_the_line_break() {
+        assert_eq!(
+            typed(BLOCK, &["j", "j", "c", "@", "Escape", "p"]),
+            "fn f() {\n    a;\n    @\n\n    b;\n}\n"
+        );
+    }
+
+    #[test]
+    fn repeating_the_change_indents_the_next_empty_line() {
+        assert_eq!(
+            typed("fn f() {\n\n\n}\n", &["j", "c", "@", "Escape", "j", "."]),
+            "fn f() {\n    @\n    @\n}\n"
+        );
+    }
+
+    #[test]
+    fn change_on_the_line_break_of_a_non_empty_line_joins_the_lines() {
+        assert_eq!(
+            typed("ab\ncd\n", &["gl", "l", "c", "@", "Escape"]),
+            "ab@cd\n"
+        );
     }
 }

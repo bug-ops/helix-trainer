@@ -186,7 +186,7 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
             Category::Selection,
         )
         .with_summary("Toggle comments")
-        .with_help("Toggle line comments on selected lines.")
+        .with_help("Toggle line or block comments, as the language of the document allows.")
         .with_repeat(Repeat::Repeatable)
         .with_count_behavior(CountBehavior::Ignore),
         selection::toggle_comments,

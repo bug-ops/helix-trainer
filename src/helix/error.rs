@@ -104,6 +104,14 @@ pub enum SimulatorError {
     #[error("command needs a pattern from its prompt")]
     PatternRequired,
 
+    /// `md` or `mr` found no such pair around the cursor.
+    #[error("surround pair not found around the cursor")]
+    SurroundPairNotFound,
+
+    /// `md` or `mr` named a quote with the cursor on it, so its side is unknown.
+    #[error("cursor on ambiguous surround pair")]
+    SurroundAmbiguousCursor,
+
     /// `align` met a range that spans several lines.
     #[error("align cannot work with multi line selections")]
     AlignSpansLines,

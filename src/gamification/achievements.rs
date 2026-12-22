@@ -1,11 +1,14 @@
 //! Achievement system and tracking
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Difficulty;
+use crate::helix::registry::{Category, normal_registry};
+use crate::ids::CommandId;
 use crate::learning::{MasteryLevel, PerformanceTracker};
 
 use super::UserProfile;
@@ -35,6 +38,10 @@ pub fn speed_time_ratio(elapsed: Duration, difficulty: Option<Difficulty>) -> f6
     let budget = difficulty.unwrap_or(Difficulty::Beginner).base_time_limit();
     (elapsed.as_secs_f64() / budget.as_secs_f64()).clamp(0.0, 1.0)
 }
+
+/// Fewest tracked commands a category needs, so that `Specialist` stays harder to
+/// earn than `MasterOneCommand`.
+const SPECIALIST_MIN_COMMANDS: usize = 2;
 
 /// Unique achievement identifiers
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -72,7 +79,7 @@ pub enum AchievementId {
     // Exploration achievements
     /// Twenty distinct commands used.
     JackOfAllTrades,
-    /// A single command mastered.
+    /// Every practiced command of one command category mastered, at least two of them.
     Specialist,
     /// Scenarios completed in every difficulty.
     Polyglot,
@@ -166,7 +173,7 @@ impl AchievementId {
             CommandsUsed, CurrentStreak, FlashRuns, MasteredCommands, PerfectScenarios,
             ScenariosCompleted, SpeedRuns,
         };
-        use Rule::{AllDifficulties, AtLeast};
+        use Rule::{AllDifficulties, AtLeast, CategoryMastered};
 
         match self {
             Self::Streak7Days => AtLeast(CurrentStreak, 7),
@@ -176,13 +183,13 @@ impl AchievementId {
             Self::FirstPerfect => AtLeast(PerfectScenarios, 1),
             Self::Perfect10 => AtLeast(PerfectScenarios, 10),
             Self::Perfect100 => AtLeast(PerfectScenarios, 100),
-            // Specialist shares the MasterOneCommand condition on purpose (#707)
-            Self::MasterOneCommand | Self::Specialist => AtLeast(MasteredCommands, 1),
+            Self::MasterOneCommand => AtLeast(MasteredCommands, 1),
             Self::MasterTenCommands => AtLeast(MasteredCommands, 10),
             Self::SpeedDemon => AtLeast(SpeedRuns, 1),
             Self::Speedrunner => AtLeast(SpeedRuns, 10),
             Self::Flash => AtLeast(FlashRuns, 1),
             Self::JackOfAllTrades => AtLeast(CommandsUsed, 20),
+            Self::Specialist => CategoryMastered,
             Self::Polyglot => AllDifficulties,
             Self::Centurion => AtLeast(ScenariosCompleted, 100),
             Self::Veteran => AtLeast(ScenariosCompleted, 500),
@@ -209,6 +216,8 @@ enum Rule {
     AtLeast(Metric, u32),
     /// At least one scenario completed at every [`Difficulty`].
     AllDifficulties,
+    /// Every tracked command of some [`Category`] mastered.
+    CategoryMastered,
 }
 
 /// The player's counters, read once per check.
@@ -221,18 +230,19 @@ struct Metrics {
     flash_runs: u32,
     scenarios_completed: u32,
     all_difficulties_completed: bool,
+    category_mastered: bool,
 }
 
 impl Metrics {
     fn read(profile: &UserProfile, tracker: &PerformanceTracker) -> Self {
         let commands = tracker.all_commands();
-        let mastered = commands
+        let levels: Vec<(&CommandId, MasteryLevel)> = commands
             .iter()
-            .filter(|cmd| {
-                tracker
-                    .performance(cmd)
-                    .is_some_and(|perf| perf.mastery_level() == MasteryLevel::Master)
-            })
+            .filter_map(|&cmd| Some((cmd, tracker.performance(cmd)?.mastery_level())))
+            .collect();
+        let mastered = levels
+            .iter()
+            .filter(|(_, level)| *level == MasteryLevel::Master)
             .count();
         let saturate = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
 
@@ -247,6 +257,7 @@ impl Metrics {
             all_difficulties_completed: Difficulty::ALL
                 .iter()
                 .all(|d| profile.difficulties_completed.contains(d)),
+            category_mastered: any_category_mastered(&levels),
         }
     }
 
@@ -254,6 +265,7 @@ impl Metrics {
         match rule {
             Rule::AtLeast(metric, threshold) => self.value(metric) >= threshold,
             Rule::AllDifficulties => self.all_difficulties_completed,
+            Rule::CategoryMastered => self.category_mastered,
         }
     }
 
@@ -268,6 +280,24 @@ impl Metrics {
             Metric::ScenariosCompleted => self.scenarios_completed,
         }
     }
+}
+
+/// Whether some registry category has at least [`SPECIALIST_MIN_COMMANDS`] tracked
+/// commands, all of them mastered. A card without a registry entry has no category.
+fn any_category_mastered(levels: &[(&CommandId, MasteryLevel)]) -> bool {
+    let registry = normal_registry();
+    let mut categories: HashMap<Category, (usize, bool)> = HashMap::new();
+    for &(command, level) in levels {
+        let Some(metadata) = registry.metadata(command.as_str()) else {
+            continue;
+        };
+        let (tracked, all_mastered) = categories.entry(metadata.category()).or_insert((0, true));
+        *tracked = tracked.saturating_add(1);
+        *all_mastered &= level == MasteryLevel::Master;
+    }
+    categories
+        .values()
+        .any(|&(tracked, all_mastered)| all_mastered && tracked >= SPECIALIST_MIN_COMMANDS)
 }
 
 /// Achievement engine that checks conditions
@@ -617,6 +647,72 @@ mod tests {
         profile.flash_run_count = 1;
         let unlocked = AchievementEngine::check_achievements(&profile, &tracker);
         assert!(unlocked.contains(&AchievementId::Flash));
+    }
+
+    /// A tracker with one card per `(command, mastered)` pair.
+    fn tracker_with(cards: &[(&str, bool)]) -> PerformanceTracker {
+        let body = cards
+            .iter()
+            .map(|&(command, mastered)| {
+                let stability = if mastered { "40.0" } else { "10.0" };
+                format!(
+                    r#""{command}": {{"stability": {stability}, "difficulty": 4.0,
+                    "state": "Review", "reps": 3, "lapses": 0, "attempts": 4, "successes": 4,
+                    "total_time": 3000, "last_review": "2026-01-15T12:00:00Z",
+                    "due": "2026-01-20T12:00:00Z", "scheduled_days": 5}}"#
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        PerformanceTracker::from_stats(serde_json::from_str(&format!("{{{body}}}")).unwrap())
+    }
+
+    fn unlocks_specialist(cards: &[(&str, bool)]) -> bool {
+        AchievementEngine::check_achievements(&UserProfile::new(), &tracker_with(cards))
+            .contains(&AchievementId::Specialist)
+    }
+
+    /// #735: one mastered command unlocks `MasterOneCommand` only
+    #[test]
+    fn one_mastered_command_does_not_unlock_specialist() {
+        let unlocked = AchievementEngine::check_achievements(
+            &UserProfile::new(),
+            &tracker_with(&[("h", true)]),
+        );
+
+        assert_eq!(unlocked, [AchievementId::MasterOneCommand]);
+    }
+
+    #[test]
+    fn specialist_needs_every_tracked_command_of_one_category_mastered() {
+        // h, j, l are movement commands, d and y are not
+        assert!(unlocks_specialist(&[("h", true), ("j", true)]));
+        assert!(unlocks_specialist(&[
+            ("h", true),
+            ("j", true),
+            ("d", false)
+        ]));
+        assert!(!unlocks_specialist(&[
+            ("h", true),
+            ("j", true),
+            ("l", false)
+        ]));
+        assert!(!unlocks_specialist(&[
+            ("h", true),
+            ("d", true),
+            ("y", true)
+        ]));
+    }
+
+    /// Cards without a registry entry (`s`, `S`) belong to no category
+    #[test]
+    fn unregistered_cards_neither_count_nor_block_specialist() {
+        assert!(!unlocks_specialist(&[("s", true), ("S", true)]));
+        assert!(unlocks_specialist(&[
+            ("h", true),
+            ("j", true),
+            ("s", false)
+        ]));
     }
 
     #[test]

@@ -2,8 +2,11 @@
 //!
 //! Processes text object types like 'w' (word), '(' (parentheses), etc.
 
+use std::num::NonZeroUsize;
+
 use crossterm::event::{KeyCode, KeyEvent};
 
+use super::count::with_pending_count;
 use super::{InputHandler, KeyHandler};
 use crate::helix::normal_command::{NormalCommand, TextObjectScope};
 use crate::input::typestate::{
@@ -12,25 +15,36 @@ use crate::input::typestate::{
 };
 
 /// The key after `ma` / `mi` names the object; anything else cancels the sequence.
-fn handle_object_key(scope: TextObjectScope, key: KeyEvent) -> HandlerResult {
+fn handle_object_key(
+    scope: TextObjectScope,
+    count: Option<NonZeroUsize>,
+    key: KeyEvent,
+) -> HandlerResult {
     match key.code {
         // `m` is the closest surrounding pair
         KeyCode::Char(
             c @ ('w' | 'W' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`' | 'p'
             | 'm'),
-        ) => HandlerResult::Execute(NormalCommand::TextObject { scope, object: c }),
+        ) => with_pending_count(
+            count,
+            HandlerResult::Execute(NormalCommand::TextObject {
+                scope,
+                object: c,
+                count: None,
+            }),
+        ),
         _ => HandlerResult::Cancel,
     }
 }
 
 impl InputHandler<TextObjectAroundPending> for KeyHandler {
-    fn handle_key(_state: &TextObjectAroundPending, key: KeyEvent) -> HandlerResult {
-        handle_object_key(TextObjectScope::Around, key)
+    fn handle_key(state: &TextObjectAroundPending, key: KeyEvent) -> HandlerResult {
+        handle_object_key(TextObjectScope::Around, state.count, key)
     }
 }
 
 impl InputHandler<TextObjectInsidePending> for KeyHandler {
-    fn handle_key(_state: &TextObjectInsidePending, key: KeyEvent) -> HandlerResult {
-        handle_object_key(TextObjectScope::Inside, key)
+    fn handle_key(state: &TextObjectInsidePending, key: KeyEvent) -> HandlerResult {
+        handle_object_key(TextObjectScope::Inside, state.count, key)
     }
 }

@@ -24,22 +24,39 @@ pub enum InputState {
     /// After 'z' - waiting for view command second key
     ViewPending,
     /// After 'm' - waiting for match command second key
-    MatchPending,
+    MatchPending {
+        /// Count typed before `m`.
+        count: Option<NonZeroUsize>,
+    },
     /// After 'ms' - waiting for surround add character
     SurroundAddPending,
     /// After 'md' - waiting for surround delete character
-    SurroundDeletePending,
+    SurroundDeletePending {
+        /// Count typed before `m`.
+        count: Option<NonZeroUsize>,
+    },
     /// After 'mr' - waiting for surround replace from character
-    SurroundReplaceFromPending,
+    SurroundReplaceFromPending {
+        /// Count typed before `m`.
+        count: Option<NonZeroUsize>,
+    },
     /// After 'mr{char}' - waiting for surround replace to character
     SurroundReplaceToPending {
         /// Character being replaced.
         from_char: char,
+        /// Count typed before `m`.
+        count: Option<NonZeroUsize>,
     },
     /// After 'ma' - waiting for text object (around)
-    TextObjectAroundPending,
+    TextObjectAroundPending {
+        /// Count typed before `m`.
+        count: Option<NonZeroUsize>,
+    },
     /// After 'mi' - waiting for text object (inside)
-    TextObjectInsidePending,
+    TextObjectInsidePending {
+        /// Count typed before `m`.
+        count: Option<NonZeroUsize>,
+    },
     /// After 'f'/'F'/'t'/'T' - waiting for character
     FindCharPending {
         /// Which of `f`/`F`/`t`/`T` started the sequence.
@@ -113,8 +130,8 @@ impl InputState {
                 | Self::CountedFindCharPending { .. }
                 | Self::ReplaceCharPending
                 | Self::SurroundAddPending
-                | Self::SurroundDeletePending
-                | Self::SurroundReplaceFromPending
+                | Self::SurroundDeletePending { .. }
+                | Self::SurroundReplaceFromPending { .. }
                 | Self::SurroundReplaceToPending { .. }
                 | Self::RegisterPending
                 | Self::RegisterOpPending { .. }
@@ -144,7 +161,7 @@ impl InputState {
             }
             Self::GotoPending => Some(KeyContext::Goto),
             Self::ViewPending => Some(KeyContext::View),
-            Self::MatchPending => Some(KeyContext::Match),
+            Self::MatchPending { .. } => Some(KeyContext::Match),
             Self::UnmatchedPrevPending | Self::CountedUnmatchedPrevPending { .. } => {
                 Some(KeyContext::UnmatchedPrev)
             }
@@ -152,11 +169,11 @@ impl InputState {
                 Some(KeyContext::UnmatchedNext)
             }
             Self::SurroundAddPending
-            | Self::SurroundDeletePending
-            | Self::SurroundReplaceFromPending
+            | Self::SurroundDeletePending { .. }
+            | Self::SurroundReplaceFromPending { .. }
             | Self::SurroundReplaceToPending { .. }
-            | Self::TextObjectAroundPending
-            | Self::TextObjectInsidePending
+            | Self::TextObjectAroundPending { .. }
+            | Self::TextObjectInsidePending { .. }
             | Self::FindCharPending { .. }
             | Self::CountedFindCharPending { .. }
             | Self::CountedGotoPending { .. }
@@ -173,13 +190,13 @@ impl InputState {
             Self::Base => "BASE",
             Self::GotoPending => "GOTO_PENDING",
             Self::ViewPending => "VIEW_PENDING",
-            Self::MatchPending => "MATCH_PENDING",
+            Self::MatchPending { .. } => "MATCH_PENDING",
             Self::SurroundAddPending => "SURROUND_ADD_PENDING",
-            Self::SurroundDeletePending => "SURROUND_DELETE_PENDING",
-            Self::SurroundReplaceFromPending => "SURROUND_REPLACE_FROM_PENDING",
+            Self::SurroundDeletePending { .. } => "SURROUND_DELETE_PENDING",
+            Self::SurroundReplaceFromPending { .. } => "SURROUND_REPLACE_FROM_PENDING",
             Self::SurroundReplaceToPending { .. } => "SURROUND_REPLACE_TO_PENDING",
-            Self::TextObjectAroundPending => "TEXT_OBJECT_AROUND_PENDING",
-            Self::TextObjectInsidePending => "TEXT_OBJECT_INSIDE_PENDING",
+            Self::TextObjectAroundPending { .. } => "TEXT_OBJECT_AROUND_PENDING",
+            Self::TextObjectInsidePending { .. } => "TEXT_OBJECT_INSIDE_PENDING",
             Self::FindCharPending { .. } => "FIND_CHAR_PENDING",
             Self::CountedFindCharPending { .. } => "COUNTED_FIND_CHAR_PENDING",
             Self::CountedGotoPending { .. } => "COUNTED_GOTO_PENDING",
@@ -231,7 +248,7 @@ mod key_context_tests {
             Some(KeyContext::View)
         );
         assert_eq!(
-            InputState::MatchPending.key_context(),
+            InputState::MatchPending { count: None }.key_context(),
             Some(KeyContext::Match)
         );
         assert_eq!(
@@ -248,11 +265,14 @@ mod key_context_tests {
     fn literal_consuming_states_are_never_translated() {
         let literal_states = [
             InputState::SurroundAddPending,
-            InputState::SurroundDeletePending,
-            InputState::SurroundReplaceFromPending,
-            InputState::SurroundReplaceToPending { from_char: '(' },
-            InputState::TextObjectAroundPending,
-            InputState::TextObjectInsidePending,
+            InputState::SurroundDeletePending { count: None },
+            InputState::SurroundReplaceFromPending { count: None },
+            InputState::SurroundReplaceToPending {
+                from_char: '(',
+                count: None,
+            },
+            InputState::TextObjectAroundPending { count: None },
+            InputState::TextObjectInsidePending { count: None },
             InputState::FindCharPending {
                 motion: FindMotion::FIND_FORWARD,
             },

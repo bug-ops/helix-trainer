@@ -77,10 +77,13 @@ pub struct LanguageRules {
     /// What `Tab` does after text on the line
     pub smart_tab: SmartTab,
     /// The token `Ctrl-c` comments a line with: the language's first configured one,
-    /// `None` when it has none (Helix then uses `//`)
+    /// `None` when it has none
     pub line_comment: Option<&'static str>,
     /// Line-comment tokens, longest first so `///` wins over `//`
     pub comment_tokens: &'static [&'static str],
+    /// Opening and closing token pairs `Ctrl-c` wraps and unwraps text with,
+    /// the first one being the pair it writes; empty when the language has none
+    pub block_comment_tokens: &'static [(&'static str, &'static str)],
     /// Opener and closer pairs typed text closes automatically and Enter
     /// between them splits onto three lines
     pub auto_pairs: &'static [(char, char)],
@@ -155,6 +158,7 @@ impl LanguageRules {
         smart_tab: SmartTab::Stay,
         line_comment: None,
         comment_tokens: &[],
+        block_comment_tokens: &[],
         auto_pairs: helix_core::auto_pairs::DEFAULT_PAIRS,
         newline: None,
     };
@@ -165,6 +169,7 @@ impl LanguageRules {
         smart_tab: SmartTab::BracketCloser,
         line_comment: Some("//"),
         comment_tokens: &["///", "//!", "//"],
+        block_comment_tokens: &[("/*", "*/"), ("/**", "*/"), ("/*!", "*/")],
         auto_pairs: DEFAULT_PAIRS,
         newline: Some(NewlineRules {
             trailing_openers: &[],
@@ -184,6 +189,7 @@ impl LanguageRules {
         smart_tab: SmartTab::Stay,
         line_comment: None,
         comment_tokens: &[],
+        block_comment_tokens: &[("<!--", "-->")],
         auto_pairs: PAIRS_WITH_SINGLE_QUOTE,
         newline: None,
     };
@@ -194,6 +200,7 @@ impl LanguageRules {
         smart_tab: SmartTab::Stay,
         line_comment: Some("#"),
         comment_tokens: &["#"],
+        block_comment_tokens: &[],
         auto_pairs: PAIRS_WITH_SINGLE_QUOTE,
         newline: Some(NewlineRules {
             trailing_openers: &[':'],
@@ -266,6 +273,20 @@ mod tests {
         assert_eq!(Language::Md.rules().tab_width, TabWidth::TWO);
         assert_eq!(Language::Py.rules().tab_width, TabWidth::FOUR);
         assert_eq!(LanguageRules::PLAIN.tab_width, TabWidth::FOUR);
+    }
+
+    #[test]
+    fn comment_tokens_of_the_toggle_match_hx() {
+        let rust = Language::Rs.rules();
+        assert_eq!(rust.line_comment, Some("//"));
+        assert_eq!(
+            rust.block_comment_tokens,
+            [("/*", "*/"), ("/**", "*/"), ("/*!", "*/")]
+        );
+        assert_eq!(Language::Md.rules().line_comment, None);
+        assert_eq!(Language::Md.rules().block_comment_tokens, [("<!--", "-->")]);
+        assert_eq!(Language::Py.rules().block_comment_tokens, []);
+        assert_eq!(LanguageRules::PLAIN.block_comment_tokens, []);
     }
 
     #[test]

@@ -45,7 +45,6 @@ fn test_count_pending_prefix_without_a_count_drops_it() {
     let state = CountPending { count: nz(3) };
     for (c, next) in [
         ('z', InputState::ViewPending),
-        ('m', InputState::MatchPending),
         ('"', InputState::RegisterPending),
         ('r', InputState::ReplaceCharPending),
     ] {
@@ -306,6 +305,30 @@ fn test_machine_counted_bracket_and_goto_sequences_keep_the_count() {
         ("2q", "2q"),
         ("2Q", "Q"),
         ("2miw", "miw"),
+    ] {
+        assert_eq!(
+            press(&mut sm, keys),
+            HandlerResult::Execute(normal(command)),
+            "{keys}"
+        );
+        assert!(sm.state().is_base(), "{keys}");
+    }
+}
+
+/// #737: a count stays through the match-mode keys and reaches the command
+#[test]
+fn test_machine_counted_match_sequences_keep_the_count() {
+    let mut sm = InputStateMachine::new();
+    for (keys, command) in [
+        ("2mi(", "2mi("),
+        ("2ma[", "2ma["),
+        ("3mip", "3mip"),
+        ("2mim", "2mim"),
+        ("2md(", "2md("),
+        ("12mr([", "12mr(["),
+        ("2miW", "miW"),
+        ("2ms(", "ms("),
+        ("2mm", "2mm"),
     ] {
         assert_eq!(
             press(&mut sm, keys),

@@ -132,18 +132,22 @@ pub(super) fn execute_normal_mode_command(
         }
         NormalCommand::Replace(ch) => sim.replace_char(*ch),
         NormalCommand::Surround(SurroundOp::Add(ch)) => editing::surround_selection(sim, *ch),
-        NormalCommand::Surround(SurroundOp::Delete(ch)) => editing::delete_surround(sim, *ch),
-        NormalCommand::Surround(SurroundOp::Replace { from, to }) => {
-            editing::replace_surround(sim, *from, *to)
+        NormalCommand::Surround(SurroundOp::Delete { pair, count }) => {
+            editing::delete_surround(sim, *pair, count.unwrap_or(NonZeroUsize::MIN))
+        }
+        NormalCommand::Surround(SurroundOp::Replace { from, to, count }) => {
+            editing::replace_surround(sim, *from, *to, count.unwrap_or(NonZeroUsize::MIN))
         }
         NormalCommand::TextObject {
             scope: TextObjectScope::Around,
             object,
-        } => editing::select_around_textobject(sim, *object),
+            count,
+        } => editing::select_around_textobject(sim, *object, count.unwrap_or(NonZeroUsize::MIN)),
         NormalCommand::TextObject {
             scope: TextObjectScope::Inside,
             object,
-        } => editing::select_inside_textobject(sim, *object),
+            count,
+        } => editing::select_inside_textobject(sim, *object, count.unwrap_or(NonZeroUsize::MIN)),
         NormalCommand::Register { register, op } => {
             let register = *register;
             match op {
@@ -337,14 +341,20 @@ fn run_normal(
         (result, AnyModeSimulator::Normal(normal_sim))
     };
 
-    // Only successful commands are recorded - a macro is a record of what
-    // actually happened, and replaying a command that failed would reproduce
-    // the failure at best. `record_macro_action` is itself a no-op unless
-    // recording is active and this isn't itself part of a replay.
-    if result.is_ok() {
+    // A failed command is not recorded, except where hx carries on: the pair may exist on replay.
+    // `record_macro_action` is a no-op unless recording and not itself replaying.
+    if result.as_ref().err().is_none_or(macro_carries_on) {
         new_sim.record_macro_action(|| RecordedAction::Command(command.clone()));
     }
     (result, new_sim)
+}
+
+/// Whether hx only reports `error` in its status line, so a macro records and replays past it.
+pub(super) fn macro_carries_on(error: &SimulatorError) -> bool {
+    matches!(
+        error,
+        SimulatorError::SurroundPairNotFound | SimulatorError::SurroundAmbiguousCursor
+    )
 }
 
 /// Run `input` against an Insert-mode simulator.
@@ -407,6 +417,159 @@ mod tests {
             execute_normal_mode_command_internal(&mut sim, "2h"),
             Err(SimulatorError::CountNotAccepted)
         );
+    }
+
+    /// The text after `keys` on a fresh simulator over `text`.
+    fn after(text: &str, keys: &[&str]) -> String {
+        let mut sim = AnyModeSimulator::new(text.to_owned());
+        for key in keys {
+            sim.execute_command(key)
+                .unwrap_or_else(|error| panic!("{key} on {text:?}: {error}"));
+        }
+        sim.display().content()
+    }
+
+    /// The text after `keys` on a fresh simulator over `text`, errors left unreported as in hx.
+    fn after_ignoring_errors(text: &str, keys: &[&str]) -> String {
+        let mut sim = AnyModeSimulator::new(text.to_owned());
+        for key in keys {
+            let _ = sim.execute_command(key);
+        }
+        sim.display().content()
+    }
+
+    /// Expected texts are what hx 25.07.1 saves for the same keys.
+    #[test]
+    fn a_missing_surround_pair_does_not_stop_a_macro() {
+        let while_replaying = ["l", "Q", "md(", "~", "Q", "fb", ";", "q"];
+        assert_eq!(after("(a) bcd", &while_replaying[..6]), "A bcd");
+        let mut sim = AnyModeSimulator::new("(a) bcd".to_owned());
+        for key in while_replaying {
+            sim.execute_command(key)
+                .unwrap_or_else(|error| panic!("{key}: {error}"));
+        }
+        assert_eq!(sim.display().content(), "A Bcd");
+
+        let while_recording = ["Q", "md(", "Q", "fa", ";", "q"];
+        assert_eq!(after_ignoring_errors("bcd (a)", &while_recording), "bcd a");
+
+        let ambiguous = ["Q", "md\"", "~", "Q", "q"];
+        assert_eq!(after_ignoring_errors("\"a", &ambiguous), "\"a");
+    }
+
+    /// Expected texts are what hx 25.07.1 saves for the same keys.
+    #[test]
+    fn counted_match_commands_match_hx() {
+        let nested = ["l", "l"];
+        let surrounded = ["l", "l", "l"];
+        let cases: [(&str, &[&str], &str, &str); 13] = [
+            ("((a))", &nested, "2mi(", "()"),
+            ("((a))", &nested, "2ma(", ""),
+            ("((a))", &nested, "9mi(", "(())"),
+            ("((a))", &nested, "2mim", "()"),
+            ("((a))", &nested, "2mam", ""),
+            ("aa bb cc", &[], "2miw", " bb cc"),
+            ("a\n\nb\n\nc\n", &[], "2mip", "\nc\n"),
+            ("a\n\nb\n\nc\n", &[], "2map", "c\n"),
+            ("\"a \"b\" c\"", &["f\"", ";", "l"], "2mi\"", "\"\""),
+            ("(x(a)y)", &surrounded, "2md(", "x(a)y"),
+            ("(x(a)y)", &surrounded, "1md(", "(xay)"),
+            ("(x(a)y)", &surrounded, "2mr([", "[x(a)y]"),
+            ("abc", &[], "2ms(", "(a)bc"),
+        ];
+        for (text, setup, command, expected) in cases {
+            let mut keys = setup.to_vec();
+            keys.push(command);
+            if command.contains("mi") || command.contains("ma") {
+                keys.push("d");
+            }
+            assert_eq!(after(text, &keys), expected, "{text:?} {command}");
+        }
+    }
+
+    /// A missing Nth pair is an error that leaves the text, as in hx.
+    #[test]
+    fn surround_without_the_nth_pair_fails_and_changes_nothing() {
+        for (text, command) in [
+            ("(x(a)y)", "9md("),
+            ("(x(a)y)", "9mr(["),
+            ("abc", "md("),
+            ("\"abc\"", "md\""),
+        ] {
+            let mut sim = AnyModeSimulator::new(text.to_owned());
+            assert_matches!(
+                sim.execute_command(command),
+                Err(SimulatorError::SurroundPairNotFound | SimulatorError::SurroundAmbiguousCursor),
+                "{text:?} {command}"
+            );
+            assert_eq!(sim.display().content(), text, "{command}");
+        }
+    }
+
+    /// `mm` off a bracket goes to the closing bracket of the enclosing pair, once.
+    #[test]
+    fn match_brackets_inside_a_pair_matches_hx() {
+        for (text, keys, expected) in [
+            ("foo(bar)", &["fa", ";", "mm", "d"][..], "foo(bar"),
+            ("(a(b)c)", &["fc", ";", "mm", "d"], "(a(b)c"),
+            ("(x(ab))", &["fa", ";", "2mm", "d"], "(x(ab)"),
+            ("ab (c)", &["l", "mm", "d"], "a (c)"),
+            (
+                "fn g() { |x| -> u8 { 1 }; }",
+                &["f>", ";", "mm", "d"],
+                "fn g() { |x| -> u8 { 1 }; ",
+            ),
+            ("{ ( x }", &["f(", ";", "mm", "d"], "{ ( x "),
+            ("(ab) [cd]", &["x", "s a|c", "mm", "d"], "(ab [cd"),
+            ("foo(bar)", &["fa", "v", "mm", "d"], ""),
+        ] {
+            assert_eq!(after(text, keys), expected, "{text:?} {keys:?}");
+        }
+    }
+
+    #[test]
+    fn a_match_command_without_its_object_keeps_every_cursor() {
+        for object in ["mi(", "ma\"", "mim", "mam"] {
+            assert_eq!(after("ab\ncd", &["C", object, "d"]), "b\nd", "{object}");
+        }
+    }
+
+    /// Quadratic pair lookup took seconds here.
+    #[test]
+    #[cfg_attr(miri, ignore = "wall-clock bound")]
+    fn match_brackets_leaves_deeply_nested_angle_brackets_quickly() {
+        let text = format!("({}a{})", "<".repeat(500), ">".repeat(500));
+        let started = std::time::Instant::now();
+        assert_eq!(
+            after(&text, &["fa", ";", "mm", "d"]),
+            text.strip_suffix(')').expect("closing paren")
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    proptest::proptest! {
+        /// Counted pair lookups and `mm` never fail except for a missing pair.
+        #[test]
+        fn counted_match_commands_only_miss_pairs(
+            text in "[ab()\\[\\]{}<>\"' \n]{0,24}",
+            moves in 0usize..24,
+            count in 1usize..=999,
+            command in proptest::sample::select(vec![
+                "mi(", "ma\"", "mip", "map", "mim", "mam", "md(", "md\"", "mdm", "mr([", "mrm{", "mm",
+            ]),
+        ) {
+            let mut sim = AnyModeSimulator::new(text);
+            for _ in 0..moves {
+                sim.execute_command("l").unwrap();
+            }
+            let result = sim.execute_command(&format!("{count}{command}"));
+            proptest::prop_assert!(matches!(
+                result,
+                Ok(())
+                    | Err(SimulatorError::SurroundPairNotFound
+                        | SimulatorError::SurroundAmbiguousCursor)
+            ), "{result:?}");
+        }
     }
 
     // Register and command-line dispatch regression tests
@@ -497,8 +660,16 @@ mod tests {
             assert_eq!(run("a caf\u{e9} b", "f\u{e9}").selection.primary().head, 6);
             assert_eq!(run("abc", "r\u{1f600}").doc.to_string(), "\u{1f600}bc");
             assert_eq!(run("abc", "ms\u{e9}").doc.to_string(), "\u{e9}a\u{e9}bc");
-            for cmd in ["md\u{e9}", "mr\u{e9}\u{1f600}", "mi\u{e9}", "ma\u{1f600}"] {
+            for cmd in ["mi\u{e9}", "ma\u{1f600}"] {
                 run("abc", cmd);
+            }
+            for cmd in ["md\u{e9}", "mr\u{e9}\u{1f600}"] {
+                let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("abc".to_string());
+                assert_matches!(
+                    execute_normal_mode_command_internal(&mut sim, cmd),
+                    Err(SimulatorError::SurroundPairNotFound),
+                    "{cmd:?}"
+                );
             }
         }
 

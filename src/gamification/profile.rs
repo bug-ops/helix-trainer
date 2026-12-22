@@ -96,7 +96,8 @@ pub struct UserProfile {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_training_bonus_day: Option<PlayerDay>,
 
-    /// Last player day counted into the streak; only moves forward
+    /// Last player day counted into the streak or covered by a freeze; the streak gap is
+    /// measured from it, and it only moves forward
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) last_streak_day: Option<PlayerDay>,
 

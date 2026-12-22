@@ -39,9 +39,15 @@ fn test_is_prefix_state() {
 fn test_surround_waiting_for_char() {
     // Surround states should also be waiting for char
     assert!(InputState::SurroundAddPending.is_waiting_for_char());
-    assert!(InputState::SurroundDeletePending.is_waiting_for_char());
-    assert!(InputState::SurroundReplaceFromPending.is_waiting_for_char());
-    assert!(InputState::SurroundReplaceToPending { from_char: '[' }.is_waiting_for_char());
+    assert!(InputState::SurroundDeletePending { count: None }.is_waiting_for_char());
+    assert!(InputState::SurroundReplaceFromPending { count: None }.is_waiting_for_char());
+    assert!(
+        InputState::SurroundReplaceToPending {
+            from_char: '[',
+            count: None
+        }
+        .is_waiting_for_char()
+    );
 }
 
 #[test]
@@ -49,29 +55,36 @@ fn test_name_returns_correct_strings() {
     assert_eq!(InputState::Base.name(), "BASE");
     assert_eq!(InputState::GotoPending.name(), "GOTO_PENDING");
     assert_eq!(InputState::ViewPending.name(), "VIEW_PENDING");
-    assert_eq!(InputState::MatchPending.name(), "MATCH_PENDING");
+    assert_eq!(
+        InputState::MatchPending { count: None }.name(),
+        "MATCH_PENDING"
+    );
     assert_eq!(
         InputState::SurroundAddPending.name(),
         "SURROUND_ADD_PENDING"
     );
     assert_eq!(
-        InputState::SurroundDeletePending.name(),
+        InputState::SurroundDeletePending { count: None }.name(),
         "SURROUND_DELETE_PENDING"
     );
     assert_eq!(
-        InputState::SurroundReplaceFromPending.name(),
+        InputState::SurroundReplaceFromPending { count: None }.name(),
         "SURROUND_REPLACE_FROM_PENDING"
     );
     assert_eq!(
-        InputState::SurroundReplaceToPending { from_char: '(' }.name(),
+        InputState::SurroundReplaceToPending {
+            from_char: '(',
+            count: None
+        }
+        .name(),
         "SURROUND_REPLACE_TO_PENDING"
     );
     assert_eq!(
-        InputState::TextObjectAroundPending.name(),
+        InputState::TextObjectAroundPending { count: None }.name(),
         "TEXT_OBJECT_AROUND_PENDING"
     );
     assert_eq!(
-        InputState::TextObjectInsidePending.name(),
+        InputState::TextObjectInsidePending { count: None }.name(),
         "TEXT_OBJECT_INSIDE_PENDING"
     );
     assert_eq!(

@@ -80,18 +80,27 @@ impl MacroOp {
 }
 
 /// A surround command (`ms`, `md`, `mr`) with its arguments.
+///
+/// `ms` has no count: Helix ignores it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SurroundOp {
     /// `ms<c>`: surround the selection with `c`.
     Add(char),
     /// `md<c>`: delete the surrounding `c` pair.
-    Delete(char),
+    Delete {
+        /// The pair to delete.
+        pair: char,
+        /// Which enclosing pair, counting from the innermost.
+        count: Option<NonZeroUsize>,
+    },
     /// `mr<from><to>`: replace the `from` pair with `to`.
     Replace {
         /// The pair to replace.
         from: char,
         /// The pair that takes its place.
         to: char,
+        /// Which enclosing pair, counting from the innermost.
+        count: Option<NonZeroUsize>,
     },
 }
 
@@ -288,6 +297,8 @@ pub enum NormalCommand {
         scope: TextObjectScope,
         /// The object's key (`w`, `(`, ...).
         object: char,
+        /// Which enclosing pair, or how many paragraphs; `w` and `W` have none.
+        count: Option<NonZeroUsize>,
     },
     /// `"<reg><op>`: a register-scoped operation.
     Register {
@@ -359,6 +370,19 @@ impl NormalCommand {
             Self::Registered { command, .. } => Self::Registered { command, count },
             Self::Find { motion, ch, .. } => Self::Find { motion, ch, count },
             Self::GotoLine { .. } => Self::GotoLine { count },
+            Self::Surround(SurroundOp::Delete { pair, .. }) => {
+                Self::Surround(SurroundOp::Delete { pair, count })
+            }
+            Self::Surround(SurroundOp::Replace { from, to, .. }) => {
+                Self::Surround(SurroundOp::Replace { from, to, count })
+            }
+            Self::TextObject { scope, object, .. } if !matches!(object, 'w' | 'W') => {
+                Self::TextObject {
+                    scope,
+                    object,
+                    count,
+                }
+            }
             Self::Repeat { .. } => Self::Repeat { count },
             Self::Macro(MacroOp::Replay { .. }) => Self::Macro(MacroOp::Replay { count }),
             Self::InsertEntry(InsertEntryCommand::OpenBelow { .. }) if let Some(count) = count => {
@@ -370,7 +394,7 @@ impl NormalCommand {
             other @ (Self::InsertEntry(_)
             | Self::Macro(MacroOp::ToggleRecording)
             | Self::Replace(_)
-            | Self::Surround(_)
+            | Self::Surround(SurroundOp::Add(_))
             | Self::TextObject { .. }
             | Self::Register { .. }
             | Self::Prompt { .. }
@@ -402,23 +426,31 @@ impl NormalCommand {
                 });
             }
             ['m', 's', ch] => return Ok(Self::Surround(SurroundOp::Add(*ch))),
-            ['m', 'd', ch] => return Ok(Self::Surround(SurroundOp::Delete(*ch))),
+            ['m', 'd', ch] => {
+                return Ok(Self::Surround(SurroundOp::Delete {
+                    pair: *ch,
+                    count: None,
+                }));
+            }
             ['m', 'r', from, to] => {
                 return Ok(Self::Surround(SurroundOp::Replace {
                     from: *from,
                     to: *to,
+                    count: None,
                 }));
             }
             ['m', 'a', object] => {
                 return Ok(Self::TextObject {
                     scope: TextObjectScope::Around,
                     object: *object,
+                    count: None,
                 });
             }
             ['m', 'i', object] => {
                 return Ok(Self::TextObject {
                     scope: TextObjectScope::Inside,
                     object: *object,
+                    count: None,
                 });
             }
             _ => {}
@@ -460,15 +492,18 @@ impl NormalCommand {
             | Self::Find { count, .. }
             | Self::GotoLine { count }
             | Self::Repeat { count }
-            | Self::Macro(MacroOp::Replay { count }) => *count,
+            | Self::Macro(MacroOp::Replay { count })
+            | Self::Surround(
+                SurroundOp::Delete { count, .. } | SurroundOp::Replace { count, .. },
+            )
+            | Self::TextObject { count, .. } => *count,
             Self::InsertEntry(
                 InsertEntryCommand::OpenBelow { count } | InsertEntryCommand::OpenAbove { count },
             ) => Some(*count),
             Self::InsertEntry(_)
             | Self::Macro(MacroOp::ToggleRecording)
             | Self::Replace(_)
-            | Self::Surround(_)
-            | Self::TextObject { .. }
+            | Self::Surround(SurroundOp::Add(_))
             | Self::Register { .. }
             | Self::Prompt { .. }
             | Self::CommandLine(_)
@@ -493,6 +528,22 @@ impl NormalCommand {
             Self::InsertEntry(entry) => Self::InsertEntry(entry.uncounted()),
             Self::Repeat { .. } => Self::Repeat { count: None },
             Self::Macro(MacroOp::Replay { .. }) => Self::Macro(MacroOp::Replay { count: None }),
+            Self::Surround(SurroundOp::Delete { pair, .. }) => Self::Surround(SurroundOp::Delete {
+                pair: *pair,
+                count: None,
+            }),
+            Self::Surround(SurroundOp::Replace { from, to, .. }) => {
+                Self::Surround(SurroundOp::Replace {
+                    from: *from,
+                    to: *to,
+                    count: None,
+                })
+            }
+            Self::TextObject { scope, object, .. } => Self::TextObject {
+                scope: *scope,
+                object: *object,
+                count: None,
+            },
             other => other.clone(),
         }
     }
@@ -527,7 +578,7 @@ impl NormalCommand {
             Self::Replace(_) => CommandId::from_action("r"),
             // Their ids keep the argument, so the canonical spelling is the key.
             Self::Surround(_) | Self::TextObject { .. } | Self::Register { .. } => {
-                CommandId::from_action(&self.to_string())
+                CommandId::from_action(&self.uncounted().to_string())
             }
             Self::Prompt { kind, .. } => CommandId::from_action(&format!("{} ", kind.command_id())),
             Self::CommandLine(CommandLine::Goto(_)) => CommandId::from_action(":goto"),
@@ -579,13 +630,19 @@ impl NormalCommand {
             Self::GotoLine { count: None } => typed(CMD_GOTO_LINE),
             Self::Replace(ch) => vec![plain('r'), plain(*ch)],
             Self::Surround(SurroundOp::Add(ch)) => vec![plain('m'), plain('s'), plain(*ch)],
-            Self::Surround(SurroundOp::Delete(ch)) => vec![plain('m'), plain('d'), plain(*ch)],
-            Self::Surround(SurroundOp::Replace { from, to }) => {
-                vec![plain('m'), plain('r'), plain(*from), plain(*to)]
+            Self::Surround(SurroundOp::Delete { pair, count: None }) => {
+                vec![plain('m'), plain('d'), plain(*pair)]
             }
-            Self::TextObject { scope, object } => {
-                vec![plain('m'), plain(scope.key()), plain(*object)]
-            }
+            Self::Surround(SurroundOp::Replace {
+                from,
+                to,
+                count: None,
+            }) => vec![plain('m'), plain('r'), plain(*from), plain(*to)],
+            Self::TextObject {
+                scope,
+                object,
+                count: None,
+            } => vec![plain('m'), plain(scope.key()), plain(*object)],
             Self::Register { register, op } => {
                 vec![plain('"'), plain(register.name()), plain(op.key())]
             }
@@ -594,6 +651,11 @@ impl NormalCommand {
             | Self::Macro(MacroOp::Replay { count: Some(_) })
             | Self::Find { count: Some(_), .. }
             | Self::GotoLine { count: Some(_) }
+            | Self::Surround(
+                SurroundOp::Delete { count: Some(_), .. }
+                | SurroundOp::Replace { count: Some(_), .. },
+            )
+            | Self::TextObject { count: Some(_), .. }
             | Self::Prompt { .. }
             | Self::CommandLine(_) => Vec::new(),
         }
@@ -666,9 +728,22 @@ impl fmt::Display for NormalCommand {
             }
             Self::Replace(ch) => write!(f, "r{ch}"),
             Self::Surround(SurroundOp::Add(ch)) => write!(f, "ms{ch}"),
-            Self::Surround(SurroundOp::Delete(ch)) => write!(f, "md{ch}"),
-            Self::Surround(SurroundOp::Replace { from, to }) => write!(f, "mr{from}{to}"),
-            Self::TextObject { scope, object } => write!(f, "m{}{object}", scope.key()),
+            Self::Surround(SurroundOp::Delete { pair, count }) => {
+                write_count(f, *count)?;
+                write!(f, "md{pair}")
+            }
+            Self::Surround(SurroundOp::Replace { from, to, count }) => {
+                write_count(f, *count)?;
+                write!(f, "mr{from}{to}")
+            }
+            Self::TextObject {
+                scope,
+                object,
+                count,
+            } => {
+                write_count(f, *count)?;
+                write!(f, "m{}{object}", scope.key())
+            }
             Self::Register { register, op } => {
                 write!(f, "{CMD_SELECT_REGISTER}{register}{}", op.key())
             }
@@ -707,8 +782,9 @@ mod tests {
     fn canonical_strings_round_trip() {
         for cmd in [
             "h", "3h", "gg", "3G", "G", "fa", "3fa", "Tz", "rx", "r\n", "msx", "mdx", "mr()",
-            "maw", "mi(", "\"ay", "\"_d", "s foo", "/ a b", "Alt-K x", ":goto 3", "Escape", ".",
-            "q", "Q", "3.", "2q", "o", "2o", "3O", "\"ac", "Alt-d", "Ctrl-r", "i", "A",
+            "maw", "mi(", "2mi(", "3map", "2mim", "2md(", "2mr([", "\"ay", "\"_d", "s foo",
+            "/ a b", "Alt-K x", ":goto 3", "Escape", ".", "q", "Q", "3.", "2q", "o", "2o", "3O",
+            "\"ac", "Alt-d", "Ctrl-r", "i", "A",
         ] {
             let command = NormalCommand::parse(cmd).unwrap_or_else(|e| panic!("{cmd}: {e}"));
             assert_eq!(command.to_string(), cmd, "{cmd}");
@@ -727,6 +803,7 @@ mod tests {
     fn a_count_never_rejects_a_command() {
         for (typed, canonical) in [
             ("3rx", "rx"),
+            ("2maW", "maW"),
             ("3msx", "msx"),
             ("2miw", "miw"),
             ("2Q", "Q"),
@@ -803,6 +880,20 @@ mod tests {
         assert_eq!(NormalCommand::parse("2o").unwrap().count(), Some(nz(2)));
     }
 
+    #[test]
+    fn a_counted_match_command_shares_the_card_of_the_uncounted_one() {
+        for (counted, plain) in [
+            ("2mi(", "mi("),
+            ("3maw", "maw"),
+            ("2md(", "md("),
+            ("2mr([", "mr(["),
+        ] {
+            let id = |cmd: &str| NormalCommand::parse(cmd).expect("command").command_id();
+            assert!(id(plain).is_some(), "{plain}");
+            assert_eq!(id(counted), id(plain), "{counted}");
+        }
+    }
+
     fn argument() -> impl Strategy<Value = char> {
         prop_oneof![
             prop::char::range('a', 'z'),
@@ -813,6 +904,23 @@ mod tests {
             Just(' '),
             Just('\n'),
         ]
+    }
+
+    /// A text object as the input layer builds it: `w` and `W` drop the count.
+    fn text_object(
+        scope: TextObjectScope,
+        object: char,
+        count: Option<NonZeroUsize>,
+    ) -> NormalCommand {
+        let command = NormalCommand::TextObject {
+            scope,
+            object,
+            count: None,
+        };
+        match count {
+            Some(count) => command.with_count(count),
+            None => command,
+        }
     }
 
     fn command() -> impl Strategy<Value = NormalCommand> {
@@ -839,18 +947,24 @@ mod tests {
                     count,
                 }
             }),
-            count.prop_map(|count| NormalCommand::GotoLine { count }),
+            count
+                .clone()
+                .prop_map(|count| NormalCommand::GotoLine { count }),
             argument().prop_map(NormalCommand::Replace),
             argument().prop_map(|ch| NormalCommand::Surround(SurroundOp::Add(ch))),
-            (argument(), argument())
-                .prop_map(|(from, to)| NormalCommand::Surround(SurroundOp::Replace { from, to })),
-            (any::<bool>(), argument()).prop_map(|(around, object)| NormalCommand::TextObject {
-                scope: if around {
+            (argument(), count.clone()).prop_map(|(pair, count)| {
+                NormalCommand::Surround(SurroundOp::Delete { pair, count })
+            }),
+            (argument(), argument(), count.clone()).prop_map(|(from, to, count)| {
+                NormalCommand::Surround(SurroundOp::Replace { from, to, count })
+            }),
+            (any::<bool>(), argument(), count).prop_map(|(around, object, count)| {
+                let scope = if around {
                     TextObjectScope::Around
                 } else {
                     TextObjectScope::Inside
-                },
-                object,
+                };
+                text_object(scope, object, count)
             }),
             (argument(), register_op).prop_map(|(register, op)| NormalCommand::Register {
                 register: Register::from(register),
@@ -933,15 +1047,23 @@ mod tests {
         for ch in ['x', ' ', '\u{e9}'] {
             all.push(NormalCommand::Replace(ch));
             all.push(NormalCommand::Surround(SurroundOp::Add(ch)));
-            all.push(NormalCommand::Surround(SurroundOp::Delete(ch)));
-            all.push(NormalCommand::Surround(SurroundOp::Replace {
-                from: ch,
-                to: '(',
-            }));
+            for count in oracle_counts() {
+                all.push(NormalCommand::Surround(SurroundOp::Delete {
+                    pair: ch,
+                    count,
+                }));
+                all.push(NormalCommand::Surround(SurroundOp::Replace {
+                    from: ch,
+                    to: '(',
+                    count,
+                }));
+            }
         }
         for scope in [TextObjectScope::Around, TextObjectScope::Inside] {
             for object in ['w', '(', 'm', '"'] {
-                all.push(NormalCommand::TextObject { scope, object });
+                for count in oracle_counts() {
+                    all.push(text_object(scope, object, count));
+                }
             }
         }
         for op in [

@@ -64,6 +64,10 @@ pub fn simulator_error(error: &SimulatorError) -> String {
             t!("errors.simulator.pattern_too_long", max = max)
         }
         SimulatorError::PatternRequired => t!("errors.simulator.pattern_required"),
+        SimulatorError::SurroundPairNotFound => t!("errors.simulator.surround_pair_not_found"),
+        SimulatorError::SurroundAmbiguousCursor => {
+            t!("errors.simulator.surround_ambiguous_cursor")
+        }
         SimulatorError::AlignSpansLines => t!("errors.simulator.align_spans_lines"),
         SimulatorError::TooManyCursors { max } => {
             t!("errors.simulator.too_many_cursors", max = max)
@@ -176,6 +180,8 @@ mod tests {
             SimulatorError::invalid_pattern(&"unclosed group"),
             SimulatorError::PatternTooLong { max: 7 },
             SimulatorError::PatternRequired,
+            SimulatorError::SurroundPairNotFound,
+            SimulatorError::SurroundAmbiguousCursor,
             SimulatorError::AlignSpansLines,
             SimulatorError::TooManyCursors { max: 3 },
             SimulatorError::NoSelections,

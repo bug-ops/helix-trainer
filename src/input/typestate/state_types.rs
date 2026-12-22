@@ -26,7 +26,10 @@ pub struct ViewPending;
 
 /// Waiting for second key after 'm' (match commands)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct MatchPending;
+pub struct MatchPending {
+    /// Count typed before `m`
+    pub count: Option<NonZeroUsize>,
+}
 
 /// Waiting for character after 'ms' (surround add)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,26 +37,40 @@ pub struct SurroundAddPending;
 
 /// Waiting for character after 'md' (surround delete)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SurroundDeletePending;
+pub struct SurroundDeletePending {
+    /// Count typed before `m`
+    pub count: Option<NonZeroUsize>,
+}
 
 /// Waiting for first character after 'mr' (surround replace from char)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SurroundReplaceFromPending;
+pub struct SurroundReplaceFromPending {
+    /// Count typed before `m`
+    pub count: Option<NonZeroUsize>,
+}
 
 /// Waiting for second character after 'mr{from}' (surround replace to char)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SurroundReplaceToPending {
     /// The character to replace from
     pub from_char: char,
+    /// Count typed before `m`
+    pub count: Option<NonZeroUsize>,
 }
 
 /// Waiting for text object after 'ma' (select around)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TextObjectAroundPending;
+pub struct TextObjectAroundPending {
+    /// Count typed before `m`
+    pub count: Option<NonZeroUsize>,
+}
 
 /// Waiting for text object after 'mi' (select inside)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TextObjectInsidePending;
+pub struct TextObjectInsidePending {
+    /// Count typed before `m`
+    pub count: Option<NonZeroUsize>,
+}
 
 /// Waiting for character after 'f'/'F'/'t'/'T' (find/till commands)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

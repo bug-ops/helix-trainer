@@ -261,6 +261,13 @@ impl<M: EditorMode> HelixSimulator<M> {
         self.selection = selection.transform(|range| range.grapheme_aligned(text));
     }
 
+    /// The selection an edit or a yank acts on, as Helix holds it: a point
+    /// cursor covers the whole grapheme under it (nothing at the document
+    /// end), and ranges that then overlap merge.
+    pub(super) fn covered_selection(&self) -> Selection {
+        self.selection.clone().ensure_invariants(self.doc.slice(..))
+    }
+
     /// Apply a transaction, save history and update the selection
     ///
     /// The selection afterwards is the one the transaction carries

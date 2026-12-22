@@ -173,18 +173,7 @@ pub fn dedent_line<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), Sim
 /// when an earlier range's deletion shifts the document underneath a later
 /// one.
 pub(crate) fn delete_active_selection<M: EditorMode>(sim: &mut HelixSimulator<M>) {
-    let transaction = Transaction::change_by_selection(&sim.doc, &sim.selection, |range| {
-        let start = range.from();
-        let end = range.to();
-        let end = if start == end {
-            start.saturating_add(1).min(sim.doc.len_chars())
-        } else {
-            end
-        };
-        (start, end, None)
-    });
-
-    sim.apply_deletion(&transaction);
+    sim.apply_deletion(&removal(&sim.doc, &sim.covered_selection()));
 }
 
 /// Delete selection (single 'd' - deletes current selection)

@@ -4,6 +4,7 @@ use crate::helix::error::SimulatorError;
 use crate::helix::register::{ReadOnlyRegister, Register, SCRATCH_BUFFER_NAME};
 use crate::helix::simulator::{EditorMode, HelixSimulator, check_document_len};
 use helix_core::{Range, Selection, Transaction, line_ending::get_line_ending_of_str};
+use std::borrow::Cow;
 use std::iter::{Chain, Repeat};
 use std::num::NonZeroUsize;
 use std::slice::Iter;
@@ -13,8 +14,8 @@ use std::slice::Iter;
 /// Copies the full `anchor..head` range of every range in the selection,
 /// each normalized regardless of its direction and stored as its own
 /// register value in range order. A point range (`anchor == head`), as used
-/// for a plain cursor with no active selection, falls back to yanking the
-/// single character under that cursor. If every range is empty (e.g. all
+/// for a plain cursor with no active selection, yanks the whole grapheme
+/// under that cursor. If every range is empty (e.g. all
 /// cursors sit past the end of the document), the register is left
 /// untouched.
 ///
@@ -51,25 +52,11 @@ pub fn yank_to_register<M: EditorMode>(
     Ok(())
 }
 
-/// The text of every selection range; a point range yields the character under it.
+/// The text of every selection range; a point range yields the grapheme under it.
 fn selected_fragments<M: EditorMode>(sim: &HelixSimulator<M>) -> Vec<String> {
-    let slice = sim.doc.slice(..);
-    let len_chars = sim.doc.len_chars();
-
-    sim.selection
-        .ranges()
-        .iter()
-        .map(|range| {
-            if range.anchor == range.head {
-                if range.head >= len_chars {
-                    String::new()
-                } else {
-                    sim.doc.char(range.head).to_string()
-                }
-            } else {
-                range.fragment(slice).into_owned()
-            }
-        })
+    sim.covered_selection()
+        .fragments(sim.doc.slice(..))
+        .map(Cow::into_owned)
         .collect()
 }
 
@@ -237,17 +224,14 @@ fn paste_from_register<M: EditorMode>(
     let linewise = values.iter().any(|v| get_line_ending_of_str(v).is_some());
     let mut value_iter = values_by_range(&values, last_value);
 
+    let covered = sim.covered_selection();
     let doc = &sim.doc;
     let len_chars = doc.len_chars();
     let mut offset = 0;
-    let mut pasted: Vec<Range> = Vec::with_capacity(sim.selection.len());
+    let mut pasted: Vec<Range> = Vec::with_capacity(covered.len());
 
-    let transaction = Transaction::change_by_selection(doc, &sim.selection, |range| {
-        let (from, to) = if range.anchor == range.head {
-            (range.head, (range.head + 1).min(len_chars))
-        } else {
-            (range.from(), range.to())
-        };
+    let transaction = Transaction::change_by_selection(doc, &covered, |range| {
+        let (from, to) = (range.from(), range.to());
 
         let pos = match (placement, linewise) {
             (PastePlacement::Before, true) => doc.line_to_char(doc.char_to_line(from)),
@@ -280,14 +264,14 @@ fn paste_from_register<M: EditorMode>(
     });
 
     let transaction =
-        transaction.with_selection(Selection::new(pasted.into(), sim.selection.primary_index()));
+        transaction.with_selection(Selection::new(pasted.into(), covered.primary_index()));
     sim.apply_transaction(&transaction)
 }
 
 /// The selection a pasted value of `len` chars leaves in a range, keeping
 /// the range's direction. A single char is a plain cursor, matching how the
 /// simulator represents Helix's one-wide cursor range.
-pub(super) fn select_pasted(start: usize, len: usize, original: &Range) -> Range {
+pub(in crate::helix::simulator) fn select_pasted(start: usize, len: usize, original: &Range) -> Range {
     if len <= 1 {
         Range::point(start)
     } else if original.head < original.anchor {

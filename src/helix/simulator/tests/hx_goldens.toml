@@ -3377,3 +3377,75 @@ language = "rs"
 keys = ["%", "S \\n", "r@"]
 probe = "none"
 expected = "@@@@"
+
+[[case]]
+id = "cluster_delete_combining_mark"
+text = "e\u0301x\n"
+language = "rs"
+keys = ["d"]
+probe = "none"
+expected = "x\n"
+
+[[case]]
+id = "cluster_delete_crlf"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "l", "d"]
+probe = "none"
+expected = "abcd\r\n"
+
+[[case]]
+id = "cluster_delete_zwj_emoji"
+text = "\U0001F469\u200D\U0001F4BBx\n"
+language = "rs"
+keys = ["d"]
+probe = "none"
+expected = "x\n"
+
+[[case]]
+id = "cluster_change_crlf"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "l", "c", "@", "Escape"]
+probe = "none"
+expected = "ab@cd\r\n"
+
+[[case]]
+id = "cluster_yank_crlf"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "l", "y", "p"]
+probe = "none"
+expected = "ab\r\n\r\ncd\r\n"
+
+[[case]]
+id = "cluster_yank_zwj_emoji"
+text = "\U0001F469\u200D\U0001F4BBx\n"
+language = "rs"
+keys = ["y", "p"]
+probe = "none"
+expected = "\U0001F469\u200D\U0001F4BB\U0001F469\u200D\U0001F4BBx\n"
+
+[[case]]
+id = "cluster_replace_crlf"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "l", "r@"]
+probe = "none"
+expected = "ab@cd\r\n"
+
+[[case]]
+id = "cluster_replace_keeps_the_later_cursor"
+text = "e\u0301a\ne\u0301b\n"
+language = "rs"
+keys = ["C", "rz"]
+probe = "selection"
+expected = "@a\n@b\n"
+
+[[case]]
+id = "cluster_paste_after_a_cluster"
+text = "e\u0301x\n"
+language = "rs"
+keys = ["l", "y", "h", "p"]
+probe = "none"
+expected = "e\u0301xx\n"

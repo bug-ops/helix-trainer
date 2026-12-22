@@ -60,6 +60,29 @@ fn join_changes<M: EditorMode>(sim: &HelixSimulator<M>) -> Vec<(usize, usize, Op
     changes
 }
 
+/// Apply a join, moving every cursor as the one-grapheme range hx holds for
+/// it: a bare point maps differently from that range around replaced text
+fn apply_join<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+    transaction: Transaction,
+) -> Result<(), SimulatorError> {
+    let slice = sim.doc.slice(..);
+    let ranges: Vec<Range> = sim
+        .selection
+        .ranges()
+        .iter()
+        .map(|range| {
+            if range.is_empty() {
+                Range::point(range.min_width_1(slice).map(transaction.changes()).from())
+            } else {
+                range.map(transaction.changes())
+            }
+        })
+        .collect();
+    let selection = Selection::new(ranges.into(), sim.selection.primary_index());
+    sim.apply_transaction(&transaction.with_selection(selection))
+}
+
 /// Join lines (Helix 'J' command)
 ///
 /// Joins every selected line, or the current line with the next one for a
@@ -72,8 +95,7 @@ fn join_changes<M: EditorMode>(sim: &HelixSimulator<M>) -> Vec<(usize, usize, Op
 /// size cap.
 pub fn join_lines<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
     let transaction = Transaction::change(&sim.doc, join_changes(sim).into_iter());
-    sim.apply_transaction(&transaction)?;
-    Ok(())
+    apply_join(sim, transaction)
 }
 
 /// Sorted, deduplicated lines touched by any range of the selection
@@ -814,12 +836,11 @@ pub fn join_selections_space<M: EditorMode>(
         }
     }
 
-    let mut transaction = Transaction::change(&sim.doc, changes.into_iter());
-    if !spaces.is_empty() {
-        transaction = transaction.with_selection(Selection::new(spaces.into(), 0));
+    let transaction = Transaction::change(&sim.doc, changes.into_iter());
+    if spaces.is_empty() {
+        return apply_join(sim, transaction);
     }
-    sim.apply_transaction(&transaction)?;
-    Ok(())
+    sim.apply_transaction(&transaction.with_selection(Selection::new(spaces.into(), 0)))
 }
 
 #[cfg(test)]

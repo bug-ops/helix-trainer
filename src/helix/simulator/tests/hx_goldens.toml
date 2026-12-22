@@ -3777,3 +3777,75 @@ language = "rs"
 keys = ["j", "h", "c", "@", "Escape", "p"]
 probe = "none"
 expected = "}@\n"
+
+[[case]]
+id = "join_cursors_three_copies_delete"
+text = "ab\n  cd\n  ef\n"
+language = "rs"
+keys = ["3C", "J", "d"]
+probe = "none"
+expected = "bcdef"
+
+[[case]]
+id = "join_cursors_three_copies"
+text = "ab\n  cd\n  ef\n"
+language = "rs"
+keys = ["3C", "J"]
+probe = "selection"
+expected = "@b@cd@ef@"
+
+[[case]]
+id = "join_cursors_on_the_indent"
+text = "ab\n  cd\n  ef\n"
+language = "rs"
+keys = ["j", "C", "J"]
+probe = "selection"
+expected = "ab\n@ cd@ef"
+
+[[case]]
+id = "join_cursor_on_the_line_break"
+text = "ab\ncd\nef\n"
+language = "rs"
+keys = ["gl", "l", "C", "J"]
+probe = "selection"
+expected = "ab@cd@ef\n"
+
+[[case]]
+id = "join_cursors_on_the_first_line_column"
+text = "abc\n    def\n    ghi\nj\n"
+language = "rs"
+keys = ["l", "l", "2C", "J"]
+probe = "selection"
+expected = "ab@def@ghi j\n"
+
+[[case]]
+id = "join_cursors_crlf"
+text = "ab\r\n  cd\r\n  ef\r\n"
+language = "rs"
+keys = ["2C", "J"]
+probe = "selection"
+expected = "@b@cd@ef"
+
+[[case]]
+id = "join_cursor_on_the_crlf"
+text = "ab\r\ncd\r\nef\r\n"
+language = "rs"
+keys = ["gl", "l", "C", "J"]
+probe = "selection"
+expected = "ab@cd@ef\r\n"
+
+[[case]]
+id = "join_cursors_on_comment_tokens"
+text = "// a\n// b\n// c\nd\n"
+language = "rs"
+keys = ["2C", "J"]
+probe = "selection"
+expected = "@/ a@b@c d\n"
+
+[[case]]
+id = "join_space_over_blank_lines_keeps_cursors"
+text = "a\n\n\nb\n"
+language = "rs"
+keys = ["j", "C", "Alt-J"]
+probe = "selection"
+expected = "a\n@b\n"

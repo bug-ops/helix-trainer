@@ -71,7 +71,7 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
     ));
 
     // Word movement
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("move_next_word_start")),
             CMD_MOVE_WORD_FORWARD,
@@ -79,10 +79,10 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         )
         .with_summary("Move to next word start")
         .with_help("Move to the start of the next word. Words are delimited by punctuation."),
-        |sim| movement::move_next_word_start(sim, 1),
+        |sim, count| movement::move_next_word_start(sim, count.get()),
     ));
 
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("move_prev_word_start")),
             CMD_MOVE_WORD_BACKWARD,
@@ -90,10 +90,10 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         )
         .with_summary("Move to previous word start")
         .with_help("Move to the start of the previous word."),
-        |sim| movement::move_prev_word_start(sim, 1),
+        |sim, count| movement::move_prev_word_start(sim, count.get()),
     ));
 
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("move_next_word_end")),
             CMD_MOVE_WORD_END,
@@ -101,11 +101,11 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         )
         .with_summary("Move to next word end")
         .with_help("Move to the end of the current or next word."),
-        |sim| movement::move_next_word_end(sim, 1),
+        |sim, count| movement::move_next_word_end(sim, count.get()),
     ));
 
     // WORD movement (whitespace-delimited)
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("move_next_long_word_start")),
             CMD_MOVE_LONG_WORD_FORWARD,
@@ -113,10 +113,10 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         )
         .with_summary("Move to next WORD start")
         .with_help("Move to the start of the next WORD (whitespace-delimited)."),
-        |sim| movement::move_next_long_word_start(sim, 1),
+        |sim, count| movement::move_next_long_word_start(sim, count.get()),
     ));
 
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("move_prev_long_word_start")),
             CMD_MOVE_LONG_WORD_BACKWARD,
@@ -124,10 +124,10 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         )
         .with_summary("Move to previous WORD start")
         .with_help("Move to the start of the previous WORD (whitespace-delimited)."),
-        |sim| movement::move_prev_long_word_start(sim, 1),
+        |sim, count| movement::move_prev_long_word_start(sim, count.get()),
     ));
 
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("move_next_long_word_end")),
             CMD_MOVE_LONG_WORD_END,
@@ -135,7 +135,7 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         )
         .with_summary("Move to next WORD end")
         .with_help("Move to the end of the current or next WORD (whitespace-delimited)."),
-        |sim| movement::move_next_long_word_end(sim, 1),
+        |sim, count| movement::move_next_long_word_end(sim, count.get()),
     ));
 
     // Line movement

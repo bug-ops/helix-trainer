@@ -3449,3 +3449,291 @@ language = "rs"
 keys = ["l", "y", "h", "p"]
 probe = "none"
 expected = "e\u0301xx\n"
+
+[[case]]
+id = "crlf_word_two_00_w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["w"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_01_w_w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["w", "w"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_02_w_w_w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["w", "w", "w"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_03_e_e"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["e", "e"]
+probe = "selection"
+expected = "ab@cd\r\n"
+
+[[case]]
+id = "crlf_word_two_04_e_e_e"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["e", "e", "e"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_05_b"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["b"]
+probe = "selection"
+expected = "@b\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_06_W_W"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["W", "W"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_07_E_E"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["E", "E"]
+probe = "selection"
+expected = "ab@cd\r\n"
+
+[[case]]
+id = "crlf_word_two_08_2w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["2w"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_09_3w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["3w"]
+probe = "selection"
+expected = "ab\r\ncd\r\n@"
+
+[[case]]
+id = "crlf_word_two_10_3e"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["3e"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_11_v_w_w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["v", "w", "w", "r@"]
+probe = "none"
+expected = "@@@@@@"
+
+[[case]]
+id = "crlf_word_two_12_v_e_e"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["v", "e", "e"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_13_gl_w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "w"]
+probe = "selection"
+expected = "a@cd\r\n"
+
+[[case]]
+id = "crlf_word_two_14_gl_l_w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "l", "w"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_15_gl_e"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "e"]
+probe = "selection"
+expected = "ab@cd\r\n"
+
+[[case]]
+id = "crlf_word_two_16_j_b"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["j", "b"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_17_j_b_b"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["j", "b", "b"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_18_j_B"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["j", "B"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_19_j_gl_2b"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["j", "gl", "2b"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_20_v_j_b_b"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["v", "j", "b", "b"]
+probe = "selection"
+expected = "@b\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_21_gl_l_b"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "l", "b"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_short_00_w"
+text = "a\r\nx\r\n"
+language = "rs"
+keys = ["w"]
+probe = "selection"
+expected = "@\r\nx\r\n"
+
+[[case]]
+id = "crlf_word_short_01_w_w"
+text = "a\r\nx\r\n"
+language = "rs"
+keys = ["w", "w"]
+probe = "selection"
+expected = "a\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_short_02_e_e"
+text = "a\r\nx\r\n"
+language = "rs"
+keys = ["e", "e"]
+probe = "selection"
+expected = "a\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_short_03_j_b"
+text = "a\r\nx\r\n"
+language = "rs"
+keys = ["j", "b"]
+probe = "selection"
+expected = "@\r\nx\r\n"
+
+[[case]]
+id = "crlf_word_short_04_v_w"
+text = "a\r\nx\r\n"
+language = "rs"
+keys = ["v", "w"]
+probe = "selection"
+expected = "@\r\nx\r\n"
+
+[[case]]
+id = "crlf_word_blank_00_w_w_w"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["w", "w", "w"]
+probe = "selection"
+expected = "ab cd\r\n@\r\n  ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_01_e_e_e"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["e", "e", "e"]
+probe = "selection"
+expected = "ab cd@\r\n  ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_02_W_W_W"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["W", "W", "W"]
+probe = "selection"
+expected = "ab cd\r\n@\r\n  ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_03_4w"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["4w"]
+probe = "selection"
+expected = "ab cd\r\n\r\n@ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_04_ge_b_b_b"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["ge", "b", "b", "b"]
+probe = "selection"
+expected = "@cd\r\n\r\n  ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_05_ge_B_B"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["ge", "B", "B"]
+probe = "selection"
+expected = "ab @\r\n  ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_06_ge_3B"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["ge", "3B"]
+probe = "selection"
+expected = "@cd\r\n\r\n  ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_07_v_w_w_w_w"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["v", "w", "w", "w", "w"]
+probe = "selection"
+expected = "@ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_08_ge_v_b_b_b"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["ge", "v", "b", "b", "b"]
+probe = "selection"
+expected = "@ ef.g\r\n"

@@ -146,13 +146,18 @@ type WordMotion = fn(RopeSlice, Range, usize) -> Range;
 /// Move every range with the word `motion`
 ///
 /// `hx` cursors are one grapheme wide, which is what stops a motion on the last
-/// character; a point cursor the motion does not move stays a point.
+/// character; a point cursor the motion does not move stays a point. The motion
+/// counts chars, so its result is aligned to keep a CRLF whole.
 fn move_words<M: EditorMode>(sim: &mut HelixSimulator<M>, count: usize, motion: WordMotion) {
     let slice = sim.doc.slice(..);
     sim.selection = sim.selection.clone().transform(|range| {
-        let widened = range.min_width_1(slice);
-        let moved = motion(slice, widened, count);
-        if moved == widened { range } else { moved }
+        let covered = range.min_width_1(slice).grapheme_aligned(slice);
+        let moved = motion(slice, covered, count);
+        if moved == covered {
+            range
+        } else {
+            moved.grapheme_aligned(slice)
+        }
     });
 }
 

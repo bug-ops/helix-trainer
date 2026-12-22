@@ -354,6 +354,68 @@ fn match_in_markdown_follows_the_siblings_of_the_cursor() {
     }
 }
 
+/// Fenced code, recorded from `hx` 25.07.1
+#[test]
+fn match_in_fenced_code_pairs_what_hx_pairs() {
+    let rust = "/// ```\n/// struct S<'a>;\n/// let c = 'x';\n/// ```\nfn f() {}\n";
+    let string = "/// ```\n/// let s = \"a\n/// b\";\n/// ```\nfn f() {}\n";
+    let plain = "```\nstruct S<'a>;\nlet c = 'x';\n```\n";
+    for (language, text, keys, expected) in [
+        // Neither a lifetime nor a char literal is a quote pair in Rust.
+        (
+            Language::Rs,
+            rust,
+            &["j", "j", "gh", "12l"][..],
+            rust.replacen("'x", "@x", 1),
+        ),
+        (
+            Language::Rs,
+            rust,
+            &["j", "j", "gh", "13l"],
+            rust.replacen("x'", "@'", 1),
+        ),
+        (
+            Language::Rs,
+            string,
+            &["j", "gh", "12l"],
+            string.replacen("b\"", "b@", 1),
+        ),
+        // Without a grammar `hx` takes the quote before, on any line.
+        (
+            Language::Md,
+            plain,
+            &["j", "j", "gh", "8l"],
+            plain.replacen('\'', "@", 1),
+        ),
+        // A fence pairs with nothing.
+        (
+            Language::Md,
+            "```\nab\n```\n",
+            &["j"],
+            "```\n@b\n```\n".into(),
+        ),
+        (Language::Md, "```\nab\n```\n", &[], "@``\nab\n```\n".into()),
+    ] {
+        let mut sim = AnyModeSimulator::new(text.to_string()).with_language(language);
+        for key in keys.iter().copied().chain(["mm", "c", "@", CMD_ESCAPE]) {
+            sim.execute_command(key).unwrap();
+        }
+        assert_eq!(
+            sim.display().content(),
+            expected,
+            "`mm` on {text:?} {keys:?}"
+        );
+    }
+
+    let tildes = "/// ~~~\n/// (b c) [d] y\n/// ~~~\nfn f() {}\n";
+    let edited = pair_edit(Language::Rs, tildes, &["j", "gh", "5l"], "mdm");
+    assert_eq!(edited, Some(tildes.replacen("(b c)", "b c", 1)));
+    // Backticks do not close a fence of tildes, so the text after it is prose.
+    let mixed = "/// ~~~\n/// ```\n/// ~~~\n///\n/// (b c) [d] y\nfn f() {}\n";
+    let keys = ["j", "j", "j", "j", "gh", "5l"];
+    assert_eq!(pair_edit(Language::Rs, mixed, &keys, "mdm"), None);
+}
+
 #[test]
 fn point_cursor_a_word_motion_does_not_move_stays_a_point() {
     for (name, motion) in [

@@ -30,6 +30,9 @@ const PROSE_QUOTES: &[char] = &['"', '\'', '`'];
 /// Backticks pair in Markdown, not in a code comment
 const COMMENT_QUOTES: &[char] = &['"', '\''];
 
+/// Lifetimes and char literals of fenced Rust code have no quote pair
+const RUST_FENCE_QUOTES: &[char] = &['"', '`'];
+
 /// ASCII punctuation the Markdown grammar of `hx` reads as part of a word
 const WORD_PUNCTUATION: &[char] = &['$', '*', '_', '~'];
 
@@ -81,8 +84,9 @@ struct Block {
     lines: Vec<std::ops::Range<usize>>,
     /// Where the first line begins past the block marker
     start: usize,
-    /// Code between fences keeps the plain pair matching
-    fenced: bool,
+    /// The fence that opens it; code between fences keeps the plain pair
+    /// matching
+    fence: Option<Fence>,
 }
 
 impl Block {
@@ -94,6 +98,49 @@ impl Block {
     fn positions(&self) -> impl DoubleEndedIterator<Item = usize> {
         let lines = self.lines.iter().cloned().flatten();
         lines.filter(|&at| at >= self.start)
+    }
+}
+
+/// A line of three backticks or tildes, which opens or closes fenced code
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Fence {
+    /// The backtick or tilde it is made of; only the same one closes it
+    mark: char,
+    code: FencedCode,
+}
+
+/// What `hx` parses the code after a fence as
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FencedCode {
+    Rust,
+    Other,
+}
+
+impl Fence {
+    /// The fence `line` is, if it is one; a doc comment of `region`
+    /// [`Region::Doc`] takes code of no named language for Rust
+    fn of(line: &[char], region: Region) -> Option<Self> {
+        let indent = line.iter().take_while(|ch| ch.is_whitespace()).count();
+        let rest = &line[indent..];
+        let &mark = rest.first().filter(|&&ch| matches!(ch, '`' | '~'))?;
+        let length = rest.iter().take_while(|&&ch| ch == mark).count();
+        if length < 3 {
+            return None;
+        }
+        let info: String = rest[length..].iter().collect();
+        let language = info.trim().split([',', ' ']).next().unwrap_or_default();
+        let code = match language {
+            "rust" | "rs" => FencedCode::Rust,
+            "" | "ignore" | "should_panic" | "no_run" | "compile_fail" | "standalone_crate"
+            | "custom"
+                if region == Region::Doc =>
+            {
+                FencedCode::Rust
+            }
+            _ if region == Region::Doc && language.starts_with("edition") => FencedCode::Rust,
+            _ => FencedCode::Other,
+        };
+        Some(Self { mark, code })
     }
 }
 
@@ -426,7 +473,7 @@ impl PairIndex {
         let started = self.blocks.partition_point(|block| block.start <= pos);
         self.blocks[..started]
             .last()
-            .filter(|block| !block.fenced && block.span().contains(&pos))
+            .filter(|block| block.fence.is_none() && block.span().contains(&pos))
     }
 
     fn is_punctuation(&self, pos: usize) -> bool {
@@ -669,20 +716,18 @@ impl PairIndex {
     /// Cut Markdown `lines` into blocks and pair the characters of each on its own
     fn scan_blocks(&mut self, lines: &[Line], region: Region) {
         let first = self.blocks.len();
-        let mut fenced = false;
+        let mut fenced: Option<Fence> = None;
         let mut previous: Option<(usize, Marker)> = None;
         for line in lines {
             let chars = &self.chars[line.text.clone()];
             let marker = Marker::of(chars);
-            let fence = chars
-                .iter()
-                .skip_while(|ch| ch.is_whitespace())
-                .take(3)
-                .eq(['`'; 3].iter());
+            // Inside fenced code only the mark that opened it makes a fence.
+            let fence = Fence::of(chars, region)
+                .filter(|fence| fenced.is_none_or(|open| open.mark == fence.mark));
             let joins = previous.is_some_and(|(number, above)| {
                 number + 1 == line.number
-                    && (fenced
-                        || !fence
+                    && (fenced.is_some()
+                        || fence.is_none()
                             && !matches!(above, Marker::Heading(_))
                             && (marker == Marker::Paragraph
                                 || matches!((above, marker), (Marker::Quote(_), Marker::Quote(_)))))
@@ -690,23 +735,36 @@ impl PairIndex {
             let blank = chars.iter().all(|ch| ch.is_whitespace());
             match self.blocks[first..].last_mut().filter(|_| joins) {
                 Some(block) => block.lines.push(line.text.clone()),
-                None if !blank || fenced => self.blocks.push(Block {
+                None if !blank || fenced.is_some() => self.blocks.push(Block {
                     lines: vec![line.text.clone()],
                     start: line.text.start + marker.len(),
-                    fenced: fence,
+                    fence,
                 }),
                 None => {}
             }
             // The closing fence ends its block, so nothing joins it.
-            let closed = fenced && fence;
-            fenced ^= fence;
-            previous = ((fenced || !blank) && !closed).then_some((line.number, marker));
+            let closed = fenced.is_some() && fence.is_some();
+            if fence.is_some() {
+                fenced = if closed { None } else { fence };
+            }
+            previous = ((fenced.is_some() || !blank) && !closed).then_some((line.number, marker));
         }
         for at in first..self.blocks.len() {
-            let text = self.blocks[at].lines.iter().cloned().flatten();
+            let block = &self.blocks[at];
+            let mark = block.fence.map(|fence| fence.mark);
+            let quotes = match block.fence.map(|fence| fence.code) {
+                Some(FencedCode::Rust) => RUST_FENCE_QUOTES,
+                Some(FencedCode::Other) | None => PROSE_QUOTES,
+            };
+            // The fences themselves pair with nothing.
+            let lines = block.lines.iter().filter(|line| {
+                let fence = Fence::of(&self.chars[(*line).clone()], region);
+                mark.is_none_or(|mark| fence.is_none_or(|fence| fence.mark != mark))
+            });
+            let text = lines.cloned().flatten();
             // Without the line breaks, quotes pair across the lines of a block.
             let text: Vec<usize> = text.filter(|&at| self.chars[at] != '\n').collect();
-            self.scan_prose(text, region, PROSE_QUOTES);
+            self.scan_prose(text, region, quotes);
         }
     }
 

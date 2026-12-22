@@ -59,6 +59,19 @@ The 2026-12-22 P2-P3 issue batch (#756-#762) adds one delta per changed capabili
 
 The batch for #769-#772 adds one delta per changed capability (merged into its spec and archived on 2026-12-22): [[helix-core-post-25-07-1-upgrade-readiness/changes/archive/2026-12-22-surround-comment-pair-register-count|helix-core]] (#769: FR-076; #772: FR-073; #770: FR-025 and new FR-077) and [[arcade-gamification-session-fixes/changes/archive/2026-12-22-counted-register-practice-quests|gamification]] (#771: FR-043). Follow-ups: #778-#782.
 
+The P3-P4 issue batch (specified 2026-12-22) has one open delta per changed capability, to be merged and archived when the batch ships. #638 and #639 implement [[review-event-log/spec]] and [[fsrs-7-model-adoption/spec]] as written. #629 is not part of the batch and waits for a design.
+
+| Open delta | Issues |
+|---|---|
+| [[helix-core-post-25-07-1-upgrade-readiness/changes/p3-p4-issue-batch\|helix-core]] | #779, #780, #773, #723, #721, #666, #718, #722, #720, #777, #782, #781 |
+| [[register-command-mode-support/changes/p3-p4-issue-batch\|registers]] | #763, #674, #619 |
+| [[arcade-gamification-session-fixes/changes/p3-p4-issue-batch\|gamification]] | #721, #765, #677, #637, #636, #675 |
+| [[regex-selection-and-macro-commands/changes/p3-p4-issue-batch\|regex and macros]] | #668, #672, #619, #620, #764 |
+| [[scenario-coverage-for-implemented-commands/changes/p3-p4-issue-batch\|scenario coverage]] | #646, #676, #720 |
+| [[data-and-runtime-hardening/changes/p3-p4-issue-batch\|runtime hardening]] | #667, #669, #696 |
+| [[custom-helix-keymap-support/changes/p3-p4-issue-batch\|keyboard input]] | #778 |
+| [[code-health-modern-apis-and-tech-debt/changes/p3-p4-issue-batch\|code health]] | #661, #738, #727, #775 |
+
 | Feature | Phase | Status |
 |---------|-------|--------|
 | [[local-day-boundary-for-daily-rules/spec\|Daily Quests, Streaks and the Daily Challenge Roll Over at Local Midnight]] | specify (lightweight spec) | proposed — #660; `PlayerDay`, `today > stored`, upgrade-day and time-zone rules; user-approved local midnight |

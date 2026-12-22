@@ -7,7 +7,7 @@ tags:
   - helix-simulator
   - input-system
 created: 2026-12-22
-status: proposed
+status: implemented
 related:
   - "[[regex-selection-and-macro-commands/spec]]"
   - "[[constitution]]"
@@ -16,7 +16,7 @@ related:
 # Delta: Prompt Errors, Replay Budget, Named Macros and mr Lookup (delta)
 
 > [!info] Change
-> Open delta against [[regex-selection-and-macro-commands/spec]] for the P3-P4 issue batch. Until it is merged into the spec, this file is authoritative wherever the two differ. The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
+> Merged into [[regex-selection-and-macro-commands/spec]] on 2026-12-23 (P3-P4 issue batch). The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
 
 ## ADDED
 
@@ -28,7 +28,7 @@ WHEN an invalid regular expression is confirmed in any regex or search prompt TH
 
 ### FR-132 (#672)
 
-One `q` key press SHALL execute at most 10,000 operations, its count and any replayed `.` included. WHEN the budget is exceeded THE SYSTEM SHALL report `ReplayBudgetExceeded` with a visible message and restore text and cursor to their state before the key. The budget is per key press, not per repetition.
+One `q` key press SHALL replay at most 10,000 recorded actions, counted as macro length times the count of the key. A replayed `.`, a counted command and a whole-document command are one action each, so the budget bounds actions, not time or memory. The check runs before anything is replayed: WHEN it fails THE SYSTEM SHALL report `ReplayBudgetExceeded` with a visible message and change nothing.
 
 **Priority**: must. Cases: a long macro with `999q`, a macro holding `.`, a macro just under the budget.
 
@@ -46,7 +46,7 @@ One `q` key press SHALL execute at most 10,000 operations, its count and any rep
 
 ### FR-135 (#619)
 
-WHEN register `<r>` holds no macro THE SYSTEM SHALL treat `"<r>q` as a no-op. A register holds text or a macro, last write wins ([[register-command-mode-support/changes/p3-p4-issue-batch]] FR-239).
+WHEN register `<r>` holds no macro THE SYSTEM SHALL treat `"<r>q` as a no-op. A register holds text or a macro, last write wins ([[register-command-mode-support/changes/archive/2026-12-23-p3-p4-issue-batch]] FR-239).
 
 **Priority**: must
 
@@ -85,3 +85,5 @@ Section 1 Out of Scope: the named macro registers bullet. Section 9: the open qu
 - `"<r>p` does not paste a macro and yanked text does not run as one.
 - A macro cannot contain another `q`, because `q` is ignored while recording (`hx` blocks only the same register).
 - #764 applies to live input only: a macro holds commands, not keys, so replay of an `mr` whose pair is missing still differs from `hx`.
+- #672: the budget is checked before the replay instead of rolling back, and counts recorded actions, not work.
+- #668: the error notification is queued by the state update itself, so handlers do not push their own.

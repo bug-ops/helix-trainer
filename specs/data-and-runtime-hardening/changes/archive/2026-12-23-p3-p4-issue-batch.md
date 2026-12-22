@@ -7,7 +7,7 @@ tags:
   - persistence
   - ui
 created: 2026-12-22
-status: proposed
+status: implemented
 related:
   - "[[data-and-runtime-hardening/spec]]"
   - "[[constitution]]"
@@ -16,7 +16,7 @@ related:
 # Delta: BOM, Stable Profile Bytes and Bracketed Paste (delta)
 
 > [!info] Change
-> Open delta against [[data-and-runtime-hardening/spec]] for the P3-P4 issue batch. Until it is merged into the spec, this file is authoritative wherever the two differ. The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
+> Merged into [[data-and-runtime-hardening/spec]] on 2026-12-23 (P3-P4 issue batch). The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
 
 ## ADDED
 
@@ -40,7 +40,7 @@ THE SYSTEM SHALL enable bracketed paste at terminal setup and disable it on ever
 
 ### FR-177 (#696)
 
-WHEN text is pasted THE SYSTEM SHALL ignore it on every screen and in every mode, Insert included, and show a short localized notice. No pasted character runs as a key, and the pasted text is never logged.
+WHEN text is pasted THE SYSTEM SHALL ignore it on every screen and in every mode, Insert included, and show a short localized notice. No pasted character runs as a key, and the pasted text is never logged. **Platform limitation**: `crossterm` 0.29 reports a paste only from its Unix parser, so on Windows a paste still arrives as key presses and runs as commands; this requirement is not met there (#798).
 
 **Priority**: must
 
@@ -55,3 +55,4 @@ None.
 ## Deviations
 
 - `hx` inserts a paste verbatim; the trainer ignores it, because insertion would need a new recorded action for `.`, macros and the action counter.
+- FR-177 is not met on Windows (#798).

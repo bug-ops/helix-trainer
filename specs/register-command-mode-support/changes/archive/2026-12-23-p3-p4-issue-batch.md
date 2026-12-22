@@ -7,7 +7,7 @@ tags:
   - register
   - helix-simulator
 created: 2026-12-22
-status: proposed
+status: implemented
 related:
   - "[[register-command-mode-support/spec]]"
   - "[[constitution]]"
@@ -16,7 +16,7 @@ related:
 # Delta: Paste After Unterminated Line, Search Register, Named Macros (delta)
 
 > [!info] Change
-> Open delta against [[register-command-mode-support/spec]] for the P3-P4 issue batch. Until it is merged into the spec, this file is authoritative wherever the two differ. The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
+> Merged into [[register-command-mode-support/spec]] on 2026-12-23 (P3-P4 issue batch). The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
 
 ## ADDED
 
@@ -46,7 +46,7 @@ WHEN `s`, `S`, `K` or `Alt-K` is confirmed THE SYSTEM SHALL also write the patte
 
 ### FR-239 (#619)
 
-A register SHALL hold either text values or a macro; the last write wins. `"<r>p` does not paste a macro, and `"<r>q` does not run yanked text. Recording and replay: [[regex-selection-and-macro-commands/changes/p3-p4-issue-batch]].
+A register SHALL hold either text values or a macro; the last write wins. `"<r>p` does not paste a macro, and `"<r>q` does not run yanked text. Recording and replay: [[regex-selection-and-macro-commands/changes/archive/2026-12-23-p3-p4-issue-batch]].
 
 **Priority**: must
 

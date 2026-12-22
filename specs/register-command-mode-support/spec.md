@@ -287,7 +287,7 @@ blackhole register as a new addressable register alongside named ones.
 | FR-202 | WHEN the user presses Enter in the search prompt with a non-empty pattern THE SYSTEM SHALL select the next match after the cursor (wrapping at the end of the buffer), execute it as one command carrying the pattern, and increment the action counter once | must |
 | FR-203 | WHEN the user presses Escape in the search prompt THE SYSTEM SHALL discard the pattern, leave selection and action counter unchanged, and return to Normal mode | must |
 | FR-204 | WHEN the pattern is not a valid regex (checked with the same `helix-stdx` regex engine as `s`/`S`) THE SYSTEM SHALL surface a `UserError`, leave the selection unchanged and return to Normal mode | must |
-| FR-205 | WHEN a search completes THE SYSTEM SHALL store the pattern so `n` and `N` continue from it (same state `*` uses) | must |
+| FR-205 | WHEN a search completes THE SYSTEM SHALL store the pattern in the `/` register (FR-236) so `n` and `N` continue from it; the search state keeps only the direction and a compiled-pattern cache | must |
 | FR-206 | WHEN the pattern reaches the maximum pattern length used by the regex prompt THE SYSTEM SHALL reject further input rather than grow unbounded | must |
 | FR-207 | WHEN an empty pattern is confirmed THE SYSTEM SHALL return to Normal mode without a selection change and without an action | should |
 
@@ -296,7 +296,7 @@ blackhole register as a new addressable register alongside named ones.
 | ID | Requirement | Priority |
 |----|------------|----------|
 | FR-210 | WHEN a register value ENDS WITH a line ending THE SYSTEM SHALL paste it linewise: `p` inserts at the start of the line after the range's last line, `P` at the start of the line of the range's first line (upstream `paste_impl`: linewise = the value ends with a line ending; a multi-line value without a trailing line ending is pasted inline) | must |
-| FR-211 | WHEN a linewise paste targets the last line of a buffer with no trailing newline THE SYSTEM SHALL insert the line separator needed so the pasted line does not merge into the last line | must |
+| FR-211 | WHEN a linewise paste targets the last line of a buffer with no trailing line break THE SYSTEM SHALL insert the register text as is and add no separator, as `hx` does (`xyjp` on `ab\ncd` gives `ab\ncdab\n`; `j h c @ Escape p` on `}\n` gives `}@\n`) (#763) | must |
 | FR-212 | WHEN a register value does not end with a line ending (including a multi-line value without a trailing line ending) THE SYSTEM SHALL paste inline exactly as before this batch | must |
 | FR-213 | WHEN a yank runs over several selection ranges THE SYSTEM SHALL store one value per range in the target register (the register value type changes from a single `String` to an ordered list of strings; internal change, no persisted format) | must |
 | FR-214 | WHEN `p`/`P` run with N ranges and M stored values THE SYSTEM SHALL paste value i at range i, repeating the last value when M < N and ignoring surplus values when M > N | must |
@@ -371,7 +371,7 @@ THEN  the trailing `{` is removed (not the letter `w` inserted)
 | FR-232 | THE special registers SHALL be read-only and computed from the editor on read: `%` is the buffer display name (the trainer has no file argument, so `"%p` pastes `[scratch]`, the hx display name of a scratch buffer), `#` is the 1-based selection indices (one per range, as hx), `.` is the contents of the selection ranges | must |
 | FR-233 | WHEN a command writes to a read-only register (`"%y`, `"#y`, `".y`, `"%d`, `"#c`, ...) THE SYSTEM SHALL surface a typed user-visible error naming the register, SHALL NOT store anything in any register, and SHALL leave the document, selection and mode exactly as hx 25.07.1 leaves them for the same keys (probed in tmux, recorded in the parity table of the implementing PR). A read-only register is never reachable through `RegisterFile` storage | must |
 | FR-234 | WHEN a command reads a read-only register (`"%p`, `"#p`, `".p`, `"%P`, `".R`) THE SYSTEM SHALL use the computed value as the register content, with the same paste semantics as a stored value | must |
-| FR-235 | `RegisterFile` SHALL keep every other behavior of the existing registers unchanged (multi-value yank for multi-range selections, linewise detection, blackhole discards writes). The `*`, `+` (clipboard) and `/` (last search) registers remain plain named storage; their hx special behavior is a known residual (open row of section 13.3) | must |
+| FR-235 | `RegisterFile` SHALL keep every other behavior of the existing registers unchanged (multi-value yank for multi-range selections, linewise detection, blackhole discards writes). The `/` register follows FR-236 and FR-237; `*` and `+` follow FR-238 | must |
 
 ### 13.2 Acceptance Criteria
 
@@ -406,7 +406,6 @@ THEN  the pending-register preview shows the same text as before this change
 | `""y` and `y` | Identical (both the unnamed register; one representation) |
 | `.` (repeat) of a register-scoped command | Replays into the default register `"`, as hx 25.07.1; the originally named register is not written again (#673) |
 | Macro replay of `"%p` | Computed at replay time from the then-current editor state |
-| `"*`, `"+`, `"/` | Plain named storage (hx gives them special read or write behavior: open residual, P4 follow-up) |
 
 ### 13.4 Success Criteria
 
@@ -416,7 +415,42 @@ THEN  the pending-register preview shows the same text as before this change
 | SC-205 | `rg "Option<char>" src/helix/simulator src/input` for register parameters | 0 matches |
 | SC-206 | Input-layer test: a register character is parsed into `Register` once; the existing register case of the multi-key UI tests passes | Pass |
 
-## 14. See Also
+## 14. Search Register, Clipboard Stand-ins and Macro Registers (#619, #674)
+
+### FR-236 (#674)
+
+The `/` register SHALL be the only home of the search pattern and SHALL be readable and writable, as in `hx`:
+
+- `/`, `?`, `*` and `Alt-*` write the raw pattern text to `/`;
+- `n` and `N` read its first value and compile it;
+- the text need not be a valid pattern: `"/y` on `(` succeeds and `"/p` pastes `(`;
+- WHEN `n` or `N` reads an invalid or over-long pattern THE SYSTEM SHALL report `InvalidRegex` or `PatternTooLong` and leave selection and register unchanged; an empty register is a no-op;
+- a prompt stores its text before compiling it, so after an invalid `/(` the next `n` reports that error and does not use the older pattern.
+
+**Priority**: must. Cases: the above, plus `/foo Enter "/P` pastes `foo`, and `"/y` followed by `n` searches the yanked text.
+
+### FR-237 (#674)
+
+WHEN `s`, `S`, `K` or `Alt-K` is confirmed THE SYSTEM SHALL also write the pattern to `/`, so `n` continues with it (`hx` behavior).
+
+**Priority**: must
+
+### FR-238 (#674)
+
+`*` and `+` SHALL remain in-memory stand-ins for the clipboard registers. THE SYSTEM SHALL NOT read or write the system clipboard. The user-facing key reference says so.
+
+**Priority**: must
+
+### FR-239 (#619)
+
+A register SHALL hold either text values or a macro; the last write wins. `"<r>p` does not paste a macro, and `"<r>q` does not run yanked text. Recording and replay: [[regex-selection-and-macro-commands/spec]].
+
+**Priority**: must
+
+> [!note] Deviation
+> `hx` keeps older searches in the `/` register; the trainer keeps only the last one.
+
+## 15. See Also
 
 - [[constitution]] — project principles
 - [[BRD]] — business rationale and what actually shipped

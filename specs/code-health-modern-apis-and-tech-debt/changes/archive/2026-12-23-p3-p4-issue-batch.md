@@ -7,7 +7,7 @@ tags:
   - refactoring
   - ci
 created: 2026-12-22
-status: proposed
+status: implemented
 related:
   - "[[code-health-modern-apis-and-tech-debt/spec]]"
   - "[[constitution]]"
@@ -16,7 +16,7 @@ related:
 # Delta: Modern APIs, Miri Alerting, App Fuzz Target and Command Classification (delta)
 
 > [!info] Change
-> Open delta against [[code-health-modern-apis-and-tech-debt/spec]] for the P3-P4 issue batch. Until it is merged into the spec, this file is authoritative wherever the two differ. The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
+> Merged into [[code-health-modern-apis-and-tech-debt/spec]] on 2026-12-23 (P3-P4 issue batch). The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
 
 ## ADDED
 
@@ -54,4 +54,5 @@ None.
 
 ## Deviations
 
-None.
+- #727: the fuzz crate gains `crossterm` 0.29 (already locked) and enables the `test-util` feature.
+- #738: the report job has not run on GitHub yet; the Miri shard time limit is a separate issue (#787).

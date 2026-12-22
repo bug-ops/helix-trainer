@@ -8,9 +8,9 @@ tags:
   - learning-scheduler
   - fsrs
   - persistence
-  - status/proposed
+  - status/implemented
 created: 2026-11-12
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[fsrs-7-model-adoption/spec]]"
@@ -22,7 +22,7 @@ related:
 
 > [!info] Metadata
 > **Source**: #627 (design), follow-up of the DEFER record in [[fsrs-7-model-adoption/spec]] section 11
-> **Status**: Proposed (design complete, not implemented)
+> **Status**: Implemented (#638; evaluation example change #639)
 > **Depth**: Lightweight spec. This package changes shipped code and adds a persisted file, which section 8 of [[fsrs-7-model-adoption/spec]] forbids for the evaluation itself; capture is therefore specified here, not there.
 
 ## 1. Overview
@@ -58,7 +58,7 @@ WHEN  an attempt is recorded for a command through either call site
 THEN  exactly one line with at, command and rating is appended to review_log.jsonl
 ```
 ```
-GIVEN a read-only second instance (ProfilePersistence::is_writable() is false)
+GIVEN a read-only instance, whose profile failed to load (ProfilePersistence::is_writable() is false)
 WHEN  attempts are recorded
 THEN  nothing is written to review_log.jsonl
 ```
@@ -72,9 +72,9 @@ THEN  nothing is written to review_log.jsonl
 | FR-003 | THE type `learning::review_log::ReviewEvent { at, command, rating }` SHALL have private fields with getters, a `pub(crate)` constructor used only by the tracker, and a public `Deserialize` so the evaluation example parses the same type (no mirrored struct). `Rating` gains `Serialize` and `Deserialize` with `snake_case` names (`again`, `hard`, `good`, `easy`) | must |
 | FR-004 | A pure parser `parse_review_log(BufRead) -> ParsedReviewLog { events, malformed }` SHALL live beside the type (no I/O in the `learning` layer). A malformed line, including a torn last line after a crash, is skipped and counted | must |
 | FR-005 | THE tracker SHALL keep `pending: Vec<ReviewEvent>` (not serialized into `profile.json`) capped at 1,024 events; on overflow the event is dropped and a counter is logged once. The buffer is drained where the profile save takes its snapshot (`save_immediate`, `save_debounced` in `src/ui/state/substates.rs`) and handed to the same save job | must |
-| FR-006 | A `ReviewLogStorage`, beside `ProfileStorage` in `src/gamification/storage.rs`, SHALL append JSON Lines (one object per line, `OpenOptions::append`, never rewritten) to `<data_dir>/review_log.jsonl` obtained through `DataDir::file`. Nothing is written when `ProfilePersistence::is_writable()` is false | must |
+| FR-006 | A `ReviewLogStorage`, beside `ProfileStorage` in `src/gamification/storage.rs`, SHALL append JSON Lines (one object per line, `OpenOptions::append`, never rewritten) to `<data_dir>/review_log.jsonl` obtained through `DataDir::file`. Nothing is written when `ProfilePersistence::is_writable()` is false. A second concurrent instance is writable (it warns, then saves and logs). WHEN the file ends in a torn line THE append SHALL close that line first, so the torn line cannot swallow the next event. The storage types are crate-private | must |
 | FR-007 | THE file size SHALL be bounded by `MAX_REVIEW_LOG_FILE_SIZE = 4 MiB` in `src/limits.rs` (about 70,000 events at roughly 60 bytes per line). Before an append, if `metadata.len() + batch_bytes` exceeds the cap, the batch is dropped and a warning is logged once per session; capture stops and the file is never truncated or rotated, because the oldest history is the most valuable for multi-day events. The parser reads through the existing capped reader with the same cap | must |
-| FR-008 | THE log SHALL stay local, in the same directory as `profile.json`, and never be transmitted. It holds command ids, second-resolution timestamps and ratings, and no editor text, keystrokes or durations. It is independent of the profile lifecycle (`start_fresh` and quarantine do not touch it); deleting it is always safe (an absent file is an empty log). The README data section documents it | must |
+| FR-008 | THE log SHALL stay local, in the same directory as `profile.json`, and never be transmitted. It holds command ids, second-resolution timestamps and ratings, and no editor text, keystroke sequences or durations. A command id keeps the character argument of the command it names (for example `mi中`), so the log can contain that single typed character. It is independent of the profile lifecycle (`start_fresh` and quarantine do not touch it); deleting it is always safe (an absent file is an empty log). The README data section documents it | must |
 | FR-009 | THE line format SHALL carry no version field; a breaking change to the format uses a new file name | should |
 | FR-010 | THE application SHALL NOT read `review_log.jsonl` at startup or at any other time; only the evaluation example reads it | must |
 
@@ -96,7 +96,8 @@ THEN  nothing is written to review_log.jsonl
 | File reaches the cap | Batches are dropped with one warning per session; the file is left as is (FR-007) |
 | More than 1,024 events between saves | The overflow events are dropped and counted (FR-005) |
 | FSRS step returns an error | The attempt is still logged (FR-001) |
-| Read-only second instance | No write (FR-006) |
+| Read-only instance (profile failed to load) | No write (FR-006) |
+| Line torn inside a multi-byte character | The evaluation example counts it as malformed and reads the rest |
 
 ## 6. Success Criteria
 
@@ -121,13 +122,13 @@ THEN  nothing is written to review_log.jsonl
 
 ### Never
 - Transmit, pool or upload the log.
-- Store editor text, keystrokes, durations or model-derived values in it.
+- Store editor text, keystroke sequences, durations or model-derived values in it (the character inside a command id is the one exception, FR-008).
 - Rewrite, truncate or rotate the file.
 
 ## 8. Open Questions
 
 > [!question] Unresolved
-> - None for the design. Implementation is #638, the evaluation example change (`--log` mode, whole-day verdict form, fixed-seed bootstrap) is #639, and the re-run decision on a real corpus is #640.
+> - None. #638 and #639 are implemented; the re-run decision on a real corpus is #640.
 
 ## 9. See Also
 

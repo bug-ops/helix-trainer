@@ -6,7 +6,7 @@ tags:
   - delta
   - scenarios
 created: 2026-12-22
-status: proposed
+status: implemented
 related:
   - "[[scenario-coverage-for-implemented-commands/spec]]"
   - "[[constitution]]"
@@ -15,7 +15,7 @@ related:
 # Delta: View Commands, Search-Selection Scenario and New Motions (delta)
 
 > [!info] Change
-> Open delta against [[scenario-coverage-for-implemented-commands/spec]] for the P3-P4 issue batch. Until it is merged into the spec, this file is authoritative wherever the two differ. The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
+> Merged into [[scenario-coverage-for-implemented-commands/spec]] on 2026-12-23 (P3-P4 issue batch). The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
 
 ## ADDED
 
@@ -58,3 +58,7 @@ Section 7: open question Q-001 (decided as above; option b, chaining a paging ke
 ## Deviations
 
 - #676: the scenario can still be won without `Alt-*` by `/count n n n` or `/count N n`, because `n` is itself a taught command. A follow-up needs a completion rule that requires `Alt-*`.
+- #646: both view scenarios use `completion = "after_taught_commands"`, because `40G` and `7G` solved them.
+- #720: the rotation scenarios pick the third and fourth of five selections and the `g.` scenario uses `after_taught_commands`, so that no shorter solution exists (FR-008); a test searches for shortcuts.
+- #646: the missing `zz`, `zt`, `zb` scenarios are #785; the editor panel that ignores the view offset is #784.
+- #676: the `/count n n n` residual is #800.

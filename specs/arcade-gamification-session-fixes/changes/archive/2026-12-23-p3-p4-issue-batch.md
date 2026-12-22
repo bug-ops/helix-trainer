@@ -6,7 +6,7 @@ tags:
   - delta
   - gamification
 created: 2026-12-22
-status: proposed
+status: implemented
 related:
   - "[[arcade-gamification-session-fixes/spec]]"
   - "[[constitution]]"
@@ -15,7 +15,7 @@ related:
 # Delta: Counted gg, Streak Freeze, Time Remainder, Pools and Metric Types (delta)
 
 > [!info] Change
-> Open delta against [[arcade-gamification-session-fixes/spec]] for the P3-P4 issue batch. Until it is merged into the spec, this file is authoritative wherever the two differ. The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
+> Merged into [[arcade-gamification-session-fixes/spec]] on 2026-12-23 (P3-P4 issue batch). The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
 
 ## ADDED
 
@@ -70,3 +70,4 @@ Metric constructors (`PerformancePoint::new`, `PerformanceTier::from_metrics`, `
 ## Deviations
 
 - #636: building the pool still clones each scenario once per run.
+- #675: `PerformancePoint` still exposes `time_ratio` and `efficiency` as public `f64` fields (#803).

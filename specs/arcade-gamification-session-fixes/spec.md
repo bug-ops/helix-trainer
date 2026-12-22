@@ -179,7 +179,7 @@ THEN  the previously-completed-quests re-detection tracker is not
 
 ```
 GIVEN a streak freeze is consumed to protect a streak
-WHEN  StreakManager::update_streak (or use_freeze) protects it
+WHEN  StreakManager::update_streak protects it
 THEN  a NotificationType::StreakFreezeUsed notification is shown, and
       unlocked achievements are reachable afterward via the scrollable
       TypedScreen::Achievements screen (key 'a')
@@ -203,7 +203,7 @@ THEN  a NotificationType::StreakBroken notification is shown, gated on
 ```
 GIVEN a streak-freeze-eligible gap exceeds STREAK_FREEZE_MAX_GAP_DAYS
   (3 days)
-WHEN  update_streak or use_freeze evaluates the gap
+WHEN  update_streak evaluates the gap
 THEN  the freeze is left unconsumed, the streak breaks, and the resulting
       StreakBroken notification's freeze_could_not_cover_gap flag is true
 ```
@@ -226,7 +226,7 @@ THEN  handle_launch_minigame_mode refuses the launch before creating a
 | FR-004 | WHEN quest-completion XP is awarded THE SYSTEM SHALL treat `QuestXpAward`'s return as the single source of truth for both the profile XP applied and the results-screen breakdown — no separate re-detection tracker may award it a second time | must |
 | FR-005 | WHEN a streak freeze protects a streak THE SYSTEM SHALL emit a `NotificationType::StreakFreezeUsed` notification (previously silent), and WHEN an achievement unlocks THE SYSTEM SHALL make it reachable afterward via a scrollable `TypedScreen::Achievements` screen bound to the `a` key | must |
 | FR-006 | WHEN an arcade quest, scenario-completion, or end-of-game XP award crosses a level threshold THE SYSTEM SHALL emit a `LevelUp` notification, and WHEN a nonzero streak breaks on a missed day THE SYSTEM SHALL emit a `StreakBroken` notification | must |
-| FR-007 | WHEN a streak-freeze-eligible gap exceeds `STREAK_FREEZE_MAX_GAP_DAYS` (3 days, lower-bounded at 2) THE SYSTEM SHALL leave the freeze unconsumed and break the streak normally, via a policy shared identically between `update_streak` and `use_freeze` (`try_consume_freeze`); the resulting `StreakBroken` notification SHALL set `freeze_could_not_cover_gap` to distinguish it from a plain unprotected break | must |
+| FR-007 | WHEN a streak-freeze-eligible gap exceeds `STREAK_FREEZE_MAX_GAP_DAYS` (3 days, lower-bounded at 2) THE SYSTEM SHALL leave the freeze unconsumed and break the streak normally, in `update_streak`, the only freeze consumer (`use_freeze` was removed, #765); the resulting `StreakBroken` notification SHALL set `freeze_could_not_cover_gap` to distinguish it from a plain unprotected break | must |
 | FR-008 | WHEN a Daily Challenge launch is attempted THE SYSTEM SHALL check `ChallengeProgress::can_attempt` before creating a session, consume an attempt only once the launch is actually going to succeed, record the result across every exit path, and display attempts remaining as `(N/3)` in the mode-selection submenu | must |
 
 All eight requirements implemented as-is, confirmed by the regression
@@ -243,7 +243,7 @@ surface:
 | `TypedScreen::Achievements` / `AchievementsData` | New scrollable screen, key `a`, mirrors the Statistics-screen pattern |
 | `NotificationType::{StreakFreezeUsed, StreakBroken, LevelUp}` | Player-facing notifications wired into every XP/streak path that previously fired silently or not at all |
 | `StreakChange::Broken.freeze_could_not_cover_gap: bool` | Distinguishes an out-of-cap break from a plain unprotected one |
-| `STREAK_FREEZE_MAX_GAP_DAYS` | Constant (3 days), shared cap enforced by both `update_streak` and `use_freeze` via `try_consume_freeze` |
+| `STREAK_FREEZE_MAX_GAP_DAYS` | Constant (3 days), cap enforced by `update_streak` |
 | `ChallengeProgress` (`can_attempt`/`start_attempt`/`record_result`) | Pre-existing type, now actually invoked from `handle_launch_minigame_mode`/`handle_minigame_game_over` |
 
 No changes to `Profile`, `CardState`, or `MiniGameStats` schema.
@@ -287,8 +287,7 @@ No changes to `Profile`, `CardState`, or `MiniGameStats` schema.
 - Remove the `was_streak > 0` guard on `StreakFreezeUsed`/`StreakBroken`
   without an equivalent replacement — reintroduces zero-streak
   notifications (FR-002, FR-006)
-- Let `update_streak` and `use_freeze` diverge on freeze-cap policy again
-  — both MUST route through `try_consume_freeze` (FR-007)
+- Add a second freeze consumer beside `update_streak` (FR-007, FR-053)
 - Consume a Daily Challenge attempt before a launch is confirmed to
   succeed (FR-008)
 
@@ -579,7 +578,7 @@ THEN  Specialist stays locked
 
 ### FR-043
 
-WHEN an executed Normal-mode command is compared with a `CommandPractice` quest THE SYSTEM SHALL compare the base command: every counted form advances it (`3w` counts for `w`, `2o` for `o`), every register form advances it (`"ay` counts for `y`, `"a2p` for `p`), and `ms`, `md`, `mr` and `r` advance their quest whatever their character arguments (`md(`, `mr([`, `rx`). One execution advances the quest by one, whatever the count. Exception: a counted `gg` (`2gg`) is the goto-line command `2G`, indistinguishable from a typed `2G`, and SHALL NOT advance the `gg` quest. This applies to practice-quest matching only; FSRS card ids, `commands_used_today` and `Exploration` quests keep their current command form.
+WHEN an executed Normal-mode command is compared with a `CommandPractice` quest THE SYSTEM SHALL compare the base command: every counted form advances it (`3w` counts for `w`, `2o` for `o`), every register form advances it (`"ay` counts for `y`, `"a2p` for `p`), and `ms`, `md`, `mr` and `r` advance their quest whatever their character arguments (`md(`, `mr([`, `rx`). One execution advances the quest by one, whatever the count. A counted `gg` advances the `gg` quest like every other counted form (#721); its FSRS card id is `gg` (not `G`) and `commands_used_today` records `2gg`. Existing `G` cards are not migrated. A typed `2G` is unchanged. Base-command matching applies to practice quests only; FSRS card ids, `commands_used_today` and `Exploration` quests keep their current command form.
 
 **Priority**: must
 
@@ -589,7 +588,43 @@ Every `command` of a `command_practice` quest in `quests/en/daily.toml` SHALL be
 
 **Priority**: must
 
-## 15. See Also
+## 15. Streak Freeze, Time Remainder, Pools and Metric Types (#636, #637, #675, #677, #765)
+
+### FR-053 (#765)
+
+`StreakManager::use_freeze`, `GamificationError` and `gamification::Result` SHALL be removed: they have no production caller and `use_freeze` spends a freeze without saving the streak. The automatic freeze in `update_streak` is unchanged.
+
+**Priority**: must
+
+### FR-054 (#677)
+
+THE sub-minute remainder of time-invested quests SHALL persist in `profile.json` as whole seconds, with a serde default of 0 for older profiles, and be clamped below 60 on load.
+
+**Priority**: must
+
+### FR-055 (#637)
+
+Quest progress notices SHALL take their text from the localized quest description used by the quest screen. The second English formatter is removed.
+
+**Priority**: must
+
+### FR-056 (#636)
+
+THE Arcade and Survival lineups SHALL hand out shared scenarios from a pool (`ScenarioPool`) with no deep clone per selection. Order and selection rules are unchanged; an empty pool yields no scenario.
+
+**Priority**: should
+
+### FR-057 (#675)
+
+Metric constructors (`PerformancePoint::new`, `PerformanceTier::from_metrics`, `ScoreCalculator::calculate`) SHALL take distinct types for time ratio and efficiency, so swapped arguments do not compile. `Efficiency` is clamped to 0..=1 and maps NaN to 0. No scoring rule changes.
+
+**Priority**: should
+
+> [!note] Deviations
+> - Building the lineup pool still clones each scenario once per run.
+> - `PerformancePoint` still exposes `time_ratio` and `efficiency` as public `f64` fields (#803).
+
+## 16. See Also
 
 - [[constitution]] — project principles
 - [[local-day-boundary-for-daily-rules/spec]] — local-midnight day rule (#660)

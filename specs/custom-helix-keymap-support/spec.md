@@ -129,6 +129,25 @@ Use EARS notation. Prefix with FR-NNN.
 | FR-009 | WHERE menu, results, filter screens, or scenario hint prose are rendered THE SYSTEM SHALL always use the stock `j`/`k`/`gg`/`G` navigation, never the custom keymap | must |
 | FR-010 | WHEN `AppConfig`/`ConfigData` gains a new field THE SYSTEM SHALL default it via `#[serde(default)]` so an existing `config.json` is merged with defaults rather than discarded wholesale | must |
 | FR-015 | WHEN a stored keymap fingerprint carries a tag this version does not know (a profile written by a NEWER version, then opened after a downgrade) THE SYSTEM SHALL load the profile and treat the fingerprint as absent: a field-level lenient deserializer maps a JSON object with a single unknown tag key to `None`, which takes the same no-notice path as a first activation, and the value is replaced by the current tagged value on the next save. Any OTHER malformed shape (wrong type, several keys, a malformed known tag) is still a load error and quarantines the profile as before. No enum variant that is never serialized is added to represent the unknown tag (#601) | must |
+| FR-016 | WHEN the input layer waits for a character argument or collects prompt text THE SYSTEM SHALL accept any non-control character literally (#778, section 3.1) | must |
+
+### 3.1 Literal characters (FR-016, #778)
+
+WHEN the input layer waits for a character argument (`f`, `t`, `F`, `T`, `r`, `ms`, `md`, `mr`, `mi`, `ma`, `"`) or collects prompt text THE SYSTEM SHALL accept any non-control character, non-ASCII included. The character is literal:
+
+- the macOS composed-character table does not apply (`Ç` and `¬` stay characters);
+- the Shift rules of command keys still apply (Shift+`/` is `?`, Shift+`a` is `A`), from one shared implementation;
+- keys with Ctrl or Alt, and named keys, are handled as before, so unbound chords stay ignored;
+- prompt length limits count bytes and are never exceeded by a multi-byte character;
+- the literal is not normalized a second time downstream.
+
+The characters taken this way are not command keys: they bypass the remap overlay of FR-002.
+
+Deviations:
+
+- An unbound non-ASCII key now cancels a pending prefix, like an unbound ASCII one.
+- On Windows, AltGr characters arrive as Ctrl+Alt and are still dropped as arguments and prompt text (#796); not reproduced on Windows.
+- An unbound Alt chord still leaves `f` pending (#797).
 
 ## 4. Non-Functional Requirements
 

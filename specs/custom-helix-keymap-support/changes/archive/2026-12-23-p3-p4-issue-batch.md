@@ -6,7 +6,7 @@ tags:
   - delta
   - input-system
 created: 2026-12-22
-status: proposed
+status: implemented
 related:
   - "[[custom-helix-keymap-support/spec]]"
   - "[[constitution]]"
@@ -15,7 +15,7 @@ related:
 # Delta: Non-ASCII Keyboard Arguments and Prompt Text (delta)
 
 > [!info] Change
-> Open delta against [[custom-helix-keymap-support/spec]] for the P3-P4 issue batch. Until it is merged into the spec, this file is authoritative wherever the two differ. The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
+> Merged into [[custom-helix-keymap-support/spec]] on 2026-12-23 (P3-P4 issue batch). The behavior reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection.
 
 ## ADDED
 
@@ -45,4 +45,6 @@ None.
 
 ## Deviations
 
-None.
+- An unbound non-ASCII key now cancels a pending prefix, like an unbound ASCII one.
+- On Windows, AltGr characters arrive as Ctrl+Alt and are still dropped as arguments and prompt text (#796); not reproduced on Windows.
+- An unbound Alt chord still leaves `f` pending (#797).

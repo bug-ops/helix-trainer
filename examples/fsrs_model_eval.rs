@@ -36,6 +36,7 @@ use helix_trainer::learning::Rating;
 use helix_trainer::learning::review_log::{
     MAX_REVIEW_LOG_FILE_SIZE, ParsedReviewLog, ReviewEvent, parse_review_log,
 };
+use helix_trainer::security::CappedReadError;
 use helix_trainer::security::path_validator::read_capped;
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -484,9 +485,18 @@ fn resample(cards: &[Vec<Event>], seed: u64) -> Vec<Vec<Event>> {
         .collect()
 }
 
+fn read_log(path: &Path) -> Result<ParsedReviewLog, CappedReadError> {
+    let bytes = match read_capped(path, MAX_REVIEW_LOG_FILE_SIZE) {
+        Ok(text) => text.into_bytes(),
+        // A line torn inside a character is one malformed line, not an unreadable log
+        Err(CappedReadError::InvalidUtf8(error)) => error.into_bytes(),
+        Err(error) => return Err(error),
+    };
+    Ok(parse_review_log(bytes.as_slice()))
+}
+
 fn run_log(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let text = read_capped(path, MAX_REVIEW_LOG_FILE_SIZE)?;
-    let ParsedReviewLog { events, malformed } = parse_review_log(text.as_bytes());
+    let ParsedReviewLog { events, malformed } = read_log(path)?;
     let corpus = Corpus {
         cards: cards_of(&events)?,
         units_per_day: SECONDS_PER_DAY,
@@ -538,4 +548,25 @@ fn main() -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_torn_inside_a_character_is_one_malformed_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("review_log.jsonl");
+        let event = br#"{"at":"2026-01-15T12:00:00Z","command":"d","rating":"good"}"#;
+        // Cut after the first of the two bytes of a non-ASCII character
+        let mut torn = br#"{"at":"2026-01-15T12:00:01Z","command":""#.to_vec();
+        torn.push(0xc3);
+        std::fs::write(&path, [event.as_slice(), &torn, event, b""].join(&b'\n')).unwrap();
+
+        let parsed = read_log(&path).unwrap();
+
+        assert_eq!(parsed.events.len(), 2);
+        assert_eq!(parsed.malformed, 1);
+    }
 }

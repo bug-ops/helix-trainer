@@ -126,6 +126,9 @@ pub enum NotificationType {
     /// Review history was recorded under a different keymap.
     KeymapFingerprintMismatch,
 
+    /// Text was pasted into the terminal and dropped unread.
+    PasteIgnored,
+
     /// The profile could not be loaded; saving is disabled this session.
     ProfileLoadFailed(ProfileBackup),
 
@@ -273,6 +276,7 @@ impl Notification {
             NotificationType::QuestTemplatesMissing
             | NotificationType::OtherInstanceRunning
             | NotificationType::KeymapFingerprintMismatch
+            | NotificationType::PasteIgnored
             | NotificationType::KeymapApplied { .. }
             | NotificationType::KeymapNotFound
             | NotificationType::NoDueReviews
@@ -338,6 +342,7 @@ impl Notification {
             NotificationType::KeymapFingerprintMismatch => {
                 t!("keymap.fingerprint_mismatch").to_string()
             }
+            NotificationType::PasteIgnored => t!("notification.paste_ignored").to_string(),
             NotificationType::ProfileLoadFailed(ProfileBackup::Kept) => {
                 t!("notification.profile_load_failed_backup").to_string()
             }
@@ -400,6 +405,7 @@ impl Notification {
             | NotificationType::QuestTemplatesMissing
             | NotificationType::OtherInstanceRunning
             | NotificationType::KeymapFingerprintMismatch
+            | NotificationType::PasteIgnored
             | NotificationType::ProfileLoadFailed(_)
             | NotificationType::ConfigLoadFailed
             | NotificationType::KeymapApplied { .. }

@@ -18,7 +18,7 @@ use helix_trainer::{
     gamification::ProfileStorage,
     security::error_chain,
     ui::{
-        self, AppState, Message, Viewport,
+        self, AppState, Message, Notification, NotificationType, Viewport,
         state::{Effect, timers},
     },
 };
@@ -122,6 +122,32 @@ fn settle_update(
     }
     if let Err(error) = result {
         log_update_error(state.screen.screen_type(), &error);
+    }
+}
+
+/// Apply one terminal event to `state`.
+fn handle_terminal_event(
+    state: &mut AppState,
+    event: &Event,
+    data_tx: &mpsc::Sender<DataLoadMessage>,
+) {
+    match *event {
+        Event::Key(key) if key.kind == KeyEventKind::Press => {
+            // Dispatch to screen-specific handlers
+            if let Some(msg) = handle_key_event(key, state) {
+                tracing::debug!("Message: {:?}", msg);
+                apply_update(state, msg, data_tx);
+            }
+        }
+        Event::Resize(cols, rows) => {
+            apply_update(state, Message::Resize(Viewport::new(cols, rows)), data_tx);
+        }
+        // The text is dropped unread, so it can neither run as keys nor reach the log
+        Event::Paste(_) => state
+            .ui
+            .notifications
+            .push(Notification::new(NotificationType::PasteIgnored)),
+        Event::Key(_) | Event::Mouse(_) | Event::FocusGained | Event::FocusLost => {}
     }
 }
 
@@ -250,22 +276,10 @@ pub async fn run_async_event_loop(
             // Terminal events (keyboard input) - highest priority
             maybe_event = event_stream.next() => {
                 match maybe_event {
-                    Some(Ok(Event::Key(key))) => {
+                    Some(Ok(event)) => {
                         consecutive_input_errors = 0;
-                        if key.kind != KeyEventKind::Press {
-                            continue;
-                        }
-                        // Dispatch to screen-specific handlers
-                        if let Some(msg) = handle_key_event(key, state) {
-                            tracing::debug!("Message: {:?}", msg);
-                            apply_update(state, msg, data_tx);
-                        }
+                        handle_terminal_event(state, &event, data_tx);
                     }
-                    Some(Ok(Event::Resize(cols, rows))) => {
-                        consecutive_input_errors = 0;
-                        apply_update(state, Message::Resize(Viewport::new(cols, rows)), data_tx);
-                    }
-                    Some(Ok(_)) => consecutive_input_errors = 0,
                     Some(Err(error)) => {
                         consecutive_input_errors += 1;
                         tracing::error!(
@@ -326,6 +340,24 @@ mod tests {
             storage,
             PerformanceTracker::new(),
         )
+    }
+
+    /// #696: a paste runs no key, whatever it contains, and says so.
+    #[test]
+    fn test_pasted_text_is_dropped_with_a_notice() {
+        let mut state = test_state();
+        let (data_tx, _data_rx) = mpsc::channel(1);
+
+        handle_terminal_event(&mut state, &Event::Paste("q".to_string()), &data_tx);
+
+        assert!(state.ui.running, "a pasted `q` must not quit");
+        let shown: Vec<_> = state
+            .ui
+            .notifications
+            .visible()
+            .map(|n| n.notification_type.clone())
+            .collect();
+        assert_eq!(shown, [NotificationType::PasteIgnored]);
     }
 
     /// Regression test for #466: a message for another screen is a silent

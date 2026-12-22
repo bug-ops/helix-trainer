@@ -5,7 +5,10 @@
 use anyhow::Result;
 use crossterm::{
     cursor::{Hide, Show},
-    event::{KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags},
+    event::{
+        DisableBracketedPaste, EnableBracketedPaste, KeyboardEnhancementFlags,
+        PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    },
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
@@ -62,7 +65,8 @@ impl Drop for TerminalGuard {
 /// Initialize terminal for TUI rendering
 ///
 /// Enables raw mode, enters alternate screen, hides cursor, and
-/// enables keyboard enhancement protocol for proper Alt key handling.
+/// enables the keyboard enhancement protocol for proper Alt key handling and
+/// bracketed paste, so that pasted text is not read as key presses.
 ///
 /// # Returns
 ///
@@ -72,19 +76,7 @@ pub fn setup_terminal() -> Result<TerminalGuard> {
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen, Hide)?;
 
-    // Try to enable keyboard enhancement protocol (like Helix does)
-    // This makes terminals send Alt modifier instead of composed Unicode chars
-    // Ignore errors for terminals that don't support it
-    match execute!(
-        stdout,
-        PushKeyboardEnhancementFlags(
-            KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
-                | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
-        )
-    ) {
-        Ok(()) => tracing::debug!("Keyboard enhancement protocol enabled"),
-        Err(e) => tracing::debug!("Keyboard enhancement not available: {}", e),
-    }
+    enable_optional_modes(&mut stdout);
 
     let backend = CrosstermBackend::new(stdout);
     let terminal = Terminal::new(backend)?;
@@ -97,6 +89,37 @@ pub fn setup_terminal() -> Result<TerminalGuard> {
     })
 }
 
+/// Enable the input modes a terminal may not support; the app works without them.
+///
+/// Each is its own command: the legacy Windows console rejects both, and one
+/// rejection must not skip the other.
+fn enable_optional_modes(out: &mut impl io::Write) {
+    // Like Helix: makes terminals send the Alt modifier instead of composed Unicode chars
+    match execute!(
+        out,
+        PushKeyboardEnhancementFlags(
+            KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
+        )
+    ) {
+        Ok(()) => tracing::debug!("Keyboard enhancement protocol enabled"),
+        Err(e) => tracing::debug!("Keyboard enhancement not available: {}", e),
+    }
+    if let Err(e) = execute!(out, EnableBracketedPaste) {
+        tracing::debug!("Bracketed paste not available: {}", e);
+    }
+}
+
+/// Undo [`enable_optional_modes`]; a mode that was never enabled is not an error.
+fn disable_optional_modes(out: &mut impl io::Write) {
+    if let Err(e) = execute!(out, DisableBracketedPaste) {
+        tracing::debug!("Bracketed paste not disabled: {}", e);
+    }
+    if let Err(e) = execute!(out, PopKeyboardEnhancementFlags) {
+        tracing::debug!("Keyboard enhancement not disabled: {}", e);
+    }
+}
+
 /// Undo everything [`setup_terminal`] did, on a fresh stdout handle.
 ///
 /// The single restore implementation shared by the normal exit path, the
@@ -104,8 +127,7 @@ pub fn setup_terminal() -> Result<TerminalGuard> {
 /// already-restored terminal is harmless.
 fn restore_terminal_state() -> Result<()> {
     let mut stdout = io::stdout();
-    // Ignore errors if the keyboard enhancement protocol is not supported
-    let _ = execute!(stdout, PopKeyboardEnhancementFlags);
+    disable_optional_modes(&mut stdout);
 
     disable_raw_mode()?;
     execute!(stdout, LeaveAlternateScreen, Show)?;
@@ -153,6 +175,19 @@ mod tests {
 
     // Events are keyed by thread and the hooks never panic, so concurrent
     // tests panicking under  cannot break this one.
+    // Elsewhere crossterm may call the console API instead of writing the sequences
+    #[cfg(unix)]
+    #[test]
+    fn bracketed_paste_is_enabled_and_disabled_with_the_other_optional_modes() {
+        let mut enabled = Vec::new();
+        enable_optional_modes(&mut enabled);
+        let mut disabled = Vec::new();
+        disable_optional_modes(&mut disabled);
+
+        assert!(String::from_utf8_lossy(&enabled).contains("\x1b[?2004h"));
+        assert!(String::from_utf8_lossy(&disabled).contains("\x1b[?2004l"));
+    }
+
     #[test]
     fn panic_hook_restores_then_chains_to_previous_hook() {
         panic::set_hook(Box::new(|_| record("previous")));

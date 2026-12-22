@@ -185,6 +185,7 @@ profile_load_failed_backup = "Progress could not be loaded. Saving is disabled t
 profile_load_failed_no_backup = "Progress could not be loaded and no backup was made. Saving is disabled this session."
 review_complete_title = "Review Complete!"
 review_complete_message = "%{success}/%{completed} correct (+%{xp} XP)"
+paste_ignored = "Pasting is not supported here; type the keys instead."
 mastery_title = "Mastery Up: %{command}"
 mastery_message = "Reached %{level} level!"
 

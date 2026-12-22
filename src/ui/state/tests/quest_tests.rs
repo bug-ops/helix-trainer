@@ -255,7 +255,7 @@ fn test_quest_progress_changes_tracking() {
     {
         let profile = &mut state.progress.profile;
         profile.push_daily_quest(Quest::new(
-            qid("test_quest"),
+            qid("cmd_x_easy"),
             QuestType::CommandPractice {
                 command: ncmd("x"),
                 progress: crate::testing::progress(3, 0),
@@ -275,7 +275,7 @@ fn test_quest_progress_changes_tracking() {
     let change = &quest_update.changes[0];
     assert_eq!(change.old_progress, 0);
     assert_eq!(change.new_progress, 1);
-    assert!(change.quest_description.contains('x'));
+    assert_eq!(change.quest_description, "Delete 3 characters using 'x'");
 }
 
 /// Regression test for #267: completing a quest through the live message-passing

@@ -258,7 +258,7 @@ pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> Ques
 
             if new > old {
                 changes.push(QuestProgressChange {
-                    quest_description: super::format_quest_description(quest.quest_type()),
+                    quest_description: text::quest_description(quest),
                     old_progress: old,
                     new_progress: new,
                 });
@@ -286,23 +286,6 @@ pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> Ques
     let award = award_quest_completion_xp(state, &completed);
 
     QuestUpdate { changes, award }
-}
-
-/// Format quest type as readable description
-pub(crate) fn format_quest_description(quest_type: &QuestType) -> String {
-    match quest_type {
-        QuestType::CommandPractice { command, progress } => {
-            format!("Use '{command}' {} times", progress.target())
-        }
-        QuestType::ScenarioCompletion { progress } => {
-            format!("Complete {} scenarios", progress.target())
-        }
-        QuestType::SpeedRun { scenario_id, .. } => format!("Speed run: {scenario_id}"),
-        QuestType::TimeInvested { progress } => format!("Practice {} min", progress.target()),
-        QuestType::Exploration {
-            target_commands, ..
-        } => format!("Try {target_commands} commands"),
-    }
 }
 
 #[cfg(test)]

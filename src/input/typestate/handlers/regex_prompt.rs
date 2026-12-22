@@ -7,13 +7,9 @@
 //! assembled `"<command id> <pattern>"` string (e.g. `"s foo"`, `"? sum"`,
 //! `"Alt-K a"`) is executed atomically once, on Enter.
 //!
-//! Enter compiles the pattern via `helix_stdx::rope::Regex::new` before
-//! emitting `Execute`, mirroring `CommandLinePending`'s validate-before-Execute
-//! pattern. Without this, an invalid pattern would propagate as an `Err` all
-//! the way up through `execute_command_any_mode`, which has no recovery path
-//! for it (see `command_line.rs`'s module docs for the same argument). The `/`
-//! and `?` search prompts are the exception: it forwards an invalid pattern so the
-//! simulator's `UserError` is shown to the user.
+//! Enter forwards the pattern as typed, valid or not: compiling it is the
+//! simulator's job, and its `InvalidRegex` reaches the user as a visible error
+//! (FR-131).
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -44,14 +40,6 @@ impl InputHandler<RegexPromptPending> for KeyHandler {
 
             KeyCode::Enter => {
                 if state.buffer.is_empty() {
-                    HandlerResult::Cancel
-                } else if !state.kind.forwards_invalid_pattern()
-                    && helix_stdx::rope::Regex::new(&state.buffer).is_err()
-                {
-                    // Invalid `s`/`S`/`K`/`Alt-K` pattern: cancel rather than
-                    // handing an `Err` to the executor. The search prompts
-                    // deliberately forward it so the simulator's `UserError`
-                    // reaches the user (FR-204).
                     HandlerResult::Cancel
                 } else {
                     HandlerResult::Execute(NormalCommand::Prompt {
@@ -190,15 +178,18 @@ mod tests {
     }
 
     #[test]
-    fn backward_search_forwards_invalid_regex_but_keep_remove_cancel() {
-        assert_eq!(
-            KeyHandler::handle_key(&state(PromptKind::SearchBackward, "a("), enter()),
-            HandlerResult::Execute(normal("? a("))
-        );
-        for kind in [PromptKind::KeepSelections, PromptKind::RemoveSelections] {
+    fn every_prompt_forwards_an_invalid_regex_so_the_simulator_reports_it() {
+        for (kind, expected) in [
+            (PromptKind::SelectRegex, "s a("),
+            (PromptKind::SplitSelection, "S a("),
+            (PromptKind::Search, "/ a("),
+            (PromptKind::SearchBackward, "? a("),
+            (PromptKind::KeepSelections, "K a("),
+            (PromptKind::RemoveSelections, "Alt-K a("),
+        ] {
             assert_eq!(
                 KeyHandler::handle_key(&state(kind, "a("), enter()),
-                HandlerResult::Cancel
+                HandlerResult::Execute(normal(expected))
             );
         }
     }
@@ -236,15 +227,6 @@ mod tests {
     }
 
     #[test]
-    fn search_prompt_forwards_invalid_regex_so_the_simulator_reports_it() {
-        let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
-        assert_eq!(
-            KeyHandler::handle_key(&state(PromptKind::Search, "a("), enter),
-            HandlerResult::Execute(normal("/ a("))
-        );
-    }
-
-    #[test]
     fn search_prompt_empty_enter_and_escape_cancel() {
         let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
         assert_eq!(
@@ -265,15 +247,6 @@ mod tests {
         let full = "x".repeat(MAX_COMMAND_LINE_LEN);
         let result = KeyHandler::handle_key(&state(PromptKind::Search, &full), char_key('y'));
         assert_eq!(result, HandlerResult::Stay);
-    }
-
-    #[test]
-    fn enter_on_invalid_regex_cancels_instead_of_executing() {
-        let result = KeyHandler::handle_key(
-            &state(PromptKind::SelectRegex, "("),
-            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-        );
-        assert_eq!(result, HandlerResult::Cancel);
     }
 
     #[test]

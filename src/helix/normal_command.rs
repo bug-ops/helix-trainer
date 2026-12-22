@@ -254,13 +254,6 @@ impl PromptKind {
         }
     }
 
-    /// Whether Enter forwards an invalid pattern to the simulator so its
-    /// `UserError` reaches the user (search prompts); the other prompts cancel.
-    #[must_use]
-    pub fn forwards_invalid_pattern(self) -> bool {
-        matches!(self, Self::Search | Self::SearchBackward)
-    }
-
     fn strip_from(cmd: &str) -> Option<(Self, &str)> {
         Self::ALL.into_iter().find_map(|kind| {
             cmd.strip_prefix(kind.command_id())

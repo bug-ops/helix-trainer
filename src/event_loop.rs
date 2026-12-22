@@ -18,7 +18,7 @@ use helix_trainer::{
     gamification::ProfileStorage,
     security::error_chain,
     ui::{
-        self, AppState, Message, Notification, NotificationType, Viewport,
+        self, AppState, Message, Viewport,
         state::{Effect, timers},
     },
 };
@@ -34,24 +34,17 @@ use helix_trainer::ui::handle_key_event;
 /// this many attempts.
 const MAX_CONSECUTIVE_INPUT_ERRORS: u32 = 5;
 
-/// Report a recoverable error without ending the session.
+/// Log a rejected update without ending the session; `ui::update` has already queued the
+/// notification.
 ///
 /// A message for a screen other than the current one is a stale-timer race,
-/// not a user-facing fault, so it is a debug-level no-op. Anything else is
-/// logged and shown as a notification.
-fn report_update_error(state: &mut AppState, error: &UserError) {
+/// not a user-facing fault, so it is a debug-level note.
+fn log_update_error(screen: &str, error: &UserError) {
     if matches!(error, UserError::WrongScreen) {
-        tracing::debug!(
-            current = state.screen.screen_type(),
-            "Ignoring message for a different screen"
-        );
-        return;
+        tracing::debug!(current = screen, "Ignoring message for a different screen");
+    } else {
+        tracing::warn!(error = %error_chain(error), "Update failed");
     }
-    tracing::warn!(error = %error_chain(error), "Update failed");
-    state
-        .ui
-        .notifications
-        .push(Notification::new(NotificationType::Error(error.kind())));
 }
 
 /// Execute the effects an update requested; those that need the async runtime are returned.
@@ -128,7 +121,7 @@ fn settle_update(
         }
     }
     if let Err(error) = result {
-        report_update_error(state, &error);
+        log_update_error(state.screen.screen_type(), &error);
     }
 }
 
@@ -495,25 +488,11 @@ mod tests {
         assert!(data_rx.recv().await.is_none());
     }
 
-    /// Regression test for #466: any other recoverable error becomes a
-    /// notification and never stops the session.
+    /// FR-094: the update-error sink logs the whole cause chain of a storage error.
     #[test]
-    fn test_recoverable_error_is_reported_and_session_continues() {
-        let mut state = test_state();
-
-        report_update_error(&mut state, &UserError::operation_failed());
-
-        assert!(state.ui.running);
-        assert_eq!(state.ui.notifications.count(), 1);
-    }
-
-    /// FR-094: the update-error sink logs the whole cause chain of a storage error, while
-    /// the notification stays free of paths and OS messages.
-    #[test]
-    fn test_storage_error_is_logged_with_its_cause_and_shown_sanitized() {
+    fn test_storage_error_is_logged_with_its_cause() {
         use helix_trainer::config::json_store::{Document, StorageError};
 
-        let mut state = test_state();
         let cause = serde_json::from_str::<u8>("x").unwrap_err();
         let cause_text = cause.to_string();
         let error = UserError::from(StorageError::Corrupt {
@@ -522,14 +501,8 @@ mod tests {
             source: cause,
         });
 
-        let logs = crate::log_capture::capture_logs(|| report_update_error(&mut state, &error));
+        let logs = crate::log_capture::capture_logs(|| log_update_error("menu", &error));
 
         assert!(logs.contains(&cause_text), "{logs}");
-        let shown = state.ui.notifications.visible();
-        let message = shown
-            .map(|n| format!("{:?}", n.notification_type))
-            .collect::<Vec<_>>()
-            .concat();
-        assert!(!message.contains("/secret"), "{message}");
     }
 }

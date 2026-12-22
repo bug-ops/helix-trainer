@@ -22,7 +22,7 @@ const REVIEW_LOG_FILE_NAME: &str = "review_log.jsonl";
 
 /// What [`ReviewLogStorage::append`] did with a batch of events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReviewLogAppend {
+pub(crate) enum ReviewLogAppend {
     /// Every event is in the log.
     Appended,
     /// The batch would take the log over [`MAX_REVIEW_LOG_FILE_SIZE`] and was dropped.
@@ -33,36 +33,19 @@ pub enum ReviewLogAppend {
 ///
 /// The application only ever appends to it, never reads it back, rewrites or truncates it, and
 /// keeps it on this machine. Deleting the file is always safe.
-///
-/// # Examples
-///
-/// ```
-/// use helix_trainer::gamification::{ReviewLogAppend, ReviewLogStorage};
-///
-/// let dir = tempfile::tempdir().unwrap();
-/// let log = ReviewLogStorage::with_path(dir.path().join("review_log.jsonl"));
-///
-/// assert_eq!(log.append(&[]).unwrap(), ReviewLogAppend::Appended);
-/// ```
 #[derive(Debug, Clone)]
-pub struct ReviewLogStorage {
+pub(crate) struct ReviewLogStorage {
     path: PathBuf,
     full_reported: Arc<AtomicBool>,
 }
 
 impl ReviewLogStorage {
     /// The log stored at `path`.
-    pub fn with_path(path: impl Into<PathBuf>) -> Self {
+    pub(crate) fn with_path(path: impl Into<PathBuf>) -> Self {
         Self {
             path: path.into(),
             full_reported: Arc::default(),
         }
-    }
-
-    /// Path of the log file.
-    #[must_use]
-    pub fn path(&self) -> &Path {
-        &self.path
     }
 
     /// Append `events`, one line each, creating the file (owner-private) when missing.
@@ -74,7 +57,7 @@ impl ReviewLogStorage {
     ///
     /// Returns the underlying I/O error, and [`io::ErrorKind::InvalidInput`] when the path
     /// exists but is not a regular file.
-    pub fn append(&self, events: &[ReviewEvent]) -> io::Result<ReviewLogAppend> {
+    pub(crate) fn append(&self, events: &[ReviewEvent]) -> io::Result<ReviewLogAppend> {
         if events.is_empty() {
             return Ok(ReviewLogAppend::Appended);
         }
@@ -624,16 +607,10 @@ impl ProfileStorage {
         Ok(())
     }
 
-    /// The review log kept next to the profile.
-    ///
-    /// It is independent of the profile's lifecycle: starting fresh and quarantine leave it
-    /// alone.
-    #[must_use]
-    pub fn review_log(&self) -> &ReviewLogStorage {
-        &self.review_log
-    }
-
     /// Append `events` to the review log, logging a failure instead of returning it.
+    ///
+    /// The log is independent of the profile's lifecycle: starting fresh and quarantine leave
+    /// it alone.
     pub(crate) fn record_reviews(&self, events: &[ReviewEvent]) {
         if let Err(error) = self.review_log.append(events) {
             tracing::warn!(
@@ -992,16 +969,16 @@ mod tests {
     fn test_review_log_appends_after_a_torn_line() {
         let temp_dir = TempDir::new().unwrap();
         let storage = ProfileStorage::with_path(temp_dir.path().join("profile.json"));
-        let log = storage.review_log();
-        assert_eq!(log.path(), temp_dir.path().join("review_log.jsonl"));
+        let log = &storage.review_log;
+        assert_eq!(log.path, temp_dir.path().join("review_log.jsonl"));
 
         log.append(&[review_event()]).unwrap();
-        let mut torn = fs::read(log.path()).unwrap();
+        let mut torn = fs::read(&log.path).unwrap();
         torn.extend_from_slice(br#"{"at":"#);
-        fs::write(log.path(), &torn).unwrap();
+        fs::write(&log.path, &torn).unwrap();
         log.append(&[review_event(), review_event()]).unwrap();
 
-        let written = fs::read(log.path()).unwrap();
+        let written = fs::read(&log.path).unwrap();
         assert!(written.starts_with(&torn));
         let parsed = crate::learning::review_log::parse_review_log(written.as_slice());
         assert_eq!(parsed.events.len(), 3);
@@ -1012,7 +989,7 @@ mod tests {
     fn test_review_log_is_never_grown_past_its_cap() {
         let temp_dir = TempDir::new().unwrap();
         let log = ReviewLogStorage::with_path(temp_dir.path().join("review_log.jsonl"));
-        let file = fs::File::create(log.path()).unwrap();
+        let file = fs::File::create(&log.path).unwrap();
         file.set_len(MAX_REVIEW_LOG_FILE_SIZE - 10).unwrap();
         drop(file);
 
@@ -1021,7 +998,7 @@ mod tests {
             ReviewLogAppend::Full
         );
 
-        let len = fs::metadata(log.path()).unwrap().len();
+        let len = fs::metadata(&log.path).unwrap().len();
         assert_eq!(len, MAX_REVIEW_LOG_FILE_SIZE - 10);
     }
 
@@ -1045,7 +1022,7 @@ mod tests {
 
         log.append(&[review_event()]).unwrap();
 
-        let mode = fs::metadata(log.path()).unwrap().permissions().mode();
+        let mode = fs::metadata(&log.path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
 

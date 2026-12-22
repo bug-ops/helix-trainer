@@ -21,7 +21,5 @@ pub use quests::{
     Progress, Quest, QuestDifficulty, QuestGeneration, QuestGenerator, QuestRegistrySlot,
     QuestStatus, QuestTemplateRegistry, QuestTracker, QuestType,
 };
-pub use storage::{
-    LockStatus, PreviousCopy, ProfileStorage, QuarantineOutcome, ReviewLogAppend, ReviewLogStorage,
-};
+pub use storage::{LockStatus, PreviousCopy, ProfileStorage, QuarantineOutcome};
 pub use streak::{StreakChange, StreakManager};

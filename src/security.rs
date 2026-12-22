@@ -354,19 +354,7 @@ pub mod private_fs {
     /// # Errors
     ///
     /// Returns the underlying I/O error if the file cannot be opened.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use helix_trainer::security::private_fs;
-    /// use std::io::Write;
-    ///
-    /// let path = std::env::temp_dir().join("helix-trainer-doc.jsonl");
-    /// private_fs::open_append_file(&path)?.write_all(b"{}\n")?;
-    /// # std::fs::remove_file(path)?;
-    /// # Ok::<(), std::io::Error>(())
-    /// ```
-    pub fn open_append_file(path: &Path) -> io::Result<fs::File> {
+    pub(crate) fn open_append_file(path: &Path) -> io::Result<fs::File> {
         let mut options = fs::OpenOptions::new();
         options.read(true).append(true).create(true);
         private_options(&mut options).open(path)

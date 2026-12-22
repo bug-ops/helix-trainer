@@ -503,3 +503,64 @@ fn closest_pair_walks_a_long_run_of_siblings_in_linear_time() {
     }
     assert!(started.elapsed() < std::time::Duration::from_secs(30));
 }
+
+/// Quotes on two lines of a fence, recorded from `hx` 25.07.1
+#[test]
+fn quotes_of_two_fenced_lines_pair_for_mm_only() {
+    // A Markdown fence without a grammar.
+    let apostrophe = "```\ndon't\nfoo 'x' y\n```\n";
+    // On a quote there is no pair, so `d` takes the quote alone.
+    for command in ["mim", "mam"] {
+        let keys = ["j", "j", "gh", "4l", command];
+        let edited = pair_edit(Language::Md, apostrophe, &keys, "d");
+        assert_eq!(
+            edited,
+            Some(apostrophe.replacen("'x", "x", 1)),
+            "`{command}`"
+        );
+    }
+    for keys in [&["j", "j", "gh", "4l"][..], &["j", "gh", "3l"]] {
+        assert_eq!(pair_edit(Language::Md, apostrophe, keys, "mdm"), None);
+    }
+    // Rust code, where a comment or a char literal opens no string.
+    let comment = "/// ```\n/// // say \"\n/// let s = \"x\";\n/// ```\nfn f() {}\n";
+    let literal = "/// ```\n/// let q = '\"';\n/// let s = \"x\";\n/// ```\nfn f() {}\n";
+    for text in [comment, literal] {
+        let edited = pair_edit(Language::Rs, text, &["j", "j", "gh", "12l"], "mdm");
+        assert_eq!(edited, Some(text.replacen("\"x\"", "x", 1)), "{text:?}");
+    }
+    let ticks = "```\na ` b\nc `d` e\n```\n";
+    for (text, keys, expected) in [
+        (
+            apostrophe,
+            &["j", "j", "gh", "6l"][..],
+            apostrophe.replacen("'x", "@x", 1),
+        ),
+        (
+            apostrophe,
+            &["j", "j", "gh", "4l"],
+            apostrophe.replacen("n't", "n@t", 1),
+        ),
+        (
+            ticks,
+            &["j", "j", "gh", "4l"],
+            ticks.replacen("`d", "@d", 1),
+        ),
+        // A quote alone on its line goes on to the next one.
+        (
+            "```\nS<'a>\nc = 'x'\n```\n",
+            &["j", "gh", "2l"],
+            "```\nS<'a>\nc = @x'\n```\n".into(),
+        ),
+    ] {
+        let mut sim = AnyModeSimulator::new(text.to_string()).with_language(Language::Md);
+        for key in keys.iter().copied().chain(["mm", "c", "@", CMD_ESCAPE]) {
+            sim.execute_command(key).unwrap();
+        }
+        assert_eq!(
+            sim.display().content(),
+            expected,
+            "`mm` on {text:?} {keys:?}"
+        );
+    }
+}

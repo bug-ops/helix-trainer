@@ -18,7 +18,7 @@ use std::num::NonZeroUsize;
 use helix_core::match_brackets::{BRACKETS, find_matching_bracket_plaintext};
 use helix_core::{Range, Rope};
 
-use crate::helix::language::{LanguageRules, PairSyntax};
+use crate::helix::language::{Language, LanguageRules, PairSyntax};
 use crate::helix::newline_indent::lexer::{Kind, Lexed, Span};
 
 /// `()`, `{}`, `[]` and `<>`; [`BRACKETS`] continues with the typographic and
@@ -30,8 +30,8 @@ const PROSE_QUOTES: &[char] = &['"', '\'', '`'];
 /// Backticks pair in Markdown, not in a code comment
 const COMMENT_QUOTES: &[char] = &['"', '\''];
 
-/// Lifetimes and char literals of fenced Rust code have no quote pair
-const RUST_FENCE_QUOTES: &[char] = &['"', '`'];
+/// Fenced Rust code takes its string quotes from its lexer
+const RUST_FENCE_QUOTES: &[char] = &['`'];
 
 /// ASCII punctuation the Markdown grammar of `hx` reads as part of a word
 const WORD_PUNCTUATION: &[char] = &['$', '*', '_', '~'];
@@ -120,14 +120,8 @@ impl Fence {
     /// The fence `line` is, if it is one; a doc comment of `region`
     /// [`Region::Doc`] takes code of no named language for Rust
     fn of(line: &[char], region: Region) -> Option<Self> {
-        let indent = line.iter().take_while(|ch| ch.is_whitespace()).count();
-        let rest = &line[indent..];
-        let &mark = rest.first().filter(|&&ch| matches!(ch, '`' | '~'))?;
-        let length = rest.iter().take_while(|&&ch| ch == mark).count();
-        if length < 3 {
-            return None;
-        }
-        let info: String = rest[length..].iter().collect();
+        let (mark, info) = Self::split(line)?;
+        let info: String = info.iter().collect();
         let language = info.trim().split([',', ' ']).next().unwrap_or_default();
         let code = match language {
             "rust" | "rs" => FencedCode::Rust,
@@ -141,6 +135,15 @@ impl Fence {
             _ => FencedCode::Other,
         };
         Some(Self { mark, code })
+    }
+
+    /// The mark of the fence `line` is and what follows it
+    fn split(line: &[char]) -> Option<(char, &[char])> {
+        let indent = line.iter().take_while(|ch| ch.is_whitespace()).count();
+        let rest = &line[indent..];
+        let &mark = rest.first().filter(|&&ch| matches!(ch, '`' | '~'))?;
+        let length = rest.iter().take_while(|&&ch| ch == mark).count();
+        (length >= 3).then(|| (mark, &rest[length..]))
     }
 }
 
@@ -346,6 +349,10 @@ impl PairIndex {
 
     /// The `count`th pair around `range`, innermost first, opener first
     pub(crate) fn enclosing(&self, range: Range, count: NonZeroUsize) -> Option<(usize, usize)> {
+        // From a quote of a fence without a grammar `hx` finds no pair.
+        if range.len() == 1 && self.plain_fence_quote(range.from()).is_some() {
+            return None;
+        }
         // `hx` searches from the position after the range, not its last character.
         let to = range.to();
         let region = match self.region_at(to) {
@@ -595,12 +602,59 @@ impl PairIndex {
     /// it, else in Rust the `]` of the index the name under it starts, else the
     /// closer of the enclosing pair
     pub(crate) fn matching(&self, pos: usize) -> Option<usize> {
-        self.partners
-            .get(&pos)
-            .copied()
+        // `hx` matches such a quote with its siblings, the earlier ones first.
+        let (before, after) = self.sibling_quotes(pos);
+        before
+            .or_else(|| self.partners.get(&pos).copied())
+            .or(after)
             .or_else(|| self.text_partner(pos))
             .or_else(|| self.indexed_closer(pos))
             .or_else(|| self.closer_around(pos))
+    }
+
+    /// The fenced block without a grammar that has a quote at `pos`, with the
+    /// index of its line and the quote
+    fn plain_fence_quote(&self, pos: usize) -> Option<(&Block, usize, char)> {
+        let quote = *self.chars.get(pos).filter(|ch| PROSE_QUOTES.contains(ch))?;
+        let started = self.blocks.partition_point(|block| block.start <= pos);
+        let block = self.blocks[..started].last().filter(
+            |block| matches!(block.fence, Some(fence) if fence.code == FencedCode::Other),
+        )?;
+        let lines = block.lines.partition_point(|line| line.start <= pos);
+        let line = lines.checked_sub(1)?;
+        self.content(block, &block.lines[line..lines])
+            .any(|at| at == pos)
+            .then_some((block, line, quote))
+    }
+
+    /// The nearest same quote before and after the one at `pos`, on any line of
+    /// its fenced block without a grammar
+    fn sibling_quotes(&self, pos: usize) -> (Option<usize>, Option<usize>) {
+        let Some((block, line, quote)) = self.plain_fence_quote(pos) else {
+            return (None, None);
+        };
+        let same = |&at: &usize| self.chars[at] == quote;
+        let before = self.content(block, &block.lines[..=line]).rev();
+        let after = self.content(block, &block.lines[line..]);
+        (
+            before.skip_while(|&at| at >= pos).find(same),
+            after.skip_while(|&at| at <= pos).find(same),
+        )
+    }
+
+    /// The positions of `lines` of `block`, without its fences, which pair with
+    /// nothing
+    fn content<'a>(
+        &'a self,
+        block: &Block,
+        lines: &'a [std::ops::Range<usize>],
+    ) -> impl DoubleEndedIterator<Item = usize> + 'a {
+        let mark = block.fence.map(|fence| fence.mark);
+        let kept = lines.iter().filter(move |line| {
+            let fence = Fence::split(&self.chars[(*line).clone()]);
+            mark.is_none_or(|mark| fence.is_none_or(|(other, _)| other != mark))
+        });
+        kept.cloned().flatten()
     }
 
     /// The closer `mm` goes to from a cursor on neither a bracket nor a quote
@@ -752,20 +806,50 @@ impl PairIndex {
         }
         for at in first..self.blocks.len() {
             let block = &self.blocks[at];
-            let mark = block.fence.map(|fence| fence.mark);
-            let quotes = match block.fence.map(|fence| fence.code) {
-                Some(FencedCode::Rust) => RUST_FENCE_QUOTES,
-                Some(FencedCode::Other) | None => PROSE_QUOTES,
-            };
-            // The fences themselves pair with nothing.
-            let lines = block.lines.iter().filter(|line| {
-                let fence = Fence::of(&self.chars[(*line).clone()], region);
-                mark.is_none_or(|mark| fence.is_none_or(|fence| fence.mark != mark))
+            let code = block.fence.map(|fence| fence.code);
+            let mut text: Vec<usize> = self.content(block, &block.lines).collect();
+            match code {
+                None => {
+                    // Without the line breaks, quotes pair across the lines of a block.
+                    text.retain(|&at| self.chars[at] != '\n');
+                    self.scan_prose(text, region, PROSE_QUOTES);
+                }
+                // Fenced code pairs its quotes line by line.
+                Some(FencedCode::Other) => self.scan_prose(text, region, PROSE_QUOTES),
+                Some(FencedCode::Rust) => {
+                    self.scan_prose(text.iter().copied(), region, RUST_FENCE_QUOTES);
+                    self.scan_strings(&text, region);
+                }
+            }
+        }
+    }
+
+    /// Pair the quotes of the string literals of the Rust code at `positions`
+    fn scan_strings(&mut self, positions: &[usize], region: Region) {
+        let language = Language::Rs.rules();
+        let Some(rules) = &language.newline else {
+            return;
+        };
+        let code: String = positions.iter().map(|&at| self.chars[at]).collect();
+        let lexed = Lexed::new(&Rope::from_str(&code), language, rules);
+        for span in lexed.spans().iter().filter(|span| span.kind == Kind::Str) {
+            let (open, close) = (positions[span.start], positions[span.end - 1]);
+            self.push_string(open, close, rules.string_quotes, region);
+        }
+    }
+
+    /// Pair the ends of a literal that are quotes of `quotes`: raw strings,
+    /// char literals and lifetimes have no quote pair
+    fn push_string(&mut self, open: usize, close: usize, quotes: &[char], region: Region) {
+        if close > open
+            && quotes.contains(&self.chars[open])
+            && self.chars[close] == self.chars[open]
+        {
+            self.pairs.push(Pair {
+                open,
+                close,
+                region,
             });
-            let text = lines.cloned().flatten();
-            // Without the line breaks, quotes pair across the lines of a block.
-            let text: Vec<usize> = text.filter(|&at| self.chars[at] != '\n').collect();
-            self.scan_prose(text, region, quotes);
         }
     }
 
@@ -853,19 +937,8 @@ impl PairIndex {
                 }
                 self.comments.push(comment);
             }
-            // Raw strings, char literals and lifetimes have no quote pair.
             Kind::Str => {
-                let (open, close) = (span.start, span.end - 1);
-                if close > open
-                    && string_quotes.contains(&self.chars[open])
-                    && self.chars[close] == self.chars[open]
-                {
-                    self.pairs.push(Pair {
-                        open,
-                        close,
-                        region: Region::Code,
-                    });
-                }
+                self.push_string(span.start, span.end - 1, string_quotes, Region::Code);
             }
             Kind::Code => {}
         }

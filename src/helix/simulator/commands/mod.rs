@@ -16,6 +16,7 @@ use crate::grammar::find::{FindDirection, FindKind};
 use crate::helix::InsertInput;
 use crate::helix::RecordedAction;
 use crate::helix::error::SimulatorError;
+use crate::helix::macro_recorder::check_replay_budget;
 use crate::helix::normal_command::{
     MacroOp, NormalCommand, PromptKind, RegisterOp, SurroundOp, TextObjectScope,
 };
@@ -291,11 +292,11 @@ fn run_normal(
                 repeat_times(*count, || sim.execute_repeat())
             });
         }
-        NormalCommand::Macro(MacroOp::ToggleRecording) => {
-            normal_sim.toggle_macro_recording();
-            return (Ok(()), AnyModeSimulator::Normal(normal_sim));
+        NormalCommand::Macro(MacroOp::ToggleRecording { register }) => {
+            let result = normal_sim.toggle_macro_recording(*register);
+            return (result, AnyModeSimulator::Normal(normal_sim));
         }
-        NormalCommand::Macro(MacroOp::Replay { count }) => {
+        NormalCommand::Macro(MacroOp::Replay { register, count }) => {
             // `q` while recording is a no-op, not a replay: the recording tap
             // below is skipped while `execute_macro_replay` sets
             // `is_replaying`, so replayed effects would apply to the document
@@ -306,12 +307,18 @@ fn run_normal(
             if normal_sim.is_recording_macro() {
                 return (Ok(()), AnyModeSimulator::Normal(normal_sim));
             }
+            // Read once, so every repetition runs what the key press found.
+            let actions = normal_sim
+                .registers
+                .get_macro(*register)
+                .unwrap_or_default()
+                .to_vec();
             // Checked once for the whole key press, so a refusal changes nothing.
-            if let Err(error) = normal_sim.macro_recorder.check_replay_budget(*count) {
+            if let Err(error) = check_replay_budget(actions.len(), *count) {
                 return (Err(error), AnyModeSimulator::Normal(normal_sim));
             }
             return on_any_mode(normal_sim, |sim| {
-                repeat_times(*count, || sim.execute_macro_replay())
+                repeat_times(*count, || sim.execute_macro_replay(&actions))
             });
         }
         NormalCommand::Registered {

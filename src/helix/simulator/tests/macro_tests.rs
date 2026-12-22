@@ -8,6 +8,7 @@
 use crate::grammar::commands::*;
 use crate::helix::error::SimulatorError;
 use crate::helix::simulator::AnyModeSimulator;
+use std::assert_matches;
 
 #[test]
 fn test_macro_toggle_recording_state() {
@@ -260,4 +261,69 @@ fn the_budget_counts_what_a_dot_repeat_ran_while_recording() {
     let mut sim = with_macro("", &["i", "x", CMD_ESCAPE, "99."]);
 
     assert_over_budget(&mut sim, "34q");
+}
+
+#[test]
+fn each_register_keeps_its_own_macro_and_at_is_the_bare_one() {
+    let mut sim = AnyModeSimulator::new("abcdefgh".to_owned());
+    for key in ["\"aQ", CMD_DELETE_SELECTION, "Q", "Q", "l", "Q"] {
+        sim.execute_command(key).unwrap();
+    }
+    assert_eq!(sim.display().content(), "bcdefgh");
+
+    sim.execute_command("\"aq").unwrap();
+    assert_eq!(sim.display().content(), "bdefgh");
+    sim.execute_command("\"@q").unwrap();
+    sim.execute_command("\"a2q").unwrap();
+    assert_eq!(sim.display().content(), "bdgh");
+}
+
+#[test]
+fn a_register_holds_text_or_a_macro_and_the_last_write_wins() {
+    let mut sim = with_macro("abc", &[CMD_MOVE_RIGHT]);
+    let before = sim.to_snapshot();
+
+    sim.execute_command("\"@p").unwrap();
+    assert_eq!(sim.to_snapshot(), before);
+
+    sim.execute_command("\"@y").unwrap();
+    let before = sim.to_snapshot();
+    sim.execute_command(CMD_REPLAY_MACRO).unwrap();
+    assert_eq!(sim.to_snapshot(), before);
+}
+
+#[test]
+fn a_recording_stops_into_the_register_it_started_in() {
+    let mut sim = AnyModeSimulator::new("abc".to_owned());
+    for key in ["\"aQ", CMD_DELETE_SELECTION, "\"bQ", "\"bq"] {
+        sim.execute_command(key).unwrap();
+    }
+    assert!(!sim.is_recording_macro());
+    assert_eq!(sim.display().content(), "bc");
+
+    sim.execute_command("\"aq").unwrap();
+    assert_eq!(sim.display().content(), "c");
+}
+
+#[test]
+fn a_read_only_register_cannot_be_recorded_into() {
+    let mut sim = AnyModeSimulator::new("abc".to_owned());
+
+    assert_matches!(
+        sim.execute_command("\"%Q"),
+        Err(SimulatorError::ReadOnlyRegister { .. })
+    );
+
+    assert!(!sim.is_recording_macro());
+}
+
+#[test]
+fn a_counted_named_replay_is_held_to_the_budget() {
+    let mut sim = AnyModeSimulator::new(String::new());
+    let keys = ["i", "x", CMD_ESCAPE, "l"].repeat(5);
+    for key in ["\"aQ"].iter().chain(&keys).chain(&["Q"]) {
+        sim.execute_command(key).unwrap();
+    }
+
+    assert_over_budget(&mut sim, "\"a501q");
 }

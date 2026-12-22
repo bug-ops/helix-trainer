@@ -89,6 +89,9 @@ impl Register {
     ///
     /// An ordinary named register, so `"/y` and `"/p` work on it too.
     pub const SEARCH: Self = Self::Named(NamedRegister('/'));
+
+    /// `@`: where `Q` records and `q` replays when no register is named.
+    pub const MACRO: Self = Self::Named(NamedRegister('@'));
 }
 
 impl WriteTarget {

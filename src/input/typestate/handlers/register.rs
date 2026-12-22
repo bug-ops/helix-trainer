@@ -3,12 +3,12 @@
 //! Handles input after the `"` prefix for named-register-scoped clipboard
 //! operations:
 //! - `"` - select a register (waiting for the register character)
-//! - `"{register}` - register selected (waiting for y/p/P/R/d/c)
+//! - `"{register}` - register selected (waiting for y/p/P/R/d/c or a macro key Q/q)
 //! - `"{register}{count}` - a count for that command, as in `"a2p`
 //!
-//! Register scope is deliberately limited to the six commands that can be
+//! Register scope is deliberately limited to the commands that can be
 //! targeted at a *named* register via this `"<reg>` prefix (`y`, `p`, `P`,
-//! `R`, `d`, `c`); any other key cancels rather than executing a bare
+//! `R`, `d`, `c`, `Q`, `q`); any other key cancels rather than executing a bare
 //! command, keeping `"<reg><op>` an atomic 3-key sequence with no partial
 //! side effects. `d` and `c` also read/write the *default* (unnamed)
 //! register directly when invoked bare; routing them through this prefix
@@ -24,7 +24,7 @@ use super::{
     InputHandler, KeyHandler,
     count::{append_digit, count_from_digit, with_pending_count},
 };
-use crate::helix::normal_command::{NormalCommand, RegisterOp};
+use crate::helix::normal_command::{MacroOp, NormalCommand, RegisterOp};
 use crate::helix::register::Register;
 use crate::helix::simulator::InsertEntryCommand;
 use crate::input::typestate::{
@@ -83,7 +83,16 @@ impl InputHandler<RegisterOpPending> for KeyHandler {
                     count: Some(count),
                 });
             }
-            // Only y/p/P/R/d/c are register-scoped in this trainer
+            // Only y/p/P/R/d/c and the macro keys are register-scoped in this trainer
+            KeyCode::Char('Q') => {
+                HandlerResult::Execute(NormalCommand::Macro(MacroOp::ToggleRecording {
+                    register: state.register,
+                }))
+            }
+            KeyCode::Char('q') => HandlerResult::Execute(NormalCommand::Macro(MacroOp::Replay {
+                register: state.register,
+                count: None,
+            })),
             KeyCode::Char('c') => {
                 HandlerResult::Execute(NormalCommand::InsertEntry(InsertEntryCommand::Change {
                     register: state.register,
@@ -194,6 +203,26 @@ mod tests {
         assert_eq!(
             KeyHandler::handle_key(&state, key('c')),
             HandlerResult::Execute(normal("\"_c"))
+        );
+    }
+
+    #[test]
+    fn register_op_pending_accepts_the_macro_keys_with_a_count() {
+        let state = RegisterOpPending {
+            register: Register::from('a'),
+            count: None,
+        };
+        assert_eq!(
+            KeyHandler::handle_key(&state, key('Q')),
+            HandlerResult::Execute(normal("\"aQ"))
+        );
+        let counted = RegisterOpPending {
+            register: Register::from('a'),
+            count: NonZeroUsize::new(3),
+        };
+        assert_eq!(
+            KeyHandler::handle_key(&counted, key('q')),
+            HandlerResult::Execute(normal("\"a3q"))
         );
     }
 

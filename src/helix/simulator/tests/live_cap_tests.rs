@@ -15,7 +15,7 @@ struct State {
     history: usize,
     redo: usize,
     register: Option<Vec<String>>,
-    recorded: Vec<RecordedAction>,
+    recorded: Option<Vec<RecordedAction>>,
 }
 
 fn state(sim: &AnyModeSimulator) -> State {
@@ -31,7 +31,10 @@ fn state(sim: &AnyModeSimulator) -> State {
             .registers
             .get_values(Register::Unnamed)
             .map(<[String]>::to_vec),
-        recorded: sim.macro_recorder.stored().to_vec(),
+        recorded: sim
+            .registers
+            .get_macro(Register::MACRO)
+            .map(<[RecordedAction]>::to_vec),
     }
 }
 

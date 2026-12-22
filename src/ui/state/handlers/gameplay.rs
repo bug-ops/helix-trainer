@@ -174,9 +174,70 @@ fn apply_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::quests::{QuestLoader, QuestSpec};
     use crate::game::GameSession;
-    use crate::testing::{default_test_scenario, empty_test_app_state};
+    use crate::gamification::{Quest, QuestTracker};
+    use crate::helix::ModeKind;
+    use crate::helix::normal_command::NormalCommand;
+    use crate::input::keymap::GameplayKey;
+    use crate::input::typestate::InputStateMachine;
+    use crate::learning::ProgressTracker;
+    use crate::testing::{default_test_scenario, empty_test_app_state, keys};
     use crate::ui::state::TaskData;
+
+    /// The command the input layer emits when the keys of `typed` are pressed one by one.
+    fn emitted(typed: &str) -> Option<NormalCommand> {
+        let mut input = InputStateMachine::new();
+        let mut last = Resolution::Discarded;
+        for ch in typed.chars() {
+            let key = GameplayKey::Keys(keys(&ch.to_string()));
+            last = resolve_keys(&mut input, ModeKind::Normal, &key);
+        }
+        match last {
+            Resolution::Execute { command, .. } => Some(command),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn every_embedded_practice_quest_is_advanced_by_typed_keys() {
+        let templates = QuestLoader::new()
+            .load_from_embedded("en")
+            .expect("embedded quests");
+        for template in &templates {
+            let QuestSpec::CommandPractice { command, .. } = &template.spec else {
+                continue;
+            };
+            let typed = match command.as_str() {
+                "ms" => "ms(",
+                "md" => "md(",
+                "mr" => "mr([",
+                "r" => "rx",
+                other => other,
+            };
+            let executed = emitted(typed)
+                .and_then(|command| quest_command(&command))
+                .unwrap_or_else(|| panic!("{}: typing '{typed}' emits no command", template.id));
+            let mut quests = [Quest::from(template)];
+            drop(QuestTracker::update_command_progress(
+                &mut quests,
+                &executed,
+            ));
+            assert_eq!(
+                quests[0].quest_type().current(),
+                1,
+                "{}: '{typed}' does not advance '{command}'",
+                template.id
+            );
+        }
+    }
+
+    #[test]
+    fn no_typed_keys_emit_a_bare_goto_line() {
+        assert_eq!(emitted("G"), None);
+        let counted = emitted("3G").and_then(|command| quest_command(&command));
+        assert_eq!(counted, Some(crate::testing::ncmd("3G")));
+    }
 
     fn task_state() -> AppState {
         let mut state = empty_test_app_state();

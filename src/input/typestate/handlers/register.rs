@@ -15,6 +15,8 @@
 //! ([`Register::Blackhole`]) is reached, since it can't be addressed as the
 //! default register.
 
+use std::num::NonZeroUsize;
+
 use crossterm::event::{KeyCode, KeyEvent};
 
 use super::{InputHandler, KeyHandler};
@@ -69,6 +71,7 @@ impl InputHandler<RegisterOpPending> for KeyHandler {
             KeyCode::Char('c') => {
                 HandlerResult::Execute(NormalCommand::InsertEntry(InsertEntryCommand::Change {
                     register: state.register,
+                    count: NonZeroUsize::MIN,
                 }))
             }
             KeyCode::Char(op) if let Some(op) = RegisterOp::from_key(op) => {

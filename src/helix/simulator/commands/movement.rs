@@ -2,18 +2,15 @@
 
 use crate::grammar::find::{FindDirection, FindKind};
 use crate::helix::error::SimulatorError;
+use crate::helix::simulator::pairs::PairIndex;
 use crate::helix::simulator::{EditorMode, HelixSimulator};
 use helix_core::{
     Range, RopeSlice, Selection,
     doc_formatter::TextFormat,
     graphemes::prev_grapheme_boundary,
     line_ending::line_end_char_index,
-    match_brackets::{
-        find_matching_bracket_plaintext, get_pair, is_close_bracket, is_open_bracket,
-    },
     movement::{self, Direction, Movement},
     search::{find_nth_next, find_nth_prev},
-    surround::find_nth_pairs_pos,
     text_annotations::TextAnnotations,
 };
 use std::num::NonZeroUsize;
@@ -103,6 +100,16 @@ pub(super) fn move_vertically_all<M: EditorMode>(
     });
 }
 
+/// The movement of a vertical motion in the current mode: hx extends natively,
+/// which keeps the column and never selects the empty line after the final break
+pub(super) fn vertical_movement<M: EditorMode>(sim: &HelixSimulator<M>) -> Movement {
+    if sim.select_mode {
+        Movement::Extend
+    } else {
+        Movement::Move
+    }
+}
+
 /// Move down by count lines
 ///
 /// # Errors
@@ -113,7 +120,8 @@ pub fn move_down<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: usize,
 ) -> Result<(), SimulatorError> {
-    move_vertically_all(sim, Direction::Forward, count, Movement::Move);
+    let movement = vertical_movement(sim);
+    move_vertically_all(sim, Direction::Forward, count, movement);
     Ok(())
 }
 
@@ -127,8 +135,25 @@ pub fn move_up<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: usize,
 ) -> Result<(), SimulatorError> {
-    move_vertically_all(sim, Direction::Backward, count, Movement::Move);
+    let movement = vertical_movement(sim);
+    move_vertically_all(sim, Direction::Backward, count, movement);
     Ok(())
+}
+
+/// A helix-core word motion
+type WordMotion = fn(RopeSlice, Range, usize) -> Range;
+
+/// Move every range with the word `motion`
+///
+/// `hx` cursors are one grapheme wide, which is what stops a motion on the last
+/// character; a point cursor the motion does not move stays a point.
+fn move_words<M: EditorMode>(sim: &mut HelixSimulator<M>, count: usize, motion: WordMotion) {
+    let slice = sim.doc.slice(..);
+    sim.selection = sim.selection.clone().transform(|range| {
+        let widened = range.min_width_1(slice);
+        let moved = motion(slice, widened, count);
+        if moved == widened { range } else { moved }
+    });
 }
 
 /// Move to start of next word
@@ -138,13 +163,7 @@ pub fn move_up<M: EditorMode>(
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
 /// with the fallible commands that share the registry's function type.
 pub fn move_next_word_start(sim: &mut HelixSimulator, count: usize) -> Result<(), SimulatorError> {
-    let slice = sim.doc.slice(..);
-    let new_selection = sim
-        .selection
-        .clone()
-        .transform(|range| movement::move_next_word_start(slice, range, count));
-
-    sim.selection = new_selection;
+    move_words(sim, count, movement::move_next_word_start);
     Ok(())
 }
 
@@ -155,13 +174,7 @@ pub fn move_next_word_start(sim: &mut HelixSimulator, count: usize) -> Result<()
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
 /// with the fallible commands that share the registry's function type.
 pub fn move_prev_word_start(sim: &mut HelixSimulator, count: usize) -> Result<(), SimulatorError> {
-    let slice = sim.doc.slice(..);
-    let new_selection = sim
-        .selection
-        .clone()
-        .transform(|range| movement::move_prev_word_start(slice, range, count));
-
-    sim.selection = new_selection;
+    move_words(sim, count, movement::move_prev_word_start);
     Ok(())
 }
 
@@ -175,13 +188,7 @@ pub fn move_next_word_end<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: usize,
 ) -> Result<(), SimulatorError> {
-    let slice = sim.doc.slice(..);
-    let new_selection = sim
-        .selection
-        .clone()
-        .transform(|range| movement::move_next_word_end(slice, range, count));
-
-    sim.selection = new_selection;
+    move_words(sim, count, movement::move_next_word_end);
     Ok(())
 }
 
@@ -195,13 +202,7 @@ pub fn move_next_long_word_start<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: usize,
 ) -> Result<(), SimulatorError> {
-    let slice = sim.doc.slice(..);
-    let new_selection = sim
-        .selection
-        .clone()
-        .transform(|range| movement::move_next_long_word_start(slice, range, count));
-
-    sim.selection = new_selection;
+    move_words(sim, count, movement::move_next_long_word_start);
     Ok(())
 }
 
@@ -215,13 +216,7 @@ pub fn move_prev_long_word_start<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: usize,
 ) -> Result<(), SimulatorError> {
-    let slice = sim.doc.slice(..);
-    let new_selection = sim
-        .selection
-        .clone()
-        .transform(|range| movement::move_prev_long_word_start(slice, range, count));
-
-    sim.selection = new_selection;
+    move_words(sim, count, movement::move_prev_long_word_start);
     Ok(())
 }
 
@@ -235,13 +230,7 @@ pub fn move_next_long_word_end<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: usize,
 ) -> Result<(), SimulatorError> {
-    let slice = sim.doc.slice(..);
-    let new_selection = sim
-        .selection
-        .clone()
-        .transform(|range| movement::move_next_long_word_end(slice, range, count));
-
-    sim.selection = new_selection;
+    move_words(sim, count, movement::move_next_long_word_end);
     Ok(())
 }
 
@@ -493,50 +482,25 @@ pub fn goto_last_line<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), 
     Ok(())
 }
 
-/// The closing `)`, `]` or `}` of the innermost pair around `pos`.
-///
-/// One outward scan: asking helix-core for the nth closest pair restarts it for every
-/// enclosing `<>` or typographic pair, which is quadratic when they nest deeply.
-fn enclosing_close(slice: RopeSlice, pos: usize) -> Option<usize> {
-    let mut inner_openers = Vec::new();
-    slice.chars_at(pos).enumerate().find_map(|(offset, ch)| {
-        if is_open_bracket(ch) {
-            inner_openers.push(ch);
-        } else if is_close_bracket(ch) {
-            if inner_openers.last() == Some(&get_pair(ch).0) {
-                inner_openers.pop();
-            } else if matches!(ch, ')' | ']' | '}') {
-                let close = pos + offset;
-                let (open, _) = find_nth_pairs_pos(slice, ch, Range::point(close), 1).ok()?;
-                // `+ 1` as helix-core's closest-pair search, which differs only for mismatched pairs.
-                return (open <= pos + 1).then_some(close);
-            }
-        }
-        None
-    })
-}
-
-/// Match brackets - jump to the bracket matching the one under each range's
-/// block cursor (Helix 'mm' command)
+/// Match brackets - jump to the bracket or quote matching the one under each
+/// range's block cursor (Helix 'mm' command)
 ///
 /// The bracket is the character under the head's block cursor, so for a
 /// forward selection that is its last selected character. A range with no
 /// matched bracket there moves to the closing bracket of the enclosing pair, and
-/// one outside every pair stays.
-///
-/// The lookup is plaintext, where hx reads the syntax tree: hx also pairs quotes
-/// and generic `<>`, and skips brackets inside strings.
+/// one outside every pair stays. Which characters pair follows the document
+/// language, emulating the syntax tree of `hx`: see the `pairs` module.
 ///
 /// # Errors
 ///
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
 /// with the fallible commands that share the registry's function type.
 pub fn match_brackets<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
+    let index = PairIndex::new(&sim.doc, sim.language);
     let slice = sim.doc.slice(..);
     sim.selection = sim.selection.clone().transform(|range| {
-        let pos = range.cursor(slice);
-        find_matching_bracket_plaintext(slice, pos)
-            .or_else(|| enclosing_close(slice, pos))
+        index
+            .matching(range.cursor(slice))
             .map_or(range, Range::point)
     });
     Ok(())

@@ -33,7 +33,7 @@ pub mod simulator;
 
 pub use indent::{IndentUnit, TabWidth};
 pub use insert_input::InsertInput;
-pub use language::{Language, LanguageRules, SmartTab};
+pub use language::{Language, LanguageRules, PairSyntax, SmartTab};
 pub use position::{CursorRange, Pos};
 pub use recorded_action::RecordedAction;
 pub use register::{NamedRegister, ReadOnlyRegister, Register};

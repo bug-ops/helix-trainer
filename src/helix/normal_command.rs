@@ -362,6 +362,9 @@ impl NormalCommand {
     /// ```
     #[must_use]
     pub fn with_count(self, count: NonZeroUsize) -> Self {
+        if let Self::InsertEntry(entry) = self {
+            return Self::InsertEntry(entry.with_count(count));
+        }
         let count = Some(count);
         match self {
             Self::Registered { command, .. } if command.key() == CMD_GOTO_FILE_START => {
@@ -385,12 +388,6 @@ impl NormalCommand {
             }
             Self::Repeat { .. } => Self::Repeat { count },
             Self::Macro(MacroOp::Replay { .. }) => Self::Macro(MacroOp::Replay { count }),
-            Self::InsertEntry(InsertEntryCommand::OpenBelow { .. }) if let Some(count) = count => {
-                Self::InsertEntry(InsertEntryCommand::OpenBelow { count })
-            }
-            Self::InsertEntry(InsertEntryCommand::OpenAbove { .. }) if let Some(count) = count => {
-                Self::InsertEntry(InsertEntryCommand::OpenAbove { count })
-            }
             other @ (Self::InsertEntry(_)
             | Self::Macro(MacroOp::ToggleRecording)
             | Self::Replace(_)
@@ -497,11 +494,8 @@ impl NormalCommand {
                 SurroundOp::Delete { count, .. } | SurroundOp::Replace { count, .. },
             )
             | Self::TextObject { count, .. } => *count,
-            Self::InsertEntry(
-                InsertEntryCommand::OpenBelow { count } | InsertEntryCommand::OpenAbove { count },
-            ) => Some(*count),
-            Self::InsertEntry(_)
-            | Self::Macro(MacroOp::ToggleRecording)
+            Self::InsertEntry(entry) => entry.count(),
+            Self::Macro(MacroOp::ToggleRecording)
             | Self::Replace(_)
             | Self::Surround(SurroundOp::Add(_))
             | Self::Register { .. }
@@ -675,13 +669,15 @@ fn insert_entry_keys(entry: InsertEntryCommand) -> Vec<KeyEvent> {
         InsertEntryCommand::OpenAbove { count } if count == NonZeroUsize::MIN => vec![plain('O')],
         InsertEntryCommand::Change {
             register: Register::Unnamed,
-        } => vec![plain('c')],
-        InsertEntryCommand::Change { register } => {
+            count,
+        } if count == NonZeroUsize::MIN => vec![plain('c')],
+        InsertEntryCommand::Change { register, count } if count == NonZeroUsize::MIN => {
             vec![plain('"'), plain(register.name()), plain('c')]
         }
         InsertEntryCommand::OpenBelow { .. }
         | InsertEntryCommand::OpenAbove { .. }
-        | InsertEntryCommand::ChangeNoYank => Vec::new(),
+        | InsertEntryCommand::Change { .. }
+        | InsertEntryCommand::ChangeNoYank { .. } => Vec::new(),
     }
 }
 
@@ -1032,17 +1028,19 @@ mod tests {
             InsertEntryCommand::Append,
             InsertEntryCommand::InsertLineStart,
             InsertEntryCommand::AppendLineEnd,
-            InsertEntryCommand::ChangeNoYank,
-            InsertEntryCommand::Change {
-                register: Register::Unnamed,
-            },
         ] {
             all.push(NormalCommand::InsertEntry(entry));
         }
-        for register in ['_', 'a', '%'] {
-            all.push(NormalCommand::InsertEntry(InsertEntryCommand::Change {
-                register: Register::from(register),
-            }));
+        for count in [nz(1), nz(2), nz(12)] {
+            all.push(NormalCommand::InsertEntry(
+                InsertEntryCommand::ChangeNoYank { count },
+            ));
+            for register in [Register::Unnamed, '_'.into(), 'a'.into(), '%'.into()] {
+                all.push(NormalCommand::InsertEntry(InsertEntryCommand::Change {
+                    register,
+                    count,
+                }));
+            }
         }
         for ch in ['x', ' ', '\u{e9}'] {
             all.push(NormalCommand::Replace(ch));

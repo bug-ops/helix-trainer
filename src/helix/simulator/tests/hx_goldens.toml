@@ -1482,3 +1482,1682 @@ expected = """
 a
 c
 """
+
+[[case]]
+id = "multi_counted_inside_parens"
+text = "((a))\n((b))\n"
+language = "rs"
+keys = ["l", "l", "C", "2mi("]
+probe = "delete"
+expected = "()\n()\n"
+
+[[case]]
+id = "multi_counted_surround_delete"
+text = "((a)) ((b))\n"
+language = "rs"
+keys = ["x", "s a|b", "2md("]
+probe = "none"
+expected = "(a) (b)\n"
+
+[[case]]
+id = "multi_surround_delete_two_lines"
+text = "((a))\n((b))\n"
+language = "rs"
+keys = ["l", "l", "C", "md("]
+probe = "none"
+expected = "(a)\n(b)\n"
+
+[[case]]
+id = "multi_surround_delete_nested_pairs"
+text = "(a(b)c)\n"
+language = "rs"
+keys = ["x", "s a|b", "md("]
+probe = "delete"
+expected = "c\n"
+
+[[case]]
+id = "multi_inside_merges_ranges"
+text = "(a b)\n"
+language = "rs"
+keys = ["x", "s a|b", "mi("]
+probe = "delete"
+expected = "()\n"
+
+[[case]]
+id = "multi_around_merges_ranges"
+text = "(a b) c\n"
+language = "rs"
+keys = ["x", "s a|b|c", "ma("]
+probe = "delete"
+expected = " \n"
+
+[[case]]
+id = "multi_inside_keeps_a_range_without_a_pair"
+text = "(aa)\nbb\n"
+language = "rs"
+keys = ["l", "C", "mi("]
+probe = "delete"
+expected = "()\nb\n"
+
+[[case]]
+id = "multi_inside_word"
+text = "foo bar\nbaz qux\n"
+language = "rs"
+keys = ["l", "C", "miw"]
+probe = "delete"
+expected = " bar\n qux\n"
+
+[[case]]
+id = "multi_surround_delete_closest"
+text = "f(x)\ng[y]\n"
+language = "rs"
+keys = ["l", "l", "C", "mdm"]
+probe = "none"
+expected = "fx\ngy\n"
+
+[[case]]
+id = "multi_surround_replace_closest"
+text = "f(x)\ng[y]\n"
+language = "rs"
+keys = ["l", "l", "C", "mrm{"]
+probe = "none"
+expected = "f{x}\ng{y}\n"
+
+[[case]]
+id = "multi_surround_delete_in_a_macro"
+text = "(a) b\n(c) d\n"
+language = "rs"
+keys = ["l", "Q", "md(", "Q", "j", "q"]
+probe = "none"
+expected = "a b\nc d\n"
+
+[[case]]
+id = "closest_string_match"
+text = "fn f() { let s = \"abc\"; }\n"
+language = "rs"
+keys = ["fb", ";", "mm"]
+probe = "selection"
+expected = "fn f() { let s = \"abc@; }\n"
+
+[[case]]
+id = "closest_string_inside"
+text = "fn f() { let s = \"abc\"; }\n"
+language = "rs"
+keys = ["fb", ";", "mim"]
+probe = "delete"
+expected = "fn f() { let s = \"\"; }\n"
+
+[[case]]
+id = "closest_string_around"
+text = "fn f() { let s = \"abc\"; }\n"
+language = "rs"
+keys = ["fb", ";", "mam"]
+probe = "delete"
+expected = "fn f() { let s = ; }\n"
+
+[[case]]
+id = "closest_closing_quote_match"
+text = "fn f() { let s = \"abc\"; }\n"
+language = "rs"
+keys = ["f\"", ";", "f\"", ";", "mm"]
+probe = "selection"
+expected = "fn f() { let s = @abc\"; }\n"
+
+[[case]]
+id = "closest_brackets_in_a_string"
+text = "g(\"(a)\");\n"
+language = "rs"
+keys = ["fa", ";", "mm"]
+probe = "selection"
+expected = "g(\"(a)@);\n"
+
+[[case]]
+id = "closest_skips_a_string_bracket"
+text = "g(a, \")\", b);\n"
+language = "rs"
+keys = ["fa", ";", "mm"]
+probe = "selection"
+expected = "g(a, \")\", b@;\n"
+
+[[case]]
+id = "closest_comment_without_a_pair"
+text = "fn f() {\n    // a b\n}\n"
+language = "rs"
+keys = ["j", "fa", ";", "mm"]
+probe = "selection"
+expected = "fn f() {\n    // @ b\n}\n"
+
+[[case]]
+id = "closest_comment_brackets"
+text = "fn f() {\n    // (a) \"b c\"\n}\n"
+language = "rs"
+keys = ["j", "fa", ";", "mm"]
+probe = "selection"
+expected = "fn f() {\n    // (a@ \"b c\"\n}\n"
+
+[[case]]
+id = "closest_comment_quotes"
+text = "fn f() {\n    // (a) \"b c\"\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mm"]
+probe = "selection"
+expected = "fn f() {\n    // (a) \"b c@\n}\n"
+
+[[case]]
+id = "closest_skips_a_comment_bracket"
+text = "f(a /* ) */, b);\n"
+language = "rs"
+keys = ["fa", ";", "mm"]
+probe = "selection"
+expected = "f(a /* ) */, b@;\n"
+
+[[case]]
+id = "closest_raw_string_content"
+text = "f(r\"(a)\");\n"
+language = "rs"
+keys = ["fa", ";", "mm"]
+probe = "selection"
+expected = "f(r\"(a)\"@;\n"
+
+[[case]]
+id = "closest_char_literal"
+text = "f(a, '(');\n"
+language = "rs"
+keys = ["f(", ";", "f(", ";", "mm"]
+probe = "selection"
+expected = "f(a, '('@;\n"
+
+[[case]]
+id = "closest_lifetimes_do_not_pair"
+text = "fn f<'a>(x: &'a u8) {}\n"
+language = "rs"
+keys = ["fx", ";", "mm"]
+probe = "selection"
+expected = "fn f<'a>(x: &'a u8@ {}\n"
+
+[[case]]
+id = "closest_generic"
+text = "fn f(v: Vec<u8>) {}\n"
+language = "rs"
+keys = ["fu", ";", "mm"]
+probe = "selection"
+expected = "fn f(v: Vec<u8@) {}\n"
+
+[[case]]
+id = "closest_generic_turbofish"
+text = "fn f() { a::<u8>(); }\n"
+language = "rs"
+keys = ["fu", ";", "mm"]
+probe = "selection"
+expected = "fn f() { a::<u8@(); }\n"
+
+[[case]]
+id = "closest_generic_impl"
+text = "impl<T> X for Y<T> {}\n"
+language = "rs"
+keys = ["fT", ";", "mm"]
+probe = "selection"
+expected = "impl<T@ X for Y<T> {}\n"
+
+[[case]]
+id = "closest_generic_nested"
+text = "struct S { a: Vec<Vec<u16>> }\n"
+language = "rs"
+keys = ["f1", ";", "2mim"]
+probe = "delete"
+expected = "struct S { a: Vec<> }\n"
+
+[[case]]
+id = "closest_generic_closer"
+text = "fn f(v: Vec<u8>) {}\n"
+language = "rs"
+keys = ["f>", ";", "mm"]
+probe = "selection"
+expected = "fn f(v: Vec@u8>) {}\n"
+
+[[case]]
+id = "closest_generic_surround_delete"
+text = "fn f(v: Vec<u8>) {}\n"
+language = "rs"
+keys = ["fu", ";", "mdm"]
+probe = "none"
+expected = "fn f(v: Vecu8) {}\n"
+
+[[case]]
+id = "closest_qualified_path"
+text = "fn f() { <T as X>::y(); }\n"
+language = "rs"
+keys = ["fa", ";", "mm"]
+probe = "selection"
+expected = "fn f() { <T as X@::y(); }\n"
+
+[[case]]
+id = "closest_comparisons_do_not_pair"
+text = "fn f() { if a < b && c > d {} }\n"
+language = "rs"
+keys = ["fb", ";", "mm"]
+probe = "selection"
+expected = "fn f() { if a < b && c > d {} @\n"
+
+[[case]]
+id = "closest_shifts_do_not_pair"
+text = "fn f() { x(1 << 2, 8 >> 1); }\n"
+language = "rs"
+keys = ["f2", ";", "mm"]
+probe = "selection"
+expected = "fn f() { x(1 << 2, 8 >> 1@; }\n"
+
+[[case]]
+id = "closest_arrow_does_not_close"
+text = "fn f(g: fn(u8) -> u8) {}\n"
+language = "rs"
+keys = ["f>", ";", "mm"]
+probe = "selection"
+expected = "fn f(g: fn(u8) -> u8@ {}\n"
+
+[[case]]
+id = "closest_index_of_a_name"
+text = "fn f() { x[1]; }\n"
+language = "rs"
+keys = ["fx", ";", "mm"]
+probe = "selection"
+expected = "fn f() { x[1@; }\n"
+
+[[case]]
+id = "closest_index_of_a_field"
+text = "fn f() { a.x[1]; }\n"
+language = "rs"
+keys = ["fa", ";", "mm"]
+probe = "selection"
+expected = "fn f() { a.x[1@; }\n"
+
+[[case]]
+id = "closest_index_is_not_an_object"
+text = "fn f() { x[1]; }\n"
+language = "rs"
+keys = ["fx", ";", "mim"]
+probe = "delete"
+expected = "fn f() {}\n"
+
+[[case]]
+id = "closest_inside_from_a_closer"
+text = "f((a(b)c));\n"
+language = "rs"
+keys = ["fb", ";", "l", "mim"]
+probe = "delete"
+expected = "f(());\n"
+
+[[case]]
+id = "closest_markdown_parens"
+text = "see (abc)\n"
+language = "md"
+keys = ["fb", ";", "mm"]
+probe = "selection"
+expected = "see (abc@\n"
+
+[[case]]
+id = "closest_markdown_angles"
+text = "[a <b> c]\n"
+language = "md"
+keys = ["fb", ";", "mm"]
+probe = "selection"
+expected = "[a <b@ c]\n"
+
+[[case]]
+id = "closest_markdown_quotes"
+text = "say \"a b\" now\n"
+language = "md"
+keys = ["fb", ";", "mm"]
+probe = "selection"
+expected = "say \"a b@ now\n"
+
+[[case]]
+id = "closest_markdown_backticks"
+text = "it's `x` and 'y'\n"
+language = "md"
+keys = ["fx", ";", "mm"]
+probe = "selection"
+expected = "it's `x@ and 'y'\n"
+
+[[case]]
+id = "closest_python_string"
+text = "s = \"a(b\"\n"
+language = "py"
+keys = ["fa", ";", "mm"]
+probe = "selection"
+expected = "s = \"a(b@\n"
+
+[[case]]
+id = "closest_python_comment"
+text = "f(1)  # (a)\n"
+language = "py"
+keys = ["fa", ";", "mm"]
+probe = "selection"
+expected = "f(1)  # (a@\n"
+
+[[case]]
+id = "closest_outside_every_pair"
+text = "use a;\n"
+language = "rs"
+keys = ["fa", ";", "mm"]
+probe = "selection"
+expected = "use @;\n"
+
+[[case]]
+id = "closest_multiline_string"
+text = "let s = \"a\nb(c\";\n"
+language = "rs"
+keys = ["j", "fb", ";", "mm"]
+probe = "selection"
+expected = "let s = \"a\nb(c@;\n"
+
+[[case]]
+id = "change_merges_adjacent_empty_lines"
+text = "fn f() {\n\n\n}\n"
+language = "rs"
+keys = ["j", "C"]
+probe = "selection"
+expected = "fn f() {\n    @\n}\n"
+
+[[case]]
+id = "change_merges_adjacent_lines"
+text = "fn f() {\n    a;\n    b;\n}\n"
+language = "rs"
+keys = ["j", "C", "x"]
+probe = "selection"
+expected = "fn f() {\n    @\n}\n"
+
+[[case]]
+id = "end_insert_past_the_final_break"
+text = "a\n"
+language = "rs"
+keys = ["j", "i", "@", "Escape"]
+probe = "none"
+expected = "a\n@"
+
+[[case]]
+id = "end_select_past_the_final_break"
+text = "a\n"
+language = "rs"
+keys = ["j", "v"]
+probe = "delete"
+expected = "a"
+
+[[case]]
+id = "end_select_down_to_the_empty_line"
+text = "  <!-- a -->\n"
+language = "rs"
+keys = ["l", "v", "j"]
+probe = "selection"
+expected = " @<!-- a -->\n"
+
+[[case]]
+id = "end_word_stops_on_the_last_break"
+text = "\nc\n\n"
+language = "rs"
+keys = ["l", "l", "l", "w", "w"]
+probe = "selection"
+expected = "\nc\n@\n"
+
+[[case]]
+id = "end_word_end_stops_on_the_last_break"
+text = "\nc\n\n"
+language = "rs"
+keys = ["l", "l", "l", "e"]
+probe = "selection"
+expected = "\nc\n@\n"
+
+[[case]]
+id = "end_word_from_the_last_break"
+text = "ab\n"
+language = "rs"
+keys = ["l", "l", "w"]
+probe = "selection"
+expected = "ab@"
+
+[[case]]
+id = "end_select_keeps_the_column"
+text = "abcd\nx\nabcd\n"
+language = "rs"
+keys = ["l", "l", ";", "v", "j", "j"]
+probe = "selection"
+expected = "ab@d\n"
+
+[[case]]
+id = "end_word_back_at_the_start"
+text = "ab\n"
+language = "rs"
+keys = ["b"]
+probe = "selection"
+expected = "@b\n"
+
+[[case]]
+id = "change_counted_line"
+text = "a\nb\nc\n"
+language = "rs"
+keys = ["x", "2c", "@", "Escape"]
+probe = "none"
+expected = "@\n@\nb\nc\n"
+
+[[case]]
+id = "change_counted_empty_line"
+text = "a\n\nc\n"
+language = "rs"
+keys = ["j", "2c", "@", "Escape"]
+probe = "none"
+expected = "a\n@\n@\nc\n"
+
+[[case]]
+id = "change_counted_part_of_a_line"
+text = "abc\n"
+language = "rs"
+keys = ["w", "2c", "@", "Escape"]
+probe = "none"
+expected = "@\n"
+
+[[case]]
+id = "change_counted_merged_lines"
+text = "a\nb\nc\nd\n"
+language = "rs"
+keys = ["x", "C", "2c", "@", "Escape"]
+probe = "none"
+expected = "@\n@\nc\nd\n"
+
+[[case]]
+id = "change_counted_indented"
+text = "fn f() {\n    a;\n}\n"
+language = "rs"
+keys = ["j", "x", "3c", "@", "Escape"]
+probe = "none"
+expected = "fn f() {\n    @\n    @\n    @\n}\n"
+
+[[case]]
+id = "change_counted_undone"
+text = "a\nb\n"
+language = "rs"
+keys = ["x", "2c", "@", "Escape", "u"]
+probe = "none"
+expected = "a\nb\n"
+
+[[case]]
+id = "change_counted_without_text"
+text = "fn f() {\n    a;\n}\n"
+language = "rs"
+keys = ["j", "x", "2c", "Escape"]
+probe = "none"
+expected = "fn f() {\n    \n    \n}\n"
+
+[[case]]
+id = "end_select_counted_down"
+text = "a\nb\n"
+language = "rs"
+keys = ["v", "2j"]
+probe = "selection"
+expected = "@\nb\n"
+
+[[case]]
+id = "end_select_counted_down_far"
+text = "a\nb\nc\nd\n"
+language = "rs"
+keys = ["v", "9j"]
+probe = "selection"
+expected = "@\nb\nc\nd\n"
+
+[[case]]
+id = "end_select_counted_down_blank_line"
+text = "a\n\n"
+language = "rs"
+keys = ["v", "3j"]
+probe = "selection"
+expected = "@\n\n"
+
+[[case]]
+id = "end_select_counted_down_column"
+text = "ab\ncd\n"
+language = "rs"
+keys = ["l", "v", "2j"]
+probe = "selection"
+expected = "a@\ncd\n"
+
+[[case]]
+id = "end_select_counted_down_delete"
+text = "fn f() {\n    a;\n}\n"
+language = "rs"
+keys = ["j", "v", "5j"]
+probe = "delete"
+expected = "fn f() {\n   a;\n}\n"
+
+[[case]]
+id = "end_select_counted_down_within"
+text = "ab\ncd\nef\n"
+language = "rs"
+keys = ["l", "v", "2j"]
+probe = "selection"
+expected = "a@\n"
+
+[[case]]
+id = "end_select_counted_down_after_up"
+text = "a\nb\nc\n"
+language = "rs"
+keys = ["j", "v", "k", "9j"]
+probe = "selection"
+expected = "@\nc\n"
+
+[[case]]
+id = "end_select_counted_down_no_final_break"
+text = "a\nbb"
+language = "rs"
+keys = ["v", "9j"]
+probe = "selection"
+expected = "@b"
+
+[[case]]
+id = "end_select_counted_down_two_cursors"
+text = "a\nb\nc\n"
+language = "rs"
+keys = ["C", "v", "2j"]
+probe = "selection"
+expected = "@\n"
+
+[[case]]
+id = "end_select_counted_up"
+text = "ab\ncd\nef\n"
+language = "rs"
+keys = ["j", "j", "l", "v", "9k"]
+probe = "selection"
+expected = "a@\n"
+
+[[case]]
+id = "end_select_counted_up_from_the_end"
+text = "ab\ncd\n"
+language = "rs"
+keys = ["j", "j", "v", "2k"]
+probe = "selection"
+expected = "ab@"
+
+[[case]]
+id = "end_normal_counted_down"
+text = "a\nb\n"
+language = "rs"
+keys = ["9j", "i", "@", "Escape"]
+probe = "none"
+expected = "a\nb\n@"
+
+[[case]]
+id = "closest_range_start_is_not_a_path"
+text = "fn f() { for i in 0..v[1] {} }\n"
+language = "rs"
+keys = ["f0", ";", "mm"]
+probe = "selection"
+expected = "fn f() { for i in 0..v[1] {} @\n"
+
+[[case]]
+id = "closest_range_first_dot_is_not_a_path"
+text = "fn f() { for i in 0..v[1] {} }\n"
+language = "rs"
+keys = ["f.", ";", "mm"]
+probe = "selection"
+expected = "fn f() { for i in 0..v[1] {} @\n"
+
+[[case]]
+id = "closest_range_second_dot_is_not_a_path"
+text = "fn f() { for i in 0..v[1] {} }\n"
+language = "rs"
+keys = ["f.", ";", "l", "mm"]
+probe = "selection"
+expected = "fn f() { for i in 0..v[1] {} @\n"
+
+[[case]]
+id = "closest_name_after_a_range"
+text = "fn f() { for i in 0..v[1] {} }\n"
+language = "rs"
+keys = ["fv", ";", "mm"]
+probe = "selection"
+expected = "fn f() { for i in 0..v[1@ {} }\n"
+
+[[case]]
+id = "closest_slice_start_is_not_a_path"
+text = "fn f() { &s[0..n[1]]; }\n"
+language = "rs"
+keys = ["f0", ";", "mm"]
+probe = "selection"
+expected = "fn f() { &s[0..n[1]@; }\n"
+
+[[case]]
+id = "closest_open_range_is_not_a_path"
+text = "fn f() { &s[..n[1]]; }\n"
+language = "rs"
+keys = ["f.", ";", "mm"]
+probe = "selection"
+expected = "fn f() { &s[..n[1]@; }\n"
+
+[[case]]
+id = "closest_field_dot_is_a_path"
+text = "fn f() { a.x[1]; }\n"
+language = "rs"
+keys = ["f.", ";", "mm"]
+probe = "selection"
+expected = "fn f() { a.x[1@; }\n"
+
+[[case]]
+id = "closest_comment_backticks"
+text = "fn f() {\n    // `a b` c\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mm"]
+probe = "selection"
+expected = "fn f() {\n    // `a @` c\n}\n"
+
+[[case]]
+id = "closest_comment_on_a_backtick"
+text = "fn f() {\n    // `a b` c\n}\n"
+language = "rs"
+keys = ["j", "f`", ";", "mm"]
+probe = "selection"
+expected = "fn f() {\n    // @a b` c\n}\n"
+
+[[case]]
+id = "closest_comment_inside_backticks"
+text = "fn f() {\n    // `a b` c\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mim"]
+probe = "selection"
+expected = "fn f() {\n    // `a @` c\n}\n"
+
+[[case]]
+id = "closest_comment_backticks_in_parens"
+text = "fn f() {\n    // (`a b`) c\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mm"]
+probe = "selection"
+expected = "fn f() {\n    // (`a b`@ c\n}\n"
+
+[[case]]
+id = "closest_python_comment_backticks"
+text = "x = 1  # `a b` c\n"
+language = "py"
+keys = ["fb", ";", "mm"]
+probe = "selection"
+expected = "x = 1  # `a @` c\n"
+
+[[case]]
+id = "closest_block_comment_backticks"
+text = "fn f() {\n    /* `a b` */\n}\n"
+language = "rs"
+keys = ["j", "fb", ";", "mm"]
+probe = "selection"
+expected = "fn f() {\n    /* `a @` */\n}\n"
+
+[[case]]
+id = "closest_selection_into_a_comment_inside"
+text = "fn f() {\n    // a b\n    let y = 1;\n}"
+language = "rs"
+keys = ["gg", "j", "fa", "mim"]
+probe = "selection"
+expected = "fn f() {\n@ b\n    let y = 1;\n}"
+
+[[case]]
+id = "closest_selection_into_a_comment_around"
+text = "fn f() {\n    // a b\n    let y = 1;\n}"
+language = "rs"
+keys = ["gg", "j", "fa", "mam"]
+probe = "selection"
+expected = "fn f() {\n@ b\n    let y = 1;\n}"
+
+[[case]]
+id = "closest_backward_selection_from_code"
+text = "fn f() {\n    // a b\n    let y = 1;\n}"
+language = "rs"
+keys = ["j", "j", "fy", ";", "v", "k", "mdm"]
+probe = "none"
+expected = "fn f() \n    // a b\n    let y = 1;\n"
+
+[[case]]
+id = "closest_selection_from_a_comment_into_code"
+text = "fn f() {\n    // a b\n    let y = 1;\n}"
+language = "rs"
+keys = ["j", "fa", ";", "v", "j", "mdm"]
+probe = "none"
+expected = "fn f() \n    // a b\n    let y = 1;\n"
+
+[[case]]
+id = "closest_comment_end_inside"
+text = """
+fn f() {
+    // a b
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mim"]
+probe = "delete"
+expected = """
+fn f() {}
+"""
+
+[[case]]
+id = "closest_comment_end_around"
+text = """
+fn f() {
+    // a b
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mam"]
+probe = "delete"
+expected = """
+fn f() 
+"""
+
+[[case]]
+id = "closest_comment_end_surround_delete"
+text = """
+fn f() {
+    // a b
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mdm"]
+probe = "none"
+expected = """
+fn f() 
+    // a b
+
+"""
+
+[[case]]
+id = "closest_comment_end_surround_replace"
+text = """
+fn f() {
+    // a b
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mrm["]
+probe = "none"
+expected = """
+fn f() [
+    // a b
+]
+"""
+
+[[case]]
+id = "closest_comment_end_on_bracket"
+text = """
+fn f() {
+    // (a b)
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mim"]
+probe = "delete"
+expected = """
+fn f() {}
+"""
+
+[[case]]
+id = "closest_comment_end_trailing"
+text = """
+fn f() {
+    let x = 1; // (a b)
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mim"]
+probe = "delete"
+expected = """
+fn f() {}
+"""
+
+[[case]]
+id = "closest_comment_end_block"
+text = """
+fn f() {
+    /* x */
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mim"]
+probe = "delete"
+expected = """
+fn f() {}
+"""
+
+[[case]]
+id = "closest_comment_end_block_in_parens"
+text = """
+g(/* x */ 1);
+"""
+language = "rs"
+keys = ["f*", "f/", ";", "mim"]
+probe = "delete"
+expected = """
+g();
+"""
+
+[[case]]
+id = "closest_comment_end_multiline_block"
+text = """
+fn f() {
+    /* a
+    b */
+}
+"""
+language = "rs"
+keys = ["2j", "gl", "mim"]
+probe = "delete"
+expected = """
+fn f() {}
+"""
+
+[[case]]
+id = "closest_comment_end_whole"
+text = """
+fn f() {
+    // a b
+    y;
+}
+"""
+language = "rs"
+keys = ["j", "gs", "v", "gl", "mim"]
+probe = "delete"
+expected = """
+fn f() {}
+"""
+
+[[case]]
+id = "closest_comment_end_backward"
+text = """
+fn f() {
+    // a b
+}
+"""
+language = "rs"
+keys = ["j", "gl", "v", "h", "h", "mim"]
+probe = "delete"
+expected = """
+fn f() {}
+"""
+
+[[case]]
+id = "closest_comment_end_python"
+text = """
+f(1,  # a b
+  2)
+"""
+language = "py"
+keys = ["gl", "mim"]
+probe = "delete"
+expected = """
+f()
+"""
+
+[[case]]
+id = "closest_comment_end_python_around"
+text = """
+x = [  # (a)
+  2]
+"""
+language = "py"
+keys = ["gl", "mam"]
+probe = "delete"
+expected = """
+x = 
+"""
+
+[[case]]
+id = "closest_comment_end_no_final_break"
+text = "f(1) // (a)"
+language = "rs"
+keys = ["gl", "mim"]
+probe = "delete"
+expected = "f(1) // (a"
+
+[[case]]
+id = "closest_comment_end_crlf"
+text = """
+fn f() {\r
+    // a b\r
+}\r
+"""
+language = "rs"
+keys = ["j", "gl", "mim"]
+probe = "delete"
+expected = """
+fn f() {\r
+    // a \r
+}\r
+"""
+
+[[case]]
+id = "closest_comment_end_before_a_block_comment"
+text = """
+g(a /* b */);
+"""
+language = "rs"
+keys = ["fa", ";", "l", "mim"]
+probe = "delete"
+expected = """
+g();
+"""
+
+[[case]]
+id = "closest_comment_end_before_a_python_comment"
+text = """
+g(a  # (b)
+)
+"""
+language = "py"
+keys = ["fa", ";", "2l", "mim"]
+probe = "delete"
+expected = """
+g()
+"""
+
+[[case]]
+id = "closest_comment_end_first_char_mim"
+text = """
+fn f() {
+    // a
+}
+"""
+language = "rs"
+keys = ["j", "gs", "mim"]
+probe = "delete"
+expected = """
+fn f() {}
+"""
+
+[[case]]
+id = "closest_comment_end_first_char_mm"
+text = """
+fn f() {
+    // a
+}
+"""
+language = "rs"
+keys = ["j", "gs", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    // a
+@
+"""
+
+[[case]]
+id = "closest_comment_end_mm_on_a_closer"
+text = """
+fn f() {
+    // (a b)
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    // @a b)
+}
+"""
+
+[[case]]
+id = "closest_comment_end_mm_without_a_pair"
+text = """
+fn f() {
+    // a b
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    // a @
+}
+"""
+
+[[case]]
+id = "closest_comment_end_mm_on_the_break"
+text = """
+fn f() {
+    // a b
+}
+"""
+language = "rs"
+keys = ["j", "gl", "l", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    // a b
+@
+"""
+
+[[case]]
+id = "closest_comment_end_doc"
+text = """
+fn f() {
+    /// a b
+    fn g() {}
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mim"]
+probe = "delete"
+expected = """
+fn f() {
+    /// a 
+    fn g() {}
+}
+"""
+
+[[case]]
+id = "closest_comment_end_inner_doc"
+text = """
+fn f() {
+    //! a b
+    fn g() {}
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mim"]
+probe = "delete"
+expected = """
+fn f() {
+    //! a 
+    fn g() {}
+}
+"""
+
+[[case]]
+id = "closest_comment_end_four_slashes"
+text = """
+fn f() {
+    //// a b
+    fn g() {}
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mim"]
+probe = "delete"
+expected = """
+fn f() {}
+"""
+
+[[case]]
+id = "closest_comment_end_block_doc"
+text = """
+fn f() {
+    /** a b */
+    fn g() {}
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mim"]
+probe = "delete"
+expected = """
+fn f() {}
+"""
+
+[[case]]
+id = "closest_comment_end_doc_mm_on_the_break"
+text = """
+fn f() {
+    /// a b
+    fn g() {}
+}
+"""
+language = "rs"
+keys = ["j", "gl", "l", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    /// a b@    fn g() {}
+}
+"""
+
+[[case]]
+id = "closest_comment_end_second_slash_mim"
+text = """
+fn f() {
+    // a
+}
+"""
+language = "rs"
+keys = ["j", "gs", "l", "mim"]
+probe = "delete"
+expected = """
+fn f() {
+    / a
+}
+"""
+
+[[case]]
+id = "closest_comment_end_second_slash_mm"
+text = """
+fn f() {
+    // a
+}
+"""
+language = "rs"
+keys = ["j", "gs", "l", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    // a
+@
+"""
+
+[[case]]
+id = "closest_comment_end_after_the_opener_mm"
+text = """
+fn f() {
+    // a
+}
+"""
+language = "rs"
+keys = ["j", "gs", "2l", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    //@a
+}
+"""
+
+[[case]]
+id = "closest_comment_end_before_the_block_closer_mim"
+text = """
+fn f() {
+    /* x */
+}
+"""
+language = "rs"
+keys = ["j", "gl", "2h", "mim"]
+probe = "delete"
+expected = """
+fn f() {}
+"""
+
+[[case]]
+id = "closest_comment_end_on_the_block_closer_mim"
+text = """
+fn f() {
+    /* x */
+}
+"""
+language = "rs"
+keys = ["j", "gl", "h", "mim"]
+probe = "delete"
+expected = """
+fn f() {}
+"""
+
+[[case]]
+id = "closest_comment_end_on_the_block_closer_mm"
+text = """
+fn f() {
+    /* x */
+}
+"""
+language = "rs"
+keys = ["j", "gl", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    /* x */
+@
+"""
+
+[[case]]
+id = "closest_comment_end_before_the_block_closer_mm"
+text = """
+fn f() {
+    /* x */
+}
+"""
+language = "rs"
+keys = ["j", "gl", "2h", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    /* x@*/
+}
+"""
+
+[[case]]
+id = "closest_comment_end_after_the_python_hash"
+text = """
+g(1,  # a
+)
+"""
+language = "py"
+keys = ["f#", ";", "mim"]
+probe = "delete"
+expected = """
+g(1,   a
+)
+"""
+
+[[case]]
+id = "closest_comment_end_mm_on_a_python_hash"
+text = """
+g(  # a b
+)
+"""
+language = "py"
+keys = ["f#", ";", "mm"]
+probe = "selection"
+expected = """
+g(  @ a b
+)
+"""
+
+[[case]]
+id = "closest_comment_end_mm_on_a_doc_slash"
+text = """
+fn f() {
+    /// a
+    fn g() {}
+}
+"""
+language = "rs"
+keys = ["j", "gs", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    /// a
+    fn g() {}
+@
+"""
+
+[[case]]
+id = "closest_comment_end_mm_on_a_doc_marker"
+text = """
+fn f() {
+    /// a
+    fn g() {}
+}
+"""
+language = "rs"
+keys = ["j", "gs", "2l", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    /// a
+    fn g() {}
+@
+"""
+
+[[case]]
+id = "closest_comment_end_mm_after_a_doc_marker"
+text = """
+fn f() {
+    /// a
+    fn g() {}
+}
+"""
+language = "rs"
+keys = ["j", "gs", "3l", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    ///@a
+    fn g() {}
+}
+"""
+
+[[case]]
+id = "closest_comment_end_mm_on_a_block_doc_marker"
+text = """
+fn f() {
+    /** a */
+    fn g() {}
+}
+"""
+language = "rs"
+keys = ["j", "gs", "2l", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    /** a */
+    fn g() {}
+@
+"""
+
+[[case]]
+id = "closest_comment_end_mm_on_a_fourth_slash"
+text = """
+fn f() {
+    //// a
+    fn g() {}
+}
+"""
+language = "rs"
+keys = ["j", "gs", "2l", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    //@/ a
+    fn g() {}
+}
+"""
+
+[[case]]
+id = "closest_comment_end_before_a_doc_marker"
+text = """
+fn f() {
+    /// a
+    fn g() {}
+}
+"""
+language = "rs"
+keys = ["j", "gs", "l", "mim"]
+probe = "delete"
+expected = """
+fn f() {}
+"""
+
+[[case]]
+id = "closest_comment_end_after_a_doc_marker"
+text = """
+fn f() {
+    /// a
+    fn g() {}
+}
+"""
+language = "rs"
+keys = ["j", "gs", "2l", "mim"]
+probe = "delete"
+expected = """
+fn f() {
+    // a
+    fn g() {}
+}
+"""
+
+[[case]]
+id = "typographic_mm_guillemet_opener"
+text = """
+a «bc» d
+"""
+language = "md"
+keys = ["f«", ";", "mm"]
+probe = "selection"
+expected = """
+a «bc@ d
+"""
+
+[[case]]
+id = "typographic_mm_guillemet_closer"
+text = """
+a «bc» d
+"""
+language = "md"
+keys = ["f»", ";", "mm"]
+probe = "selection"
+expected = """
+a @bc» d
+"""
+
+[[case]]
+id = "typographic_mm_curly_double"
+text = """
+a “bc” d
+"""
+language = "md"
+keys = ["f“", ";", "mm"]
+probe = "selection"
+expected = """
+a “bc@ d
+"""
+
+[[case]]
+id = "typographic_mm_curly_single"
+text = """
+a ‘bc’ d
+"""
+language = "md"
+keys = ["f‘", ";", "mm"]
+probe = "selection"
+expected = """
+a ‘bc@ d
+"""
+
+[[case]]
+id = "typographic_mm_corner"
+text = """
+a 「bc」 d
+"""
+language = "md"
+keys = ["f「", ";", "mm"]
+probe = "selection"
+expected = """
+a 「bc@ d
+"""
+
+[[case]]
+id = "typographic_mm_fullwidth"
+text = """
+a （bc） d
+"""
+language = "md"
+keys = ["f（", ";", "mm"]
+probe = "selection"
+expected = """
+a （bc@ d
+"""
+
+[[case]]
+id = "typographic_mm_nested"
+text = """
+x «a «b» c» y
+"""
+language = "md"
+keys = ["f«", ";", "mm"]
+probe = "selection"
+expected = """
+x «a «b» c@ y
+"""
+
+[[case]]
+id = "typographic_mm_across_lines"
+text = """
+«a
+bc»
+"""
+language = "md"
+keys = ["gg", "mm"]
+probe = "selection"
+expected = """
+«a
+bc@
+"""
+
+[[case]]
+id = "typographic_mm_stops_at_a_paragraph"
+text = """
+«a
+
+bc»
+"""
+language = "md"
+keys = ["gg", "mm"]
+probe = "selection"
+expected = """
+@a
+
+bc»
+"""
+
+[[case]]
+id = "typographic_mm_in_a_heading"
+text = """
+# t «a» u
+"""
+language = "md"
+keys = ["f«", ";", "mm"]
+probe = "selection"
+expected = """
+# t «a@ u
+"""
+
+[[case]]
+id = "typographic_mm_in_a_list"
+text = """
+- t «a» u
+"""
+language = "md"
+keys = ["f«", ";", "mm"]
+probe = "selection"
+expected = """
+- t «a@ u
+"""
+
+[[case]]
+id = "typographic_mm_in_a_code_span"
+text = """
+t `«a»` u
+"""
+language = "md"
+keys = ["f«", ";", "mm"]
+probe = "selection"
+expected = """
+t `«a»@ u
+"""
+
+[[case]]
+id = "typographic_mm_unpaired"
+text = """
+a «bc d
+"""
+language = "md"
+keys = ["f«", ";", "mm"]
+probe = "selection"
+expected = """
+a @bc d
+"""
+
+[[case]]
+id = "typographic_mm_inside"
+text = """
+a «bc» d
+"""
+language = "md"
+keys = ["fb", ";", "mm"]
+probe = "selection"
+expected = """
+a «@c» d
+"""
+
+[[case]]
+id = "typographic_mim_inside"
+text = """
+a «bc» d
+"""
+language = "md"
+keys = ["fb", ";", "mim"]
+probe = "delete"
+expected = """
+a «c» d
+"""
+
+[[case]]
+id = "typographic_mam_inside"
+text = """
+a «bc» d
+"""
+language = "md"
+keys = ["fb", ";", "mam"]
+probe = "delete"
+expected = """
+a «c» d
+"""
+
+[[case]]
+id = "typographic_mim_on_the_closer"
+text = """
+a «bc» d
+"""
+language = "md"
+keys = ["f»", ";", "mim"]
+probe = "delete"
+expected = """
+a «bc d
+"""
+
+[[case]]
+id = "typographic_rs_comment_mm"
+text = """
+fn f() {
+    // «bc»
+}
+"""
+language = "rs"
+keys = ["j", "f«", ";", "mm"]
+probe = "selection"
+expected = """
+fn f() {
+    // @bc»
+}
+"""
+
+[[case]]
+id = "typographic_rs_comment_mim"
+text = """
+fn f() {
+    // «bc»
+}
+"""
+language = "rs"
+keys = ["j", "fb", ";", "mim"]
+probe = "delete"
+expected = """
+fn f() {
+    // «c»
+}
+"""
+
+[[case]]
+id = "typographic_py_comment_mm"
+text = """
+x = 1  # «bc»
+"""
+language = "py"
+keys = ["f«", ";", "mm"]
+probe = "selection"
+expected = """
+x = 1  # @bc»
+"""
+
+[[case]]
+id = "typographic_rs_code_mm"
+text = """
+fn f() { g(«bc»); }
+"""
+language = "rs"
+keys = ["f«", ";", "mm"]
+probe = "selection"
+expected = """
+fn f() { g(«bc»@; }
+"""
+
+[[case]]
+id = "typographic_rs_code_mim"
+text = """
+fn f() { g(«bc»); }
+"""
+language = "rs"
+keys = ["fb", ";", "mim"]
+probe = "delete"
+expected = """
+fn f() { g(); }
+"""
+
+[[case]]
+id = "typographic_rs_string_mim"
+text = """
+fn f() { g("«bc»"); }
+"""
+language = "rs"
+keys = ["fb", ";", "mim"]
+probe = "delete"
+expected = """
+fn f() { g(""); }
+"""

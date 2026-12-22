@@ -604,3 +604,206 @@ fn comment_token_comes_from_the_whole_line() {
         "//\n/// y/ d\n",
     );
 }
+
+/// `keys` applied to `fn f() {\n{body}}\n` gives `fn f() {\n{expected}}\n`.
+fn check_in_fn(body: &str, keys: &[&str], expected: &str) {
+    check(
+        Language::Rs,
+        &format!("fn f() {{\n{body}}}\n"),
+        keys,
+        &format!("fn f() {{\n{expected}}}\n"),
+    );
+}
+
+#[test]
+fn unfinished_field_access_indents_one_unit() {
+    check(
+        Language::Rs,
+        "First paragraph.\n\nThird paragraph.",
+        &[O, "@"],
+        "First paragraph.\n    @\n\nThird paragraph.",
+    );
+    for line in [
+        "let x = a.",
+        "foo. // t",
+        "x = t.0.",
+        "x = 1.0.",
+        "x = a1.",
+        "x = a[0].",
+        "a?.",
+    ] {
+        check_in_fn(
+            &format!("    {line}\n    b;\n"),
+            &["j", O, "@"],
+            &format!("    {line}\n        @\n    b;\n"),
+        );
+    }
+}
+
+#[test]
+fn the_token_after_the_dot_decides_the_indent() {
+    let continuing = [
+        "bar",
+        "_x",
+        "bar();",
+        "1",
+        "1.5",
+        "true",
+        "self",
+        "let y = 1;",
+        "if x {}",
+        "b\"s\"",
+        "r#\"s\"#",
+        "b'a'",
+        "(x)",
+        "&x",
+        "*x",
+        "!x",
+        "-1",
+        "| 1",
+        "< 1",
+        "::a",
+        ".b",
+    ];
+    let other = [
+        "\"s\"",
+        "'a'",
+        "'l: loop {}",
+        "[1]",
+        "{}",
+        "#[a]",
+        "?",
+        ": u8",
+    ];
+    for (next, indent) in continuing
+        .map(|next| (next, "        "))
+        .into_iter()
+        .chain(other.map(|next| (next, "    ")))
+    {
+        check_in_fn(
+            &format!("    foo.\n    {next}\n"),
+            &["j", O, "@"],
+            &format!("    foo.\n{indent}@\n    {next}\n"),
+        );
+    }
+}
+
+#[test]
+fn unfinished_field_access_applies_to_every_way_of_opening_a_line() {
+    let chain = "    foo.\n    bar;\n";
+    let opened = "    foo.\n        @\n    bar;\n";
+    check_in_fn(chain, &["j", "j", UPPER_O, "@"], opened);
+    check_in_fn(
+        "    foo.\n\n    bar;\n",
+        &["j", "j", CMD_CHANGE, "@"],
+        opened,
+    );
+    check_in_fn(
+        "    foo.\n\n    bar;\n",
+        &["j", "j", O, "@"],
+        "    foo.\n\n        @\n    bar;\n",
+    );
+    check_in_fn(
+        "    foo.bar;\n",
+        &["j", "f.", CMD_APPEND, "\n", "@"],
+        "    foo.\n        @bar;\n",
+    );
+}
+
+#[test]
+fn a_dot_that_nothing_continues_gives_no_extra_indent() {
+    check(Language::Rs, "foo.", &[O, "@"], "foo.\n@");
+    check(Language::Rs, "foo.\n", &[O, "@"], "foo.\n@\n");
+    for next in ["}", ")", "]", "// c\n}"] {
+        check(
+            Language::Rs,
+            &format!("foo.\n{next}\n"),
+            &[O, "@"],
+            &format!("foo.\n@\n{next}\n"),
+        );
+    }
+    check_in_fn("    foo.\n", &["j", O, "@"], "    foo.\n    @\n");
+}
+
+#[test]
+fn ranges_floats_strings_and_comments_are_not_field_access() {
+    for line in ["x = 1.", "x = 1_000.", "x = 0..10.", "x = a..", "x = 1.."] {
+        check_in_fn(
+            &format!("    {line}\n    b;\n"),
+            &["j", O, "@"],
+            &format!("    {line}\n    @\n    b;\n"),
+        );
+    }
+    check(
+        Language::Rs,
+        "x = \"a.\n\";\n",
+        &[O, "@"],
+        "x = \"a.\n@\n\";\n",
+    );
+    check_in_fn(
+        "    // a.\n    b;\n",
+        &["j", O, "@"],
+        "    // a.\n    // @\n    b;\n",
+    );
+}
+
+#[test]
+fn a_line_that_already_continues_a_chain_keeps_its_indent() {
+    let cases = [
+        ("    let x = a\n        .b.\n    c;\n", 2, "        "),
+        ("    let x = a\n        .b().\n    c;\n", 2, "        "),
+        ("    a\n    .b.\n    c;\n", 2, "    "),
+        ("    a.\n        b.\n    c;\n", 2, "        "),
+        ("    a\n        .b\n        .c.\n    d;\n", 3, "        "),
+        (
+            "    let x = a\n        // t\n        .b.\n    c;\n",
+            3,
+            "        ",
+        ),
+        (
+            "    a\n        .map(|y| {\n            y\n        }).\n    c;\n",
+            4,
+            "        ",
+        ),
+        ("    let x = a\n        .\n    c;\n", 2, "        "),
+    ];
+    for (body, down, indent) in cases {
+        let keys: Vec<&str> = std::iter::repeat_n("j", down).chain([O, "@"]).collect();
+        let at = body
+            .match_indices('\n')
+            .nth(down - 1)
+            .map_or(body.len(), |(at, _)| at + 1);
+        let (above, rest) = body.split_at(at);
+        check_in_fn(body, &keys, &format!("{above}{indent}@\n{rest}"));
+    }
+}
+
+#[test]
+fn chain_indent_counts_from_the_line_that_starts_the_chain() {
+    check_in_fn(
+        "    a(x,\n        y).\n    c;\n",
+        &["j", "j", O, "@"],
+        "    a(x,\n        y).\n        @\n    c;\n",
+    );
+    check_in_fn(
+        "    foo.\n    bar;\n    baz.\n    q;\n",
+        &["j", "j", "j", O, "@"],
+        "    foo.\n    bar;\n    baz.\n        @\n    q;\n",
+    );
+    check_in_fn(
+        "    a(x.\n    c);\n",
+        &["j", O, "@"],
+        "    a(x.\n        @\n    c);\n",
+    );
+    check_in_fn(
+        "    a\n        .map(x.\n    c);\n",
+        &["j", "j", O, "@"],
+        "    a\n        .map(x.\n            @\n    c);\n",
+    );
+}
+
+#[test]
+fn other_languages_ignore_a_trailing_dot() {
+    check(Language::Py, "a.\nb\n", &[O, "@"], "a.\n@\nb\n");
+    check(Language::Md, "a.\nb\n", &[O, "@"], "a.\n@\nb\n");
+}

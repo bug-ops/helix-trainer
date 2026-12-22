@@ -18,6 +18,7 @@ pub mod find_state;
 mod insert_mode;
 mod insert_session;
 mod mode;
+pub(crate) mod pairs;
 pub mod register_file;
 use crate::helix::normal_command::NormalCommand;
 use crate::helix::{InsertInput, RecordedAction};

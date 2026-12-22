@@ -15,12 +15,21 @@ env:
   CARGO_INCREMENTAL: 0
   # A new nightly lint must not fail the UB check
   CARGO_BUILD_WARNINGS: warn
+  MIRIFLAGS: "-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-disable-isolation"
+  # Miri is orders of magnitude slower than native code, and more cases of one property add little UB coverage
+  PROPTEST_CASES: 8
 
 jobs:
+  # nextest starts one Miri process per test and each start analyses the whole crate again,
+  # so the suite does not fit one job
   miri:
-    name: Miri (Undefined Behavior Detection)
+    name: Miri tests (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -51,13 +60,72 @@ jobs:
             ${{ runner.os }}-cargo-
 
       # Audio is FFI that Miri cannot run, and alsa-sys needs system headers to build.
-      - name: Run tests with Miri (nextest for parallel execution)
-        run: cargo miri nextest run --lib --no-default-features -j6 --no-fail-fast
+      # Skipped, in the order of the filter:
+      # - fifo: spawns `mkfifo`, and Miri cannot start processes
+      # - walkdir calls `statx` with flags Miri does not support
+      # - memchr trips -Zmiri-symbolic-alignment-check with a false positive
+      # - oversized: megabytes of input, 5-15 minutes each
+      # - the rest, except layering_tests, parse the whole bundled scenario corpus,
+      #   5-40 minutes each, over the same code the single-scenario tests run
+      # - layering_tests: static analysis of the source text
+      - name: Run tests with Miri
+        run: >-
+          cargo miri nextest run --lib --no-default-features --no-fail-fast
+          --partition slice:${{ matrix.shard }}/6
+          -E "$MIRI_FILTER"
         env:
-          MIRIFLAGS: "-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-disable-isolation"
+          MIRI_FILTER: >-
+            not (
+            test(/fifo/)
+            | test(=config::scenarios::embedded::tests::every_english_scenario_file_is_embedded)
+            | test(=gamification::profile::tests::profile_with_unknown_keymap_fingerprint_tag_loads_without_fingerprint)
+            | test(=config::app_config::tests::test_load_oversized_file_rejected)
+            | test(=gamification::storage::tests::test_load_oversized_file_rejected)
+            | test(/^config::scenarios::tests::test_oversized_(target_)?content_rejection$/)
+            | test(=config::scenarios::embedded::tests::test_all_scenarios_are_valid_toml)
+            | test(=config::scenarios::tests::test_load_from_embedded_english)
+            | test(=config::scenarios::tests::test_load_directory_success)
+            | test(=config::scenarios::tests::test_embedded_scenarios_optimal_count_equals_solution_commands)
+            | test(/^game::session::tests::test_undo_redo_/)
+            | test(=game::session::tests::test_no_bundled_scenario_starts_complete)
+            | test(/^ids::command::tests::card_ids_agree_/)
+            | test(=helix::normal_command::tests::typed_ids_equal_the_string_derivation_for_every_bundled_solution_token)
+            | test(/^minigame::tests::test_arcade_undo_redo_/)
+            | test(/^testing::play_through::/)
+            | test(/^layering_tests::/)
+            )
 
+  doctests:
+    name: Miri doc tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust nightly with Miri
+        run: |
+          rustup toolchain install nightly --component miri
+          rustup override set nightly
+
+      - name: Setup Miri (for clean CI output)
+        run: cargo miri setup
+
+      - name: Cache cargo registry
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: ${{ runner.os }}-cargo-miri-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-miri-
+            ${{ runner.os }}-cargo-
+
+      # The skipped modules load the whole bundled scenario corpus in their examples
       - name: Run doc tests with Miri
-        run: cargo miri test --doc --no-default-features
-        env:
-          MIRIFLAGS: "-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-disable-isolation"
+        run: >-
+          cargo miri test --doc --no-default-features --
+          --skip src/game/ --skip src/minigame/ --skip src/config/scenarios.rs
         continue-on-error: true

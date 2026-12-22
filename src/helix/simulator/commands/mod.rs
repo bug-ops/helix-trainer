@@ -98,8 +98,11 @@ pub(super) fn execute_normal_mode_command(
             command,
             count: Some(count),
         } => normal_registry().execute_counted(sim, command.key(), *count),
-        NormalCommand::InsertEntry(InsertEntryCommand::Change { register }) => {
-            sim.change_selection_from_register(*register)
+        NormalCommand::InsertEntry(InsertEntryCommand::Change { register, count }) => {
+            sim.change_yanking(*register, *count)
+        }
+        NormalCommand::InsertEntry(InsertEntryCommand::ChangeNoYank { count }) => {
+            sim.change_selection_impl(None, *count)
         }
         NormalCommand::InsertEntry(entry) => normal_registry()
             .execute(sim, &entry.uncounted().command())
@@ -179,8 +182,9 @@ pub(super) fn execute_normal_mode_command(
 /// the unnamed register, as hx replays with no register selected.
 pub(super) fn record_insert_entry(sim: &mut HelixSimulator<NormalMode>, entry: InsertEntryCommand) {
     let entry = match entry {
-        InsertEntryCommand::Change { .. } => InsertEntryCommand::Change {
+        InsertEntryCommand::Change { count, .. } => InsertEntryCommand::Change {
             register: Register::Unnamed,
+            count,
         },
         other => other,
     };
@@ -306,6 +310,10 @@ fn run_normal(
         } => {
             let uncounted = command.uncounted();
             match normal_registry().count_behavior(*registered) {
+                // Handled by the Select-mode rules on the common path below
+                CountBehavior::Repeat
+                    if normal_sim.select_mode
+                        && select_mode::counted_vertical_motion(command).is_some() => {}
                 CountBehavior::Repeat => {
                     return on_any_mode(normal_sim, |sim| {
                         for _ in 0..count.get() {
@@ -353,7 +361,9 @@ fn run_normal(
 pub(super) fn macro_carries_on(error: &SimulatorError) -> bool {
     matches!(
         error,
-        SimulatorError::SurroundPairNotFound | SimulatorError::SurroundAmbiguousCursor
+        SimulatorError::SurroundPairNotFound
+            | SimulatorError::SurroundAmbiguousCursor
+            | SimulatorError::SurroundCursorOverlap
     )
 }
 
@@ -542,7 +552,8 @@ mod tests {
         let started = std::time::Instant::now();
         assert_eq!(
             after(&text, &["fa", ";", "mm", "d"]),
-            text.strip_suffix(')').expect("closing paren")
+            text.replacen('>', "", 1),
+            "mm goes to the innermost `>`"
         );
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }

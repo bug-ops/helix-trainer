@@ -66,7 +66,8 @@ pub(crate) fn create_unique_tmp(base_path: &Path) -> io::Result<(PathBuf, fs::Fi
 /// restart. POSIX does not guarantee a directory-entry update is on disk
 /// until the directory itself is synced; Windows/NTFS has no equivalent
 /// "open a directory as a file" operation, so this is Unix-only.
-#[cfg(unix)]
+// Miri cannot fsync a directory descriptor
+#[cfg(all(unix, not(miri)))]
 fn fsync_parent_dir(path: &Path) {
     // `Path::parent()` returns `Some("")` for a bare relative filename;
     // treat that as the current directory.
@@ -104,7 +105,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         return Err(e);
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(miri)))]
     fsync_parent_dir(path);
     Ok(())
 }

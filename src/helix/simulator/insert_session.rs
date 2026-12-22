@@ -37,9 +37,13 @@ use std::num::NonZeroUsize;
 ///     Some("2O".to_string())
 /// );
 /// assert_eq!(
-///     InsertEntryCommand::parse("\"ac"),
-///     Some(InsertEntryCommand::Change { register: Register::from('a') })
+///     InsertEntryCommand::parse("2\"ac").map(InsertEntryCommand::command),
+///     Some("2\"ac".to_string())
 /// );
+/// assert!(matches!(
+///     InsertEntryCommand::parse("\"ac"),
+///     Some(InsertEntryCommand::Change { register, .. }) if register == Register::from('a')
+/// ));
 /// assert_eq!(InsertEntryCommand::parse("d"), None);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,25 +70,34 @@ pub enum InsertEntryCommand {
     Change {
         /// Register the deleted text goes to; plain `c` uses the unnamed one.
         register: Register,
+        /// How many lines a change of whole lines opens per range; any other
+        /// change ignores it.
+        count: NonZeroUsize,
     },
     /// `Alt-c`: delete the selection without touching any register and insert.
-    ChangeNoYank,
+    ChangeNoYank {
+        /// As in [`Self::Change`].
+        count: NonZeroUsize,
+    },
 }
 
 impl InsertEntryCommand {
-    /// The count of `o` and `O` without a prefix.
+    /// The count of `o`, `O` and `c` without a prefix.
     const ONCE: NonZeroUsize = NonZeroUsize::MIN;
 
-    /// Parse a canonical command string (`o`, `3O`, `"ac`), returning `None`
-    /// for any command that does not enter Insert mode.
+    /// Parse a canonical command string (`o`, `3O`, `2c`, `"ac`), returning
+    /// `None` for any command that does not enter Insert mode, or for a count
+    /// on one that takes none.
     pub fn parse(cmd: &str) -> Option<Self> {
-        if let Some((count, base)) = crate::helix::registry::parse_counted_command(cmd) {
-            return match base {
-                CMD_OPEN_BELOW => Some(Self::OpenBelow { count }),
-                CMD_OPEN_ABOVE => Some(Self::OpenAbove { count }),
-                _ => None,
-            };
+        match crate::helix::registry::parse_counted_command(cmd) {
+            Some((count, base)) => Self::parse_uncounted(base)
+                .filter(|entry| entry.takes_count())
+                .map(|entry| entry.with_count(count)),
+            None => Self::parse_uncounted(cmd),
         }
+    }
+
+    fn parse_uncounted(cmd: &str) -> Option<Self> {
         match cmd {
             CMD_INSERT => Some(Self::Insert),
             CMD_APPEND => Some(Self::Append),
@@ -94,13 +107,15 @@ impl InsertEntryCommand {
             CMD_OPEN_ABOVE => Some(Self::OpenAbove { count: Self::ONCE }),
             CMD_CHANGE => Some(Self::Change {
                 register: Register::Unnamed,
+                count: Self::ONCE,
             }),
-            CMD_CHANGE_SELECTION_NOYANK => Some(Self::ChangeNoYank),
+            CMD_CHANGE_SELECTION_NOYANK => Some(Self::ChangeNoYank { count: Self::ONCE }),
             _ => {
                 let mut chars = cmd.chars();
                 match (chars.next(), chars.next(), chars.next(), chars.next()) {
                     (Some('"'), Some(register), Some('c'), None) => Some(Self::Change {
                         register: Register::from(register),
+                        count: Self::ONCE,
                     }),
                     _ => None,
                 }
@@ -119,21 +134,50 @@ impl InsertEntryCommand {
             Self::OpenAbove { count } => counted(count, CMD_OPEN_ABOVE),
             Self::Change {
                 register: Register::Unnamed,
-            } => CMD_CHANGE.to_string(),
-            Self::Change { register } => format!("{CMD_SELECT_REGISTER}{register}{CMD_CHANGE}"),
-            Self::ChangeNoYank => CMD_CHANGE_SELECTION_NOYANK.to_string(),
+                count,
+            } => counted(count, CMD_CHANGE),
+            Self::Change { register, count } => counted(
+                count,
+                &format!("{CMD_SELECT_REGISTER}{register}{CMD_CHANGE}"),
+            ),
+            Self::ChangeNoYank { count } => counted(count, CMD_CHANGE_SELECTION_NOYANK),
         }
+    }
+
+    /// The command with the count `count`; a command that takes none stays
+    /// as it is.
+    #[must_use]
+    pub(crate) fn with_count(self, count: NonZeroUsize) -> Self {
+        match self {
+            Self::OpenBelow { .. } => Self::OpenBelow { count },
+            Self::OpenAbove { .. } => Self::OpenAbove { count },
+            Self::Change { register, .. } => Self::Change { register, count },
+            Self::ChangeNoYank { .. } => Self::ChangeNoYank { count },
+            Self::Insert | Self::Append | Self::InsertLineStart | Self::AppendLineEnd => self,
+        }
+    }
+
+    /// The count of a command that takes one.
+    #[must_use]
+    pub(crate) fn count(self) -> Option<NonZeroUsize> {
+        match self {
+            Self::OpenBelow { count }
+            | Self::OpenAbove { count }
+            | Self::Change { count, .. }
+            | Self::ChangeNoYank { count } => Some(count),
+            Self::Insert | Self::Append | Self::InsertLineStart | Self::AppendLineEnd => None,
+        }
+    }
+
+    fn takes_count(self) -> bool {
+        self.count().is_some()
     }
 
     /// The command without its count, which is what `.` replays: Helix does
     /// not record the count of the Insert session it repeats.
     #[must_use]
     pub fn uncounted(self) -> Self {
-        match self {
-            Self::OpenBelow { .. } => Self::OpenBelow { count: Self::ONCE },
-            Self::OpenAbove { .. } => Self::OpenAbove { count: Self::ONCE },
-            other => other,
-        }
+        self.with_count(Self::ONCE)
     }
 }
 

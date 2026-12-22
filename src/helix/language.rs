@@ -58,6 +58,18 @@ pub enum SmartTab {
     BracketCloser,
 }
 
+/// Which characters the closest-pair lookup of `mm`, `mim`, `mam`, `mdm` and
+/// `mrm` pairs, emulating the syntax tree of `hx`
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PairSyntax {
+    /// Brackets and quotes anywhere in the text
+    Prose,
+    /// String literals and comments are told from code
+    Python,
+    /// As [`PairSyntax::Python`], plus generic `<>` and `mm` on an indexed name
+    Rust,
+}
+
 /// Language-dependent editing rules mirroring the `hx` 25.07.1 `languages.toml`
 ///
 /// # Examples
@@ -90,6 +102,8 @@ pub struct LanguageRules {
     /// How `o`/`O`/Enter derive the indent of the new line, or `None` to copy
     /// the current line's indent
     pub newline: Option<NewlineRules>,
+    /// How the closest-pair lookup reads the document
+    pub pair_syntax: PairSyntax,
 }
 
 /// Whether a string literal may span lines
@@ -135,6 +149,9 @@ pub struct NewlineRules {
     /// character open a block (at bracket depth 0); empty for languages
     /// whose openers are not tied to a statement
     pub block_keywords: &'static [&'static str],
+    /// Whether a line ending in a field-access `.` indents the line opened
+    /// below it, when the text that follows continues the expression
+    pub dot_chains: bool,
 }
 
 const DEFAULT_PAIRS: &[(char, char)] =
@@ -161,6 +178,7 @@ impl LanguageRules {
         block_comment_tokens: &[],
         auto_pairs: helix_core::auto_pairs::DEFAULT_PAIRS,
         newline: None,
+        pair_syntax: PairSyntax::Prose,
     };
 
     pub(crate) const RUST: Self = Self {
@@ -180,7 +198,9 @@ impl LanguageRules {
             string_forms: &[StringForm::Raw],
             block_comment: Some(("/*", "*/")),
             block_keywords: &[],
+            dot_chains: true,
         }),
+        pair_syntax: PairSyntax::Rust,
     };
 
     pub(crate) const MARKDOWN: Self = Self {
@@ -192,6 +212,7 @@ impl LanguageRules {
         block_comment_tokens: &[("<!--", "-->")],
         auto_pairs: PAIRS_WITH_SINGLE_QUOTE,
         newline: None,
+        pair_syntax: PairSyntax::Prose,
     };
 
     pub(crate) const PYTHON: Self = Self {
@@ -214,7 +235,9 @@ impl LanguageRules {
                 "if", "elif", "else", "for", "while", "def", "class", "try", "except", "finally",
                 "with", "match", "case",
             ],
+            dot_chains: false,
         }),
+        pair_syntax: PairSyntax::Python,
     };
 
     /// The comment token `text` starts with after leading blanks (the

@@ -575,7 +575,21 @@ GIVEN a category with a Master command and a tracked command below Master, and n
 THEN  Specialist stays locked
 ```
 
-## 14. See Also
+## 14. Command Practice Quest Matching (#756)
+
+### FR-043
+
+WHEN an executed Normal-mode command is compared with a `CommandPractice` quest THE SYSTEM SHALL compare the bare skill: `ms`, `md`, `mr` and `r` advance their quest whatever their character arguments and count (`md(`, `mr([`, `rx`). This applies to quest matching only; FSRS card ids, `commands_used_today` and `Exploration` quests keep their current command form.
+
+**Priority**: must
+
+### FR-044
+
+Every `command` of a `command_practice` quest in `quests/en/daily.toml` SHALL be producible by some executed command, checked by a test. The quests naming `yy`, `0` and `$`, which are not Helix commands, SHALL name `y`, `gh` and `gl`, and the quest naming `G` (bare `G` is a no-op, as in `hx`) SHALL name `ge`, with matching user-visible texts. A stored quest with an old name is not migrated; it is replaced at the next daily reset.
+
+**Priority**: must
+
+## 15. See Also
 
 - [[constitution]] — project principles
 - [[local-day-boundary-for-daily-rules/spec]] — local-midnight day rule (#660)

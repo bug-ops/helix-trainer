@@ -4,6 +4,7 @@
 
 use crate::gamification::{AchievementEngine, QuestStatus, QuestTracker, QuestType, StreakManager};
 use crate::helix::normal_command::NormalCommand;
+use crate::helix::simulator::InsertEntryCommand;
 use crate::ids::{NormalizedCommand, QuestId, ScenarioId};
 use crate::ui::notification::{Notification, NotificationType};
 use crate::ui::state::QuestBonus;
@@ -16,11 +17,14 @@ use std::time::Duration;
 
 /// The quest form of an executed Normal-mode command, or `None` (logged) when it has none.
 pub(crate) fn quest_command(command: &NormalCommand) -> Option<NormalizedCommand> {
-    // A count only picks which pair or span is meant, so the skill practised is the same.
+    // A count only picks which pair or span is meant, or how many lines a
+    // change opens, so the skill practised is the same.
     let skill = match command {
-        NormalCommand::Surround(_) | NormalCommand::TextObject { .. } => {
-            Cow::Owned(command.uncounted())
-        }
+        NormalCommand::Surround(_)
+        | NormalCommand::TextObject { .. }
+        | NormalCommand::InsertEntry(
+            InsertEntryCommand::Change { .. } | InsertEntryCommand::ChangeNoYank { .. },
+        ) => Cow::Owned(command.uncounted()),
         _ => Cow::Borrowed(command),
     };
     skill
@@ -37,8 +41,8 @@ pub(crate) fn quest_command(command: &NormalCommand) -> Option<NormalizedCommand
 /// Updates command practice and exploration quests.
 ///
 /// The command is already normalized (register ops `"ay` -> `"y`, command lines
-/// `:g 3` -> `:goto`), so quest matching (exact equality) and FSRS see the same
-/// command id for the same skill.
+/// `:g 3` -> `:goto`). Exploration quests count it in that form; practice quests
+/// also ignore surround and replace arguments.
 ///
 /// Returns the quests this command newly completed.
 #[must_use]
@@ -306,7 +310,11 @@ pub(crate) fn format_quest_description(quest_type: &QuestType) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::ncmd;
+    use crate::gamification::{Quest, QuestDifficulty};
+    use crate::learning::ProgressTracker;
+    use crate::testing::{ncmd, progress, qid};
+    use std::collections::HashSet;
+    use std::num::NonZeroU32;
 
     #[test]
     fn a_counted_match_command_counts_toward_the_uncounted_quest() {
@@ -319,5 +327,85 @@ mod tests {
             let command = NormalCommand::parse(counted).expect("command");
             assert_eq!(quest_command(&command), Some(ncmd(quest)), "{counted}");
         }
+    }
+
+    #[test]
+    fn a_counted_change_keeps_the_uncounted_quest_form() {
+        for (counted, quest) in [
+            ("2c", "c"),
+            ("3Alt-c", "Alt-c"),
+            ("2\"ac", "\"c"),
+            ("12\"bc", "\"c"),
+        ] {
+            let command = NormalCommand::parse(counted).expect("command");
+            assert_eq!(quest_command(&command), Some(ncmd(quest)), "{counted}");
+            assert_eq!(practised(quest, counted), 1, "{quest} <- {counted}");
+        }
+    }
+
+    fn practice_quest(command: &str) -> Quest {
+        Quest::new(
+            qid("practice"),
+            QuestType::CommandPractice {
+                command: ncmd(command),
+                progress: progress(5, 0),
+            },
+            QuestDifficulty::Medium,
+        )
+    }
+
+    fn practised(quest: &str, executed: &str) -> u64 {
+        let mut quests = [practice_quest(quest)];
+        let command = NormalCommand::parse(executed).expect("executable command");
+        let command = quest_command(&command).expect("quest form");
+        drop(QuestTracker::update_command_progress(&mut quests, &command));
+        quests[0].quest_type().current()
+    }
+
+    #[test]
+    fn surround_and_replace_quests_count_the_command_with_any_argument() {
+        for (quest, executed) in [
+            ("ms", "ms("),
+            ("md", "md("),
+            ("md", "2md["),
+            ("mr", "mr(["),
+            ("mr", "2mr{("),
+            ("r", "rx"),
+            ("r", "3r("),
+        ] {
+            assert_eq!(practised(quest, executed), 1, "{quest} <- {executed}");
+        }
+    }
+
+    #[test]
+    fn surround_and_replace_quests_ignore_other_commands() {
+        for (quest, executed) in [
+            ("r", "R"),
+            ("ms", "md("),
+            ("md", "mr(["),
+            ("mr", "mip"),
+            ("mip", "miw"),
+        ] {
+            assert_eq!(practised(quest, executed), 0, "{quest} <- {executed}");
+        }
+    }
+
+    #[test]
+    fn exploration_quests_keep_the_full_command_form() {
+        let mut quests = [Quest::new(
+            qid("explore"),
+            QuestType::Exploration {
+                target_commands: NonZeroU32::new(5).expect("non-zero"),
+                commands_used: HashSet::new(),
+            },
+            QuestDifficulty::Hard,
+        )];
+        for executed in ["md(", "md["] {
+            drop(QuestTracker::update_command_progress(
+                &mut quests,
+                &ncmd(executed),
+            ));
+        }
+        assert_eq!(quests[0].quest_type().current(), 2);
     }
 }

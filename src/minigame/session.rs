@@ -10,8 +10,8 @@ use crate::game::{LiveScenario, UserAction};
 use crate::learning::{AttemptOutcome, PerformanceTracker};
 use crate::minigame::{
     DifficultyController, DifficultyLevel, LevelChange, MiniGameMode, MiniGameState, MiniGameStats,
-    MultiplierChange, PerformancePoint, Ratio, RunEnd, ScoreBreakdown, ScoreCalculator,
-    select_challenge_scenarios,
+    MultiplierChange, PerformancePoint, Ratio, RunEnd, ScenarioPool, ScoreBreakdown,
+    ScoreCalculator, select_challenge_scenarios,
 };
 use crate::time::{MonotonicClock, SystemMonotonicClock};
 use rand::rngs::StdRng;
@@ -298,7 +298,7 @@ impl MiniGameSession {
     ///
     /// # Arguments
     ///
-    /// * `scenarios` - Arc reference to available scenarios
+    /// * `scenarios` - Pool of available scenarios
     /// * `tracker` - Optional performance tracker for FSRS-based weighted selection.
     ///   When `Some`, scenarios with commands needing practice are prioritized.
     ///   When `None`, random selection is used (backward compatibility).
@@ -321,8 +321,8 @@ impl MiniGameSession {
     /// let uniform = MiniGameSession::new(scenarios, None);
     /// # Ok::<(), helix_trainer::error::UserError>(())
     /// ```
-    pub fn new(scenarios: Arc<Vec<Scenario>>, tracker: Option<PerformanceTracker>) -> Self {
-        Self::with_mode(scenarios, tracker, MiniGameMode::default())
+    pub fn new(scenarios: impl Into<ScenarioPool>, tracker: Option<PerformanceTracker>) -> Self {
+        Self::with_mode(scenarios.into().0, tracker, MiniGameMode::default())
     }
 
     /// Create a new mini-game session with specified game mode.

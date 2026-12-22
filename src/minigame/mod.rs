@@ -35,6 +35,7 @@
 mod challenge;
 mod difficulty;
 mod modes;
+mod pool;
 mod prioritizer;
 mod ratio;
 mod scoring;
@@ -49,6 +50,7 @@ mod tests;
 pub use challenge::select_challenge_scenarios;
 pub use difficulty::{DifficultyController, DifficultyLevel, LevelChange, PerformancePoint};
 pub use modes::{ArcadeConfig, ChallengeConfig, MiniGameMode, SurvivalConfig, TimeDecreaseMode};
+pub use pool::ScenarioPool;
 pub use prioritizer::ScenarioPrioritizer;
 pub use ratio::Ratio;
 pub use scoring::{PerformanceTier, ScoreBreakdown, ScoreCalculator};

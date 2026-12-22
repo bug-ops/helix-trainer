@@ -58,7 +58,7 @@ THE `.` recorder and the macro recorder SHALL stay separate: `.` holds one Inser
 
 ### FR-137 (#764)
 
-WHEN `<from>` of `mr` is typed and no surrounding pair exists THE SYSTEM SHALL report the error at once and leave the pending state, so the next key is a new command (`mr([` then `d` on `abc`: the error, then `d` runs). The check is read-only and fails exactly when `mr<from><to>` would fail. The abandoned `mr` is not a player action.
+WHEN `<from>` of `mr` is typed and no surrounding pair exists THE SYSTEM SHALL report the error at once and leave the pending state, so the next key is a new command. On `abc`: `mr(` then `d` reports the error and `d` runs (`bc`); `mr([` then `d` reports the error at `(`, then `[` starts a new key sequence that takes `d`, so the text stays `abc` (the #764 case). The check is read-only and fails exactly when `mr<from><to>` would fail. The abandoned `mr` is not a player action.
 
 **Priority**: must
 

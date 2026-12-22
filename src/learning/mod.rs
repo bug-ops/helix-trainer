@@ -11,6 +11,8 @@
 pub mod analytics;
 /// Per-command FSRS state and the tracker that updates it.
 pub mod performance;
+/// Review-event log type and parser.
+pub mod review_log;
 pub mod scenario_history;
 /// Shared traits for progress tracking and tiered ranks.
 pub mod scheduler;

@@ -71,21 +71,37 @@ impl Drop for TerminalGuard {
 /// # Returns
 ///
 /// A [`TerminalGuard`] that restores the terminal when dropped.
+///
+/// # Errors
+///
+/// Returns the error of the step that failed, after restoring the terminal.
 pub fn setup_terminal() -> Result<TerminalGuard> {
     enable_raw_mode()?;
-    let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen, Hide)?;
-
-    enable_optional_modes(&mut stdout);
-
-    let backend = CrosstermBackend::new(stdout);
-    let terminal = Terminal::new(backend)?;
+    // No guard exists yet, so a failed step has to be undone here
+    let terminal = restore_on_error(enter_tui(), restore_terminal_state)?;
 
     tracing::debug!("Terminal initialized");
 
     Ok(TerminalGuard {
         terminal,
         restored: false,
+    })
+}
+
+/// The steps of [`setup_terminal`] that follow raw mode.
+fn enter_tui() -> Result<Terminal<CrosstermBackend<io::Stdout>>> {
+    let mut stdout = io::stdout();
+    execute!(stdout, EnterAlternateScreen, Hide)?;
+    enable_optional_modes(&mut stdout);
+    Ok(Terminal::new(CrosstermBackend::new(stdout))?)
+}
+
+/// Run `restore` if `setup` failed; the setup error is the one returned.
+fn restore_on_error<T>(setup: Result<T>, restore: impl FnOnce() -> Result<()>) -> Result<T> {
+    setup.inspect_err(|_| {
+        if let Err(e) = restore() {
+            tracing::error!("Failed to restore terminal after a failed setup: {}", e);
+        }
     })
 }
 
@@ -184,6 +200,25 @@ mod tests {
 
         assert!(String::from_utf8_lossy(&enabled).contains("\x1b[?2004h"));
         assert!(String::from_utf8_lossy(&disabled).contains("\x1b[?2004l"));
+    }
+
+    #[test]
+    fn only_a_failed_setup_restores_and_its_error_is_kept() {
+        let mut restored = 0;
+        let mut restore = || {
+            restored += 1;
+            Err(anyhow::anyhow!("restore failed"))
+        };
+
+        let done = restore_on_error(Ok(1), &mut restore);
+        let failed = restore_on_error::<()>(Err(anyhow::anyhow!("no size")), &mut restore);
+
+        assert_eq!(done.ok(), Some(1));
+        assert_eq!(
+            failed.map_err(|e| e.to_string()),
+            Err("no size".to_string())
+        );
+        assert_eq!(restored, 1);
     }
 
     // Events are keyed by thread and the hooks never panic, so concurrent

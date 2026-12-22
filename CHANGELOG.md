@@ -153,6 +153,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A failed terminal setup no longer leaves the shell in raw mode (#PR)
 - `s`, `S`, `K` and `Alt-K` no longer leave a selection splitting a combining mark or CRLF (#PR)
 - A UTF-8 byte order mark no longer makes `profile.json` or `config.json` unreadable (#PR)
 - A plain `/count` search alone no longer completes the `Alt-*` search-selection scenario (#PR)

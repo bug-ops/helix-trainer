@@ -920,8 +920,10 @@ pub struct QuestTracker;
 impl QuestTracker {
     /// Update quest progress based on command execution
     ///
-    /// A practice quest counts its command with any character argument (`md` counts
-    /// `md(`); exploration quests count each full form.
+    /// A practice quest counts its base command: with a count (`3w` counts for `w`),
+    /// with a register (`"y` counts for `y`) and, for surround and replace, with any
+    /// character argument (`md(` counts for `md`). Exploration quests count each form
+    /// as passed in.
     #[must_use]
     pub fn update_command_progress(
         quests: &mut [Quest],

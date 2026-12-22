@@ -139,3 +139,61 @@ fn closest_surround_knows_no_typographic_pair() {
         assert_eq!(sim.display().content(), text, "`{command}`");
     }
 }
+
+/// From whitespace in a plain comment only the pair ending its text counts
+/// (#772). The simulator never falls back to the code around the comment, though
+/// `hx` does for some counts: a residual difference.
+#[test]
+fn surround_edit_from_comment_whitespace_needs_a_pair_around_the_comment() {
+    for (text, setup, command) in [
+        ("fn f() {\n    // (ab cd) ef\n}\n", ["j", "fb", ";"], "mdm"),
+        ("fn f() {\n    // ((ab cd))\n}\n", ["j", "fb", ";"], "2mdm"),
+    ] {
+        let mut sim = prepared(text, &setup);
+        let error = sim.execute_command(command).unwrap_err();
+        assert_eq!(error, SimulatorError::SurroundPairNotFound, "{text:?}");
+        assert_eq!(sim.display().content(), text);
+    }
+}
+
+/// `hx` 25.07.1 can hang on whitespace outside the pair of a block comment, so
+/// there is no golden and the cursor stays.
+#[test]
+fn match_stays_before_the_pair_of_a_block_comment() {
+    let text = "fn f() {\n    /* (a b) */\n}\n";
+    let mut sim = prepared(text, &["j", "f(", ";", "h", "mm", "c", "@", CMD_ESCAPE]);
+    assert_eq!(sim.display().content(), "fn f() {\n    /*@(a b) */\n}\n");
+    sim = prepared(text, &["j", "fa", ";", "l", "mm", "c", "@", CMD_ESCAPE]);
+    assert_eq!(sim.display().content(), "fn f() {\n    /* (a b@ */\n}\n");
+}
+
+/// The register forms of `p`, `P` and `R` repeat the text in one undo step (#770).
+#[test]
+fn counted_register_commands_insert_that_many_copies_at_once() {
+    for (command, expected) in [
+        ("3\"rp", "abbbbc\n"),
+        ("3\"rP", "abbbbc\n"),
+        ("3\"rR", "abbbc\n"),
+    ] {
+        let mut sim = prepared("abc\n", &["l", "\"ry", command]);
+        assert_eq!(sim.display().content(), expected, "`{command}`");
+        sim.execute_command(CMD_UNDO).unwrap();
+        assert_eq!(sim.display().content(), "abc\n", "`{command}`");
+    }
+}
+
+/// The pair ending a comment counts only when it encloses the range: here the
+/// cursor is on whitespace left or right of it. `hx` can hang on such positions,
+/// so there are no goldens.
+#[test]
+fn surround_edit_from_whitespace_beside_the_pair_ending_a_comment_finds_none() {
+    for (text, setup) in [
+        ("//    (ab cd)\n", ["f(", ";", "2h"]),
+        ("// (ab cd)   \n", ["f)", ";", "l"]),
+    ] {
+        let mut sim = prepared(text, &setup);
+        let error = sim.execute_command("mdm").unwrap_err();
+        assert_eq!(error, SimulatorError::SurroundPairNotFound, "{text:?}");
+        assert_eq!(sim.display().content(), text);
+    }
+}

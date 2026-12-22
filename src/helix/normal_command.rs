@@ -15,7 +15,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::error::{SimulatorError, bound};
 use super::register::Register;
-use super::registry::{normal_registry, parse_counted_command};
+use super::registry::{normal_registry, parse_counted_command, parse_register_command};
 use super::simulator::InsertEntryCommand;
 use super::simulator::command_line::CommandLine;
 use crate::grammar::commands::{
@@ -129,35 +129,63 @@ pub enum RegisterOp {
     /// `y`: yank into the register.
     Yank,
     /// `p`: paste after from the register.
-    PasteAfter,
+    PasteAfter {
+        /// How many copies to insert.
+        count: Option<NonZeroUsize>,
+    },
     /// `P`: paste before from the register.
-    PasteBefore,
+    PasteBefore {
+        /// How many copies to insert.
+        count: Option<NonZeroUsize>,
+    },
     /// `R`: replace the selection with the register.
-    ReplaceWithYanked,
+    ReplaceWithYanked {
+        /// How many copies to insert.
+        count: Option<NonZeroUsize>,
+    },
     /// `d`: delete into the register.
     Delete,
 }
 
 impl RegisterOp {
-    /// The operation bound to `key` after a register prefix.
+    /// The operation bound to `key` after a register prefix, without a count.
     #[must_use]
     pub fn from_key(key: char) -> Option<Self> {
         match key {
             'y' => Some(Self::Yank),
-            'p' => Some(Self::PasteAfter),
-            'P' => Some(Self::PasteBefore),
-            'R' => Some(Self::ReplaceWithYanked),
+            'p' => Some(Self::PasteAfter { count: None }),
+            'P' => Some(Self::PasteBefore { count: None }),
+            'R' => Some(Self::ReplaceWithYanked { count: None }),
             'd' => Some(Self::Delete),
             _ => None,
+        }
+    }
+
+    /// The same operation with `count`; `y` and `d` have none.
+    fn with_count(self, count: Option<NonZeroUsize>) -> Self {
+        match self {
+            Self::PasteAfter { .. } => Self::PasteAfter { count },
+            Self::PasteBefore { .. } => Self::PasteBefore { count },
+            Self::ReplaceWithYanked { .. } => Self::ReplaceWithYanked { count },
+            Self::Yank | Self::Delete => self,
+        }
+    }
+
+    fn count(self) -> Option<NonZeroUsize> {
+        match self {
+            Self::PasteAfter { count }
+            | Self::PasteBefore { count }
+            | Self::ReplaceWithYanked { count } => count,
+            Self::Yank | Self::Delete => None,
         }
     }
 
     fn key(self) -> char {
         match self {
             Self::Yank => 'y',
-            Self::PasteAfter => 'p',
-            Self::PasteBefore => 'P',
-            Self::ReplaceWithYanked => 'R',
+            Self::PasteAfter { .. } => 'p',
+            Self::PasteBefore { .. } => 'P',
+            Self::ReplaceWithYanked { .. } => 'R',
             Self::Delete => 'd',
         }
     }
@@ -300,11 +328,11 @@ pub enum NormalCommand {
         /// Which enclosing pair, or how many paragraphs; `w` and `W` have none.
         count: Option<NonZeroUsize>,
     },
-    /// `"<reg><op>`: a register-scoped operation.
+    /// `"<reg>[count]<op>`: a register-scoped operation.
     Register {
         /// The register.
         register: Register,
-        /// The operation.
+        /// The operation, with the count of one that takes it.
         op: RegisterOp,
     },
     /// `s`, `S`, `K`, `Alt-K`, `/` or `?` with its typed pattern.
@@ -333,6 +361,13 @@ impl NormalCommand {
     pub fn parse(cmd: &str) -> Result<Self, SimulatorError> {
         if let Some(entry) = InsertEntryCommand::parse(cmd) {
             return Ok(Self::InsertEntry(entry));
+        }
+        if let Some((register, count, op)) = parse_register_command(cmd) {
+            let op = RegisterOp::from_key(op).ok_or(SimulatorError::UnknownRegisterOp { op })?;
+            return Ok(Self::Register {
+                register: Register::from(register),
+                op: op.with_count(count),
+            });
         }
         match parse_counted_command(cmd) {
             Some((count, base)) => Self::parse_counted(count, base),
@@ -387,13 +422,16 @@ impl NormalCommand {
                 }
             }
             Self::Repeat { .. } => Self::Repeat { count },
+            Self::Register { register, op } => Self::Register {
+                register,
+                op: op.with_count(count),
+            },
             Self::Macro(MacroOp::Replay { .. }) => Self::Macro(MacroOp::Replay { count }),
             other @ (Self::InsertEntry(_)
             | Self::Macro(MacroOp::ToggleRecording)
             | Self::Replace(_)
             | Self::Surround(SurroundOp::Add(_))
             | Self::TextObject { .. }
-            | Self::Register { .. }
             | Self::Prompt { .. }
             | Self::CommandLine(_)
             | Self::Escape) => other,
@@ -452,16 +490,6 @@ impl NormalCommand {
             }
             _ => {}
         }
-        if cmd.starts_with(CMD_SELECT_REGISTER)
-            && let ['"', register, op] = chars.as_slice()
-        {
-            return RegisterOp::from_key(*op)
-                .map(|op| Self::Register {
-                    register: Register::from(*register),
-                    op,
-                })
-                .ok_or(SimulatorError::UnknownRegisterOp { op: *op });
-        }
         if cmd.starts_with(':') {
             return Ok(Self::CommandLine(CommandLine::parse(cmd)?));
         }
@@ -495,10 +523,10 @@ impl NormalCommand {
             )
             | Self::TextObject { count, .. } => *count,
             Self::InsertEntry(entry) => entry.count(),
+            Self::Register { op, .. } => op.count(),
             Self::Macro(MacroOp::ToggleRecording)
             | Self::Replace(_)
             | Self::Surround(SurroundOp::Add(_))
-            | Self::Register { .. }
             | Self::Prompt { .. }
             | Self::CommandLine(_)
             | Self::Escape => None,
@@ -537,6 +565,10 @@ impl NormalCommand {
                 scope: *scope,
                 object: *object,
                 count: None,
+            },
+            Self::Register { register, op } => Self::Register {
+                register: *register,
+                op: op.with_count(None),
             },
             other => other.clone(),
         }
@@ -637,7 +669,7 @@ impl NormalCommand {
                 object,
                 count: None,
             } => vec![plain('m'), plain(scope.key()), plain(*object)],
-            Self::Register { register, op } => {
+            Self::Register { register, op } if op.count().is_none() => {
                 vec![plain('"'), plain(register.name()), plain(op.key())]
             }
             Self::Registered { count: Some(_), .. }
@@ -650,6 +682,7 @@ impl NormalCommand {
                 | SurroundOp::Replace { count: Some(_), .. },
             )
             | Self::TextObject { count: Some(_), .. }
+            | Self::Register { .. }
             | Self::Prompt { .. }
             | Self::CommandLine(_) => Vec::new(),
         }
@@ -741,7 +774,9 @@ impl fmt::Display for NormalCommand {
                 write!(f, "m{}{object}", scope.key())
             }
             Self::Register { register, op } => {
-                write!(f, "{CMD_SELECT_REGISTER}{register}{}", op.key())
+                write!(f, "{CMD_SELECT_REGISTER}{register}")?;
+                write_count(f, op.count())?;
+                write!(f, "{}", op.key())
             }
             Self::Prompt { kind, pattern } => write!(f, "{} {pattern}", kind.command_id()),
             Self::CommandLine(CommandLine::Goto(line)) => write!(f, ":goto {line}"),
@@ -780,7 +815,7 @@ mod tests {
             "h", "3h", "gg", "3G", "G", "fa", "3fa", "Tz", "rx", "r\n", "msx", "mdx", "mr()",
             "maw", "mi(", "2mi(", "3map", "2mim", "2md(", "2mr([", "\"ay", "\"_d", "s foo",
             "/ a b", "Alt-K x", ":goto 3", "Escape", ".", "q", "Q", "3.", "2q", "o", "2o", "3O",
-            "\"ac", "Alt-d", "Ctrl-r", "i", "A",
+            "\"ac", "Alt-d", "Ctrl-r", "i", "A", "\"a2p", "\"a3P", "\"_2R", "\"a2c", "\"32p",
         ] {
             let command = NormalCommand::parse(cmd).unwrap_or_else(|e| panic!("{cmd}: {e}"));
             assert_eq!(command.to_string(), cmd, "{cmd}");
@@ -806,6 +841,12 @@ mod tests {
             ("2Escape", "Escape"),
             ("2s foo", "s foo"),
             ("2:goto 3", ":goto 3"),
+            ("2\"ay", "\"ay"),
+            ("\"a2d", "\"ad"),
+            ("2\"ap", "\"a2p"),
+            ("2\"a3p", "\"a3p"),
+            ("2\"ac", "\"a2c"),
+            ("2\"a3c", "\"a3c"),
         ] {
             assert_eq!(NormalCommand::parse(typed).unwrap().to_string(), canonical);
         }
@@ -879,6 +920,8 @@ mod tests {
     #[test]
     fn a_counted_match_command_shares_the_card_of_the_uncounted_one() {
         for (counted, plain) in [
+            ("\"a2p", "\"ap"),
+            ("\"a2c", "\"ac"),
             ("2mi(", "mi("),
             ("3maw", "maw"),
             ("2md(", "md("),
@@ -923,13 +966,7 @@ mod tests {
         let count = prop::option::of((1usize..=999).prop_map(nz));
         let motion = prop::sample::select(vec!['f', 'F', 't', 'T']);
         let key = prop::sample::select(vec!["h", "j", "w", "x", "d", "u", "Alt-d", "gh", "mm"]);
-        let register_op = prop::sample::select(vec![
-            RegisterOp::Yank,
-            RegisterOp::PasteAfter,
-            RegisterOp::PasteBefore,
-            RegisterOp::ReplaceWithYanked,
-            RegisterOp::Delete,
-        ]);
+        let register_op = prop::sample::select(register_ops().to_vec());
         let kind = prop::sample::select(PromptKind::ALL.to_vec());
         prop_oneof![
             (key, count.clone()).prop_map(|(key, count)| NormalCommand::Registered {
@@ -954,7 +991,7 @@ mod tests {
             (argument(), argument(), count.clone()).prop_map(|(from, to, count)| {
                 NormalCommand::Surround(SurroundOp::Replace { from, to, count })
             }),
-            (any::<bool>(), argument(), count).prop_map(|(around, object, count)| {
+            (any::<bool>(), argument(), count.clone()).prop_map(|(around, object, count)| {
                 let scope = if around {
                     TextObjectScope::Around
                 } else {
@@ -962,9 +999,12 @@ mod tests {
                 };
                 text_object(scope, object, count)
             }),
-            (argument(), register_op).prop_map(|(register, op)| NormalCommand::Register {
-                register: Register::from(register),
-                op
+            (argument(), register_op, count).prop_map(|(register, op, count)| {
+                let plain = NormalCommand::Register {
+                    register: Register::from(register),
+                    op,
+                };
+                count.map_or(plain.clone(), |count| plain.with_count(count))
             }),
             (kind, "[a-z ()]{1,8}")
                 .prop_map(|(kind, pattern)| NormalCommand::Prompt { kind, pattern }),
@@ -1064,20 +1104,7 @@ mod tests {
                 }
             }
         }
-        for op in [
-            RegisterOp::Yank,
-            RegisterOp::PasteAfter,
-            RegisterOp::PasteBefore,
-            RegisterOp::ReplaceWithYanked,
-            RegisterOp::Delete,
-        ] {
-            for register in ['a', '_', '"', '%'] {
-                all.push(NormalCommand::Register {
-                    register: Register::from(register),
-                    op,
-                });
-            }
-        }
+        all.extend(register_commands());
         for kind in PromptKind::ALL {
             for pattern in [String::new(), "foo".to_string(), "x".repeat(70)] {
                 all.push(NormalCommand::Prompt { kind, pattern });
@@ -1085,6 +1112,25 @@ mod tests {
         }
         for line in [1, 3, 500] {
             all.push(NormalCommand::CommandLine(CommandLine::Goto(line)));
+        }
+        all
+    }
+
+    fn register_ops() -> [RegisterOp; 5] {
+        ['y', 'p', 'P', 'R', 'd'].map(|key| RegisterOp::from_key(key).unwrap())
+    }
+
+    fn register_commands() -> Vec<NormalCommand> {
+        let mut all = Vec::new();
+        for op in register_ops() {
+            for register in ['a', '_', '"', '%'] {
+                let plain = NormalCommand::Register {
+                    register: Register::from(register),
+                    op,
+                };
+                all.push(plain.clone().with_count(nz(2)));
+                all.push(plain);
+            }
         }
         all
     }

@@ -153,12 +153,18 @@ pub(super) fn execute_normal_mode_command(
         } => editing::select_inside_textobject(sim, *object, count.unwrap_or(NonZeroUsize::MIN)),
         NormalCommand::Register { register, op } => {
             let register = *register;
-            match op {
+            let once = NonZeroUsize::MIN;
+            match *op {
                 RegisterOp::Yank => clipboard::yank_to_register(sim, register),
-                RegisterOp::PasteAfter => clipboard::paste_after_from_register(sim, register),
-                RegisterOp::PasteBefore => clipboard::paste_before_from_register(sim, register),
-                RegisterOp::ReplaceWithYanked => {
-                    editing::replace_with_yanked_from_register(sim, register)
+                RegisterOp::PasteAfter { count } => {
+                    clipboard::paste_after_from_register(sim, register, count.unwrap_or(once))
+                }
+                RegisterOp::PasteBefore { count } => {
+                    clipboard::paste_before_from_register(sim, register, count.unwrap_or(once))
+                }
+                RegisterOp::ReplaceWithYanked { count } => {
+                    let count = count.unwrap_or(once);
+                    editing::replace_with_yanked_from_register(sim, register, count)
                 }
                 RegisterOp::Delete => editing::delete_selection_from_register(sim, register),
             }

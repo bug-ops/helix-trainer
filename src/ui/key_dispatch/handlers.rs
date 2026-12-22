@@ -2092,7 +2092,7 @@ mod tests {
             );
             assert_matches!(
                 input_state(&state),
-                crate::input::typestate::InputState::RegisterOpPending { register }
+                crate::input::typestate::InputState::RegisterOpPending { register, .. }
                     if register == crate::helix::Register::from('a')
             );
 

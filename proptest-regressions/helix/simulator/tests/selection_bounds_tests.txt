@@ -4,3 +4,4 @@
 #
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
+cc f426c0ba4d706e56e78d8c6bc0dfcc7356015f4ecd6c0c7e298b055a6b3cd01a # shrinks to text = "e\u{301}", steps = ["3x", "s x*", "msé"]

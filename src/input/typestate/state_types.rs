@@ -108,6 +108,8 @@ pub struct RegisterPending;
 pub struct RegisterOpPending {
     /// The register selected to scope the upcoming operator
     pub register: Register,
+    /// Count typed after the register name
+    pub count: Option<NonZeroUsize>,
 }
 
 /// Accumulating a `:`-prefixed command-line buffer

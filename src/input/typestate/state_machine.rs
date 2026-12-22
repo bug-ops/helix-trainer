@@ -92,9 +92,10 @@ impl InputStateMachine {
             }
             InputState::ReplaceCharPending => KeyHandler::handle_key(&ReplaceCharPending, key),
             InputState::RegisterPending => KeyHandler::handle_key(&RegisterPending, key),
-            InputState::RegisterOpPending { register } => KeyHandler::handle_key(
+            InputState::RegisterOpPending { register, count } => KeyHandler::handle_key(
                 &RegisterOpPending {
                     register: *register,
+                    count: *count,
                 },
                 key,
             ),
@@ -179,7 +180,7 @@ impl InputStateMachine {
     pub fn pending_register(&self) -> Option<RegisterPreview> {
         match &self.state {
             InputState::RegisterPending => Some(RegisterPreview::SelectingRegister),
-            InputState::RegisterOpPending { register } => {
+            InputState::RegisterOpPending { register, .. } => {
                 Some(RegisterPreview::AwaitingOperator(*register))
             }
             _ => None,

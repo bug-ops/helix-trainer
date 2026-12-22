@@ -40,6 +40,7 @@ use std::sync::OnceLock;
 use crate::helix::simulator::NormalMode;
 
 pub use command_registry::{Command, CommandHandler, CommandRegistry};
+pub(crate) use keytrie::parse_register_command;
 pub use keytrie::{KeyMatch, KeyTrie, MAX_COUNT_PREFIX, parse_counted_command, split_count_prefix};
 pub use metadata::{
     Binding, Category, CommandMetadata, CountBehavior, HelixName, ModeTransition, Repeat,

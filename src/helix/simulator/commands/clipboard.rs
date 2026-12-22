@@ -138,8 +138,7 @@ enum PastePlacement {
 
 /// Paste the unnamed register's content after the selection, `count` times over
 ///
-/// See [`paste_after_from_register`]. As in Helix, the count repeats the value inside one
-/// transaction, so one undo removes every copy.
+/// See [`paste_after_from_register`].
 ///
 /// # Errors
 ///
@@ -149,11 +148,13 @@ pub(crate) fn paste_after<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    paste_from_register(sim, Register::Unnamed, PastePlacement::After, count)?;
-    Ok(())
+    paste_after_from_register(sim, Register::Unnamed, count)
 }
 
-/// Paste a named register's content after the selection
+/// Paste a named register's content after the selection, `count` times over
+///
+/// As in Helix, the count repeats the value inside one transaction, so one undo
+/// removes every copy.
 ///
 /// Value `i` is pasted at
 /// range `i` (the last value is reused when there are more ranges than
@@ -171,15 +172,15 @@ pub(crate) fn paste_after<M: EditorMode>(
 pub fn paste_after_from_register<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     register: Register,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    paste_from_register(sim, register, PastePlacement::After, NonZeroUsize::MIN)?;
+    paste_from_register(sim, register, PastePlacement::After, count)?;
     Ok(())
 }
 
 /// Paste the unnamed register's content before the selection, `count` times over
 ///
-/// See [`paste_before_from_register`]. As in Helix, the count repeats the value inside one
-/// transaction, so one undo removes every copy.
+/// See [`paste_before_from_register`].
 ///
 /// # Errors
 ///
@@ -189,11 +190,10 @@ pub(crate) fn paste_before<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    paste_from_register(sim, Register::Unnamed, PastePlacement::Before, count)?;
-    Ok(())
+    paste_before_from_register(sim, Register::Unnamed, count)
 }
 
-/// Paste a named register's content before the selection
+/// Paste a named register's content before the selection, `count` times over
 ///
 /// Same value distribution
 /// and resulting selection as [`paste_after_from_register`]; the paste goes
@@ -207,8 +207,9 @@ pub(crate) fn paste_before<M: EditorMode>(
 pub fn paste_before_from_register<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     register: Register,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    paste_from_register(sim, register, PastePlacement::Before, NonZeroUsize::MIN)?;
+    paste_from_register(sim, register, PastePlacement::Before, count)?;
     Ok(())
 }
 

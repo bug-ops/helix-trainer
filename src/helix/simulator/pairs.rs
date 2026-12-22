@@ -3,7 +3,9 @@
 //! `hx` reads them from the syntax tree. This index emulates the common cases
 //! with one lexical pass per command: quotes of string literals pair, brackets
 //! inside literals and comments are not code, a comment pairs its own brackets
-//! and quotes, and Rust generic `<>` are told from operators by spacing.
+//! and quotes, and Rust generic `<>` are told from operators by spacing. From
+//! whitespace in a plain comment only the pair ending its text is found, when
+//! the text starts with the same opener.
 //! Explicit-character objects (`md(`, `mi"`) stay plaintext, as in `hx`, and
 //! do not use it.
 
@@ -41,6 +43,23 @@ struct Pair {
     region: Region,
 }
 
+/// How `hx` parses a comment, which decides what it finds from whitespace there
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CommentKind {
+    /// `//` and `#`
+    Line,
+    /// `/* */`
+    Block,
+    /// A Rust doc comment, parsed as Markdown, so its pairs also nest
+    Doc,
+}
+
+/// The part of a comment `hx` parses as comment text
+struct Comment {
+    text: std::ops::Range<usize>,
+    kind: CommentKind,
+}
+
 /// Whether a cursor on the closer of a pair is inside that pair
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Closer {
@@ -57,8 +76,8 @@ pub(crate) struct PairIndex {
     /// Sorted by opener
     pairs: Vec<Pair>,
     partners: HashMap<usize, usize>,
-    /// Where `hx` searches inside each comment, see [`Self::comment_extent`]
-    comments: Vec<std::ops::Range<usize>>,
+    /// In document order
+    comments: Vec<Comment>,
     syntax: PairSyntax,
 }
 
@@ -97,13 +116,49 @@ impl PairIndex {
         let region = match self.region_at(to) {
             // A Python comment that only begins there holds none of the range.
             Region::Comment(index)
-                if self.syntax == PairSyntax::Python && self.comments[index].start == to =>
+                if self.syntax == PairSyntax::Python && self.comments[index].text.start == to =>
             {
                 Region::Code
             }
             region => region,
         };
-        self.enclosing_in(region, range, count)
+        match region {
+            Region::Comment(index) if self.is_blank(to) => {
+                let ending = self.pair_ending_comment(index).filter(|&(open, close)| {
+                    count == NonZeroUsize::MIN && open <= range.from() && close + 1 >= to
+                });
+                match self.comments[index].kind {
+                    CommentKind::Line | CommentKind::Block => ending,
+                    CommentKind::Doc => ending.or_else(|| self.enclosing_in(region, range, count)),
+                }
+            }
+            region => self.enclosing_in(region, range, count),
+        }
+    }
+
+    fn is_blank(&self, pos: usize) -> bool {
+        self.chars.get(pos).is_some_and(|ch| ch.is_whitespace())
+    }
+
+    /// The pair `hx` finds from whitespace in comment `index`, where it sees
+    /// the whole comment as one node: the one closing on the last character of
+    /// the text, if the first character is the same opener
+    fn pair_ending_comment(&self, index: usize) -> Option<(usize, usize)> {
+        let text = self.comments[index].text.clone();
+        let chars = &self.chars[text.clone()];
+        let first = text.start + chars.iter().position(|ch| !ch.is_whitespace())?;
+        let close = text.start + chars.iter().rposition(|ch| !ch.is_whitespace())?;
+        let open = match self.partners.get(&close) {
+            Some(&partner) if partner < close => {
+                (self.chars[partner] == self.chars[first]).then_some(partner)
+            }
+            // `hx` matches a bracket closer left without a partner with the first character.
+            _ => {
+                let ends = (self.chars[first], self.chars[close]);
+                BRACKETS[..ASCII_BRACKETS].contains(&ends).then_some(first)
+            }
+        }?;
+        Some((open, close))
     }
 
     /// The `count`th pair of `region` around `range`
@@ -142,12 +197,28 @@ impl PairIndex {
             .copied()
             .or_else(|| self.text_partner(pos))
             .or_else(|| self.indexed_closer(pos))
-            .or_else(|| {
-                // `mm` searches from the cursor itself.
-                let cursor = Range::new(pos, pos + 1);
-                self.enclosing_in(self.region_at(pos), cursor, NonZeroUsize::MIN)
-                    .map(|(_, close)| close)
-            })
+            .or_else(|| self.closer_around(pos))
+    }
+
+    /// The closer `mm` goes to from a cursor on neither a bracket nor a quote
+    fn closer_around(&self, pos: usize) -> Option<usize> {
+        let region = self.region_at(pos);
+        // `mm` searches from the cursor itself.
+        let nested = || self.enclosing_in(region, Range::new(pos, pos + 1), NonZeroUsize::MIN);
+        let pair = match region {
+            Region::Comment(index) if self.is_blank(pos) => {
+                let ending = self.pair_ending_comment(index);
+                // Only `//` comments use it from outside: `hx` can hang there on delimited ones.
+                let around = ending.filter(|&(open, close)| (open..close).contains(&pos));
+                match self.comments[index].kind {
+                    CommentKind::Line => ending,
+                    CommentKind::Block => around,
+                    CommentKind::Doc => around.or_else(nested),
+                }
+            }
+            _ => nested(),
+        };
+        pair.map(|(_, close)| close)
     }
 
     /// The partner of a typographic or full-width bracket under `mm` in
@@ -194,9 +265,11 @@ impl PairIndex {
     }
 
     fn region_at(&self, pos: usize) -> Region {
-        let started = self.comments.partition_point(|span| span.start <= pos);
+        let started = self
+            .comments
+            .partition_point(|comment| comment.text.start <= pos);
         match started.checked_sub(1) {
-            Some(last) if self.comments[last].contains(&pos) => Region::Comment(last),
+            Some(last) if self.comments[last].text.contains(&pos) => Region::Comment(last),
             _ => Region::Code,
         }
     }
@@ -273,7 +346,7 @@ impl PairIndex {
         match span.kind {
             Kind::Comment => {
                 let region = Region::Comment(self.comments.len());
-                self.comments.push(self.comment_extent(span));
+                self.comments.push(self.comment(span));
                 self.scan_prose(span.start..span.end, region, COMMENT_QUOTES);
             }
             // Raw strings, char literals and lifetimes have no quote pair.
@@ -294,12 +367,15 @@ impl PairIndex {
         }
     }
 
-    /// The part of a comment `hx` parses as comment text. In Rust the `//`,
-    /// `/*` and `*/` delimiters and the marker of a doc comment belong to the
-    /// code around it, and a `///` or `//!` line owns its line break.
-    fn comment_extent(&self, span: &Span) -> std::ops::Range<usize> {
+    /// Where `hx` searches inside the comment `span`. In Rust the `//`, `/*`
+    /// and `*/` delimiters and the marker of a doc comment belong to the code
+    /// around it, and a `///` or `//!` line owns its line break.
+    fn comment(&self, span: &Span) -> Comment {
         if self.syntax != PairSyntax::Rust {
-            return span.start..span.end;
+            return Comment {
+                text: span.start..span.end,
+                kind: CommentKind::Line,
+            };
         }
         let text = &self.chars[span.start..span.end];
         let block = text.starts_with(&['/', '*']);
@@ -314,7 +390,15 @@ impl PairIndex {
         } else {
             span.end + usize::from(doc && self.chars.get(span.end) == Some(&'\n'))
         };
-        span.start + 2 + usize::from(doc)..end
+        let kind = match (doc, block) {
+            (true, _) => CommentKind::Doc,
+            (false, true) => CommentKind::Block,
+            (false, false) => CommentKind::Line,
+        };
+        Comment {
+            text: span.start + 2 + usize::from(doc)..end,
+            kind,
+        }
     }
 }
 

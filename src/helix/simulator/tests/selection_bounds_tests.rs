@@ -44,6 +44,19 @@ fn replace_with_yanked_with_cursors_inside_one_grapheme_keeps_the_document_intac
     }
 }
 
+/// Cursors inside one grapheme are one range once widened to it (#769).
+#[test]
+fn surround_add_with_cursors_inside_one_grapheme_wraps_it_once() {
+    for grapheme in ["e\u{301}", "\u{1f1fa}\u{1f1f8}", "\r\n"] {
+        let mut sim = run_checked(grapheme, &[CMD_SELECT_ALL, "s x*", "ms\u{e9}"]);
+        let surrounded = format!("\u{e9}{grapheme}\u{e9}");
+        assert_eq!(sim.display().content(), surrounded, "{grapheme:?}");
+        assert_eq!(ranges_of(&sim), vec![(0, 4)], "{grapheme:?}");
+        sim.execute_command(CMD_UNDO).unwrap();
+        assert_eq!(sim.display().content(), grapheme);
+    }
+}
+
 #[test]
 fn replace_with_yanked_shrinking_the_document_keeps_selection_valid() {
     let sim = run_checked(

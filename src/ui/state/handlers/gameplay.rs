@@ -184,6 +184,7 @@ mod tests {
     use crate::learning::ProgressTracker;
     use crate::testing::{default_test_scenario, empty_test_app_state, keys};
     use crate::ui::state::TaskData;
+    use crate::ui::state::handlers::quests::tests::practised_by;
 
     /// The command the input layer emits when the keys of `typed` are pressed one by one.
     fn emitted(typed: &str) -> Option<NormalCommand> {
@@ -230,6 +231,27 @@ mod tests {
                 template.id
             );
         }
+    }
+
+    #[test]
+    fn typed_counted_and_register_keys_advance_the_base_command_quest() {
+        for (quest, typed) in [
+            ("w", "3w"),
+            ("o", "2o"),
+            ("y", "\"ay"),
+            ("p", "2\"ap"),
+            ("p", "\"a2p"),
+            ("c", "\"a2c"),
+        ] {
+            let command = emitted(typed).unwrap_or_else(|| panic!("'{typed}' emits no command"));
+            assert_eq!(practised_by(quest, &command), 1, "{quest} <- {typed}");
+        }
+    }
+
+    #[test]
+    fn a_counted_gg_is_goto_line_and_does_not_advance_the_gg_quest() {
+        let command = emitted("2gg").expect("'2gg' emits a command");
+        assert_eq!(practised_by("gg", &command), 0);
     }
 
     #[test]

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Two scenarios teach `zj` and `zk` (#PR)
+- `fsrs_model_eval` takes its verdict from the whole-day elapsed form and reads a recorded review log with `--log <path>` (#PR)
+- `(` and `)` rotate the primary selection and `g.` goes to the last change, each taught by a scenario (#PR)
+- `mi` and `ma` accept any character, selecting by the nearest pair of it (#PR)
+- `app_keys` fuzz target that drives the task, arcade and review screens, run by the weekly fuzz workflow (#PR)
 - SIGTERM and SIGHUP quit cleanly, restoring the terminal and saving the profile (#744)
 - Scripted key-level play-through tests that drive the app through `update()` (#744)
 - A non-required CI job that compares scenario solutions and simulator behavior with Helix, and a weekly Cross image digest refresh (#744)
@@ -33,6 +38,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking**: An invalid regex in the `s`, `S`, `K` and `Alt-K` prompts now shows an error; `PromptKind::forwards_invalid_pattern` is removed (#PR)
+- **Breaking**: Arcade, Survival and Challenge share scenarios from a `ScenarioPool` instead of copying one per pick (#PR)
+- **Breaking**: Pasted text is ignored with a notice instead of running as key presses; `NotificationType` gains `PasteIgnored` (#PR)
+- **Breaking**: `profile.json` is written in a stable order; profile collections are `BTreeSet`/`BTreeMap` in the public API (#PR)
+- **Breaking**: Removed `StreakManager::use_freeze` and its error type, which spent a freeze without saving the streak (#PR)
+- **Breaking**: Practice time under a minute survives a restart; `ProgressState::time_remainder` is removed (#PR)
+- **Breaking**: A counted `G` no longer extends in Select mode, and a counted `gg` counts for `gg` quests and review cards (#PR)
+- **Breaking**: Every practice attempt is recorded locally in `review_log.jsonl` (command, time, rating); `SaveRequest` gains `reviews` (#PR)
+- **Breaking**: The last search pattern lives in the `/` register and `s`, `S`, `K`, `Alt-K` set it; `SearchState` pattern accessors are removed (#PR)
+- **Breaking**: `"<reg>Q` and `"<reg>q` record and replay macros in named registers; `MacroOp` variants carry a register (#PR)
 - **Breaking**: `RegisterOp` paste and replace variants, `InputState::RegisterOpPending` and `RegisterOpPending` gain a `count` field, the paste and replace-from-register functions take a count, and counted register commands are spelled `"a2c` (#783)
 - **Breaking**: `PairSyntax` and `LanguageRules::pair_syntax` are added, `NewlineRules::dot_chains` is added, `SimulatorError` gains `SurroundCursorOverlap`, and `InsertEntryCommand::{Change, ChangeNoYank}` carry a count (#776)
 - **Breaking**: the streak gap is counted from the last streak day, so launches alone no longer keep a streak; an already stale streak breaks or uses a freeze on the first launch after upgrade (#768)
@@ -137,6 +152,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `s`, `S`, `K` and `Alt-K` no longer leave a selection splitting a combining mark or CRLF (#PR)
+- A UTF-8 byte order mark no longer makes `profile.json` or `config.json` unreadable (#PR)
+- A plain `/count` search alone no longer completes the `Alt-*` search-selection scenario (#PR)
+- `d`, `c`, `y`, `p` and `r` on a cursor take the whole grapheme instead of one char (#PR)
+- `f`, `t`, `r`, surround, register names and prompts accept any character, non-ASCII included (#PR)
+- Combining marks are drawn on the cursor line, and a cursor or selection highlights the whole character (#PR)
+- `w`, `b`, `e`, `W`, `B` and `E` treat CRLF as one step and take a count as one motion, as in Helix (#PR)
+- The profile recovery banner no longer covers the title of a notification (#PR)
+- A linewise paste after an unterminated last line no longer inserts a line break, matching Helix (#PR)
+- `J` with several cursors no longer moves the later cursors to the wrong place (#PR)
+- Quest progress notices use the same localized text as the quest screen (#PR)
+- `mim`, `mam`, `mdm` and `mrm` from a Rust `//` comment now reach the enclosing code pair (#PR)
+- One `q` press runs at most 10000 macro operations; a longer replay is refused and changes nothing (#PR)
+- `mr` reports a missing surround pair right after the first character (#PR)
+- Closest-pair commands in Markdown and Rust doc comments follow `hx` across the lines of a paragraph, past block markers and around code spans and links (#PR)
+- Insert-mode `Tab` in the first word of a Rust line moves to the end of that word instead of jumping past the following block (#PR)
+- The weekly Miri workflow fails when doc tests fail and records a failed or timed-out scheduled run in a tracking issue (#PR)
 - Surround add on overlapping selections no longer panics or corrupts the document (#783)
 - Match mode on whitespace inside a comment follows Helix pair lookup (#783)
 - A count typed after a register name reaches `c`, `p`, `P` and `R` (#783)

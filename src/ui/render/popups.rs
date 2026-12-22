@@ -237,8 +237,8 @@ pub(super) fn render_result_popup(frame: &mut Frame, title: &str, message: &str,
 /// Render notification popups in the top-right corner
 ///
 /// Displays up to 3 notifications stacked vertically, each tall enough for its
-/// wrapped text. Notifications auto-expire after their configured duration
-/// (default 3 seconds).
+/// wrapped text, below the profile-load banner while that is shown.
+/// Notifications auto-expire after their configured duration (default 3 seconds).
 pub(super) fn render_notifications(frame: &mut Frame, state: &AppState) {
     if state.ui.notifications.is_empty() {
         return;
@@ -253,7 +253,8 @@ pub(super) fn render_notifications(frame: &mut Frame, state: &AppState) {
 
     // Position in top-right corner
     let base_x = area.width.saturating_sub(notification_width + 2);
-    let mut y_offset: u16 = 2;
+    let banner_bottom = profile_load_banner(state, area).map_or(0, |banner| banner.area.bottom());
+    let mut y_offset = banner_bottom.max(2);
 
     // Render each visible notification
     for notification in state.ui.notifications.visible() {
@@ -328,13 +329,37 @@ fn wrapped_rows(paragraph: &Paragraph<'_>, width: u16, max_rows: u16) -> u16 {
 /// it never covers the bottom-row footer (key hints, `/`, `:` and `s`
 /// prompts), and wraps so the backup path stays readable on narrow terminals.
 pub(super) fn render_profile_load_banner(frame: &mut Frame, state: &AppState) {
-    let ProfilePersistence::Quarantined(quarantine) = state.progress.persistence() else {
+    let Some(banner) = profile_load_banner(state, frame.area()) else {
         return;
     };
+    frame.render_widget(Clear, banner.area);
+    frame.render_widget(
+        Paragraph::new(banner.lines.into_iter().map(Line::from).collect::<Vec<_>>())
+            .wrap(Wrap { trim: false })
+            .style(
+                Style::default()
+                    .fg(Color::White)
+                    .bg(Color::Red)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        banner.area,
+    );
+}
+
+/// The profile-load banner: what it says and where it is drawn.
+struct Banner {
+    area: Rect,
+    lines: Vec<String>,
+}
+
+/// The banner of a screen of size `area`, or `None` while it is not shown.
+fn profile_load_banner(state: &AppState, area: Rect) -> Option<Banner> {
+    let ProfilePersistence::Quarantined(quarantine) = state.progress.persistence() else {
+        return None;
+    };
     let backup = &quarantine.backup;
-    let area = frame.area();
     if area.width == 0 || area.height == 0 {
-        return;
+        return None;
     }
 
     let backup_line = match backup {
@@ -363,19 +388,10 @@ pub(super) fn render_profile_load_banner(frame: &mut Frame, state: &AppState) {
         .unwrap_or(u16::MAX)
         .min((area.height / 2).max(1));
 
-    let banner_area = Rect { height, ..area };
-    frame.render_widget(Clear, banner_area);
-    frame.render_widget(
-        Paragraph::new(lines.into_iter().map(Line::from).collect::<Vec<_>>())
-            .wrap(Wrap { trim: false })
-            .style(
-                Style::default()
-                    .fg(Color::White)
-                    .bg(Color::Red)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        banner_area,
-    );
+    Some(Banner {
+        area: Rect { height, ..area },
+        lines,
+    })
 }
 
 #[cfg(test)]
@@ -723,6 +739,47 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// #766: a toast starts below the banner, so neither covers the other.
+    #[test]
+    fn test_notification_starts_below_the_profile_load_banner() {
+        use crate::ui::notification::{Notification, NotificationType};
+
+        let mut state = quarantined_state(
+            "/Users/someone/Library/Application Support/helix-trainer/profile.json.corrupt-1",
+        );
+        state.ui.notifications.clear();
+        let toast = Notification::new(NotificationType::StreakFreezeUsed);
+        let title = toast.title();
+        state.ui.notifications.push(toast);
+
+        // The minimum supported size and a narrower one, where the banner wraps over more rows
+        for (width, height) in [(80, 24), (40, 24)] {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal
+                .draw(|frame| {
+                    render_notifications(frame, &state);
+                    render_profile_load_banner(frame, &state);
+                })
+                .unwrap();
+            let rendered = rows(terminal.backend().buffer());
+            let banner = rows(&render_banner(&state, width, height));
+            let banner_rows = profile_load_banner(&state, Rect::new(0, 0, width, height))
+                .map_or(0, |banner| usize::from(banner.area.height));
+
+            assert_eq!(
+                rendered[..banner_rows],
+                banner[..banner_rows],
+                "{rendered:#?}"
+            );
+            assert!(
+                rendered[banner_rows..]
+                    .iter()
+                    .any(|row| row.contains(&title)),
+                "{rendered:#?}"
+            );
         }
     }
 

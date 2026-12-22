@@ -6,9 +6,13 @@
 //!
 //! # Relationship to `.`-repeat
 //!
-//! This is a second recorder alongside [`crate::helix::repeat`]: `.`-repeat
-//! keeps one Insert session, a macro keeps every [`RecordedAction`]. Unifying
-//! them is deferred; see the `TODO(#620)` below.
+//! This is a second recorder alongside [`crate::helix::repeat`], and the two
+//! stay separate because they keep different things for different lifetimes.
+//! `.`-repeat keeps one Insert session (entry command, typed text, keys),
+//! replaced by the next Insert session and running all along. A macro keeps
+//! every [`RecordedAction`], Normal-mode commands included, only between the
+//! two `Q` presses. One recorder would have to track both boundaries and
+//! filter one view out of the other.
 //!
 //! `.` pressed while recording is captured, but not as the literal `.`
 //! character - `execute_repeat_impl` replays the last action by dispatching
@@ -43,8 +47,6 @@
 //! - TODO(#619): named macro registers (`"<reg>q`) - `RegisterFile` stores a
 //!   single `String` per register, not a `Vec<String>`, so this needs a
 //!   register-file change beyond this MVP's single unnamed register.
-//! - TODO(#620): unifying `.`-repeat's recorder with this one - see "Relationship
-//!   to `.`-repeat" above; not attempted here.
 
 use std::num::NonZeroUsize;
 

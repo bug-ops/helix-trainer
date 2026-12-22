@@ -87,6 +87,9 @@ struct Block {
     /// The fence that opens it; code between fences keeps the plain pair
     /// matching
     fence: Option<Fence>,
+    /// The same for blocks `hx` reads as one paragraph: those of doc comments
+    /// parted only by code
+    paragraph: usize,
 }
 
 impl Block {
@@ -143,7 +146,9 @@ impl Fence {
         let rest = &line[indent..];
         let &mark = rest.first().filter(|&&ch| matches!(ch, '`' | '~'))?;
         let length = rest.iter().take_while(|&&ch| ch == mark).count();
-        (length >= 3).then(|| (mark, &rest[length..]))
+        let info = &rest[length..];
+        // A backtick in the info string makes the line an inline code span.
+        (length >= 3 && !(mark == '`' && info.contains(&'`'))).then_some((mark, info))
     }
 }
 
@@ -254,8 +259,9 @@ struct Inline {
     /// For each position, the opener of the innermost node holding it, ends
     /// included
     level: Vec<Option<usize>>,
-    /// Positions of brackets and quotes in order, by the level of their pair
-    siblings: HashMap<Option<usize>, Vec<usize>>,
+    /// Positions of brackets and quotes in order, by the paragraph and level
+    /// of their pair
+    siblings: HashMap<(usize, Option<usize>), Vec<usize>>,
 }
 
 /// Whether a cursor on the closer of a pair is inside that pair
@@ -334,7 +340,14 @@ impl PairIndex {
         );
         let mut siblings: HashMap<_, Vec<usize>> = HashMap::new();
         for pair in pairs() {
-            let ends = siblings.entry(level[pair.open]).or_default();
+            let started = self
+                .blocks
+                .partition_point(|block| block.lines[0].start <= pair.open);
+            let Some(block) = self.blocks[..started].last() else {
+                continue;
+            };
+            let key = (block.paragraph, level[pair.open]);
+            let ends = siblings.entry(key).or_default();
             ends.extend([pair.open, pair.close]);
         }
         for ends in siblings.values_mut() {
@@ -467,7 +480,7 @@ impl PairIndex {
             return Some((open, close));
         }
         if self.is_punctuation(pos) {
-            return self.sibling_pair(pos);
+            return self.sibling_pair(block, pos);
         }
         match node {
             Some((open, close)) => self.pair_of_ends(open + 1..close).or(Some((open, close))),
@@ -502,9 +515,10 @@ impl PairIndex {
     }
 
     /// The pair of the first bracket or quote at or after `pos` within the
-    /// same inline node, inner nodes skipped
-    fn sibling_pair(&self, pos: usize) -> Option<(usize, usize)> {
-        let ends = self.inline.siblings.get(&self.inline.level[pos])?;
+    /// same paragraph and inline node, inner nodes skipped
+    fn sibling_pair(&self, block: &Block, pos: usize) -> Option<(usize, usize)> {
+        let key = (block.paragraph, self.inline.level[pos]);
+        let ends = self.inline.siblings.get(&key)?;
         let at = *ends.get(ends.partition_point(|&end| end < pos))?;
         let other = *self.partners.get(&at)?;
         Some((at.min(other), at.max(other)))
@@ -778,23 +792,29 @@ impl PairIndex {
             // Inside fenced code only the mark that opened it makes a fence.
             let fence = Fence::of(chars, region)
                 .filter(|fence| fenced.is_none_or(|open| open.mark == fence.mark));
-            let joins = previous.is_some_and(|(number, above)| {
-                number + 1 == line.number
-                    && (fenced.is_some()
-                        || fence.is_none()
-                            && !matches!(above, Marker::Heading(_))
-                            && (marker == Marker::Paragraph
-                                || matches!((above, marker), (Marker::Quote(_), Marker::Quote(_)))))
+            // Whether the line goes on with the paragraph above it.
+            let follows = previous.is_some_and(|(_, above)| {
+                fenced.is_some()
+                    || fence.is_none()
+                        && !matches!(above, Marker::Heading(_))
+                        && (marker == Marker::Paragraph
+                            || matches!((above, marker), (Marker::Quote(_), Marker::Quote(_))))
             });
+            let joins = follows && previous.is_some_and(|(number, _)| number + 1 == line.number);
             let blank = chars.iter().all(|ch| ch.is_whitespace());
             match self.blocks[first..].last_mut().filter(|_| joins) {
                 Some(block) => block.lines.push(line.text.clone()),
-                None if !blank || fenced.is_some() => self.blocks.push(Block {
-                    lines: vec![line.text.clone()],
-                    start: line.text.start + marker.len(),
-                    // An open fence reaches into the next doc comment, as in `hx`.
-                    fence: fenced.or(fence),
-                }),
+                None if !blank || fenced.is_some() => {
+                    let above = self.blocks[first..].last().filter(|_| follows);
+                    let paragraph = above.map_or(self.blocks.len(), |block| block.paragraph);
+                    self.blocks.push(Block {
+                        lines: vec![line.text.clone()],
+                        start: line.text.start + marker.len(),
+                        // An open fence reaches into the next doc comment, as in `hx`.
+                        fence: fenced.or(fence),
+                        paragraph,
+                    });
+                }
                 None => {}
             }
             // The closing fence ends its block, so nothing joins it.

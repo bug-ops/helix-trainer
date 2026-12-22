@@ -564,3 +564,46 @@ fn quotes_of_two_fenced_lines_pair_for_mm_only() {
         );
     }
 }
+
+/// Where the siblings of `mm` end, recorded from `hx` 25.07.1
+#[test]
+fn match_looks_for_siblings_in_its_paragraph_only() {
+    let list = "One line.\n\n- see (b)\n";
+    let heading = "# Title.\nsee \"b\" x\n";
+    let doc = "/// a, b\n///\n/// (c) d\nfn f() {}\n";
+    for (language, text, keys, expected) in [
+        (
+            Language::Md,
+            "a, b\n\n(c) d\n",
+            &["l"][..],
+            "a b\n\n(c) d\n".to_string(),
+        ),
+        (Language::Md, list, &["8l"], list.replacen('.', "", 1)),
+        (Language::Md, heading, &["7l"], heading.replacen('.', "", 1)),
+        (Language::Rs, doc, &["5l"], doc.replacen(',', "", 1)),
+        // Code alone does not part the paragraph of two doc comments.
+        (
+            Language::Rs,
+            "/// Adds one.\nfn a() {}\n\n/// See (b).\nfn b() {}\n",
+            &["12l"],
+            "/// Adds one.\nfn b() {}\n".to_string(),
+        ),
+    ] {
+        let keys: Vec<&str> = keys.iter().copied().chain(["v", "mm"]).collect();
+        let edited = pair_edit(language, text, &keys, "d");
+        assert_eq!(edited, Some(expected), "{text:?}");
+    }
+}
+
+#[test]
+fn backticks_in_the_info_string_open_no_fence() {
+    for (language, mark, code) in [
+        (Language::Md, "", ""),
+        (Language::Rs, "/// ", "fn f() {}\n"),
+    ] {
+        let text = format!("{mark}```foo``` it's\n{mark}\n{mark}say 'x' y\n{code}");
+        let column = format!("{}l", mark.len() + 4);
+        let edited = pair_edit(language, &text, &["j", "j", &column, "mim"], "d");
+        assert_eq!(edited, Some(text.replacen("'x'", "''", 1)), "`{mark}`");
+    }
+}

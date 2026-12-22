@@ -3849,3 +3849,59 @@ language = "rs"
 keys = ["j", "C", "Alt-J"]
 probe = "selection"
 expected = "a\n@b\n"
+
+[[case]]
+id = "counted_goto_line_moves_in_select_mode"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["v", "2G"]
+probe = "delete"
+expected = "abc\nef\nghi\njkl\n"
+
+[[case]]
+id = "counted_goto_line_moves_a_selection_in_select_mode"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["v", "l", "3G"]
+probe = "delete"
+expected = "abc\ndef\nhi\njkl\n"
+
+[[case]]
+id = "counted_goto_file_start_extends_in_select_mode"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["v", "3gg"]
+probe = "delete"
+expected = "hi\njkl\n"
+
+[[case]]
+id = "counted_goto_file_start_extends_backward"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["j", "j", "j", "l", "v", "2gg"]
+probe = "delete"
+expected = "abc\nl\n"
+
+[[case]]
+id = "goto_file_start_extends_in_select_mode"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["j", "j", "l", "v", "gg"]
+probe = "delete"
+expected = "i\njkl\n"
+
+[[case]]
+id = "counted_goto_file_start_moves"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["3gg"]
+probe = "selection"
+expected = "abc\ndef\n@hi\njkl\n"
+
+[[case]]
+id = "counted_goto_file_start_past_the_end"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["9gg"]
+probe = "selection"
+expected = "abc\ndef\nghi\n@kl\n"

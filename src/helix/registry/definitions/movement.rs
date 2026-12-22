@@ -144,15 +144,14 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
     // The goto commands are registered below with CMD_GOTO_LINE_START and CMD_GOTO_LINE_END
 
     // Document movement
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("goto_file_start")),
             CMD_GOTO_FILE_START,
             Category::Movement,
         )
         .with_summary("Go to file start")
-        .with_help("Move to the first line of the document.")
-        .with_count_behavior(CountBehavior::Native),
+        .with_help("Move to the first line of the document."),
         movement::move_document_start,
     ));
 

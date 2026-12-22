@@ -19,7 +19,7 @@ use super::registry::{normal_registry, parse_counted_command, parse_register_com
 use super::simulator::InsertEntryCommand;
 use super::simulator::command_line::CommandLine;
 use crate::grammar::commands::{
-    CMD_ESCAPE, CMD_GOTO_FILE_START, CMD_GOTO_LINE, CMD_KEEP_MATCHING, CMD_REMOVE_MATCHING,
+    CMD_ESCAPE, CMD_GOTO_LINE, CMD_KEEP_MATCHING, CMD_REMOVE_MATCHING,
     CMD_REPEAT, CMD_REPLAY_MACRO, CMD_SEARCH_BACKWARD, CMD_SEARCH_FORWARD, CMD_SELECT_REGEX,
     CMD_SELECT_REGISTER, CMD_SPLIT_SELECTION, CMD_TOGGLE_MACRO_RECORDING,
 };
@@ -303,7 +303,8 @@ pub enum NormalCommand {
         /// Which occurrence to land on.
         count: Option<NonZeroUsize>,
     },
-    /// `G` / `gg` with a line: go to line `count` (bare `G` does nothing).
+    /// `G` with a line: go to line `count` (bare `G` does nothing). A counted
+    /// `gg` stays the registered `gg`, which extends in Select mode.
     GotoLine {
         /// The 1-based line.
         count: Option<NonZeroUsize>,
@@ -384,7 +385,7 @@ impl NormalCommand {
     /// use std::num::NonZeroUsize;
     ///
     /// let three = NonZeroUsize::new(3).unwrap();
-    /// assert_eq!(NormalCommand::parse("gg")?.with_count(three).to_string(), "3G");
+    /// assert_eq!(NormalCommand::parse("gg")?.with_count(three).to_string(), "3gg");
     /// assert_eq!(NormalCommand::parse("rx")?.with_count(three).to_string(), "rx");
     /// # Ok::<(), helix_trainer::helix::error::SimulatorError>(())
     /// ```
@@ -395,9 +396,6 @@ impl NormalCommand {
         }
         let count = Some(count);
         match self {
-            Self::Registered { command, .. } if command.key() == CMD_GOTO_FILE_START => {
-                Self::GotoLine { count }
-            }
             Self::Registered { command, .. } => Self::Registered { command, count },
             Self::Find { motion, ch, .. } => Self::Find { motion, ch, count },
             Self::GotoLine { .. } => Self::GotoLine { count },
@@ -818,7 +816,7 @@ mod tests {
 
     #[test]
     fn non_canonical_spellings_parse_to_the_canonical_command() {
-        assert_eq!(NormalCommand::parse("3gg").unwrap().to_string(), "3G");
+        assert_eq!(NormalCommand::parse("3gg").unwrap().to_string(), "3gg");
         assert_eq!(NormalCommand::parse(":g 3").unwrap().to_string(), ":goto 3");
         assert_eq!(NormalCommand::parse("3i").unwrap().to_string(), "i");
     }
@@ -958,7 +956,9 @@ mod tests {
     fn command() -> impl Strategy<Value = NormalCommand> {
         let count = prop::option::of((1usize..=999).prop_map(nz));
         let motion = prop::sample::select(vec!['f', 'F', 't', 'T']);
-        let key = prop::sample::select(vec!["h", "j", "w", "x", "d", "u", "Alt-d", "gh", "mm"]);
+        let key = prop::sample::select(vec![
+            "h", "j", "w", "x", "d", "u", "Alt-d", "gg", "gh", "mm",
+        ]);
         let register_op = prop::sample::select(register_ops().to_vec());
         let kind = prop::sample::select(PromptKind::ALL.to_vec());
         prop_oneof![

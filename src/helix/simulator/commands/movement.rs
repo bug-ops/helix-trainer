@@ -274,7 +274,7 @@ pub fn move_line_end<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), S
     Ok(())
 }
 
-/// Move to start of document
+/// Move to line `count` (`gg` goes to the first line, `{n}gg` to line `n`)
 ///
 /// # Errors
 ///
@@ -282,8 +282,9 @@ pub fn move_line_end<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), S
 /// with the fallible commands that share the registry's function type.
 pub fn move_document_start<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    sim.selection = Selection::point(0);
+    goto_line(sim, count);
     Ok(())
 }
 

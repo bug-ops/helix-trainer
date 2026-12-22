@@ -356,7 +356,6 @@ pub fn normalize_command_id(cmd: &str) -> std::borrow::Cow<'_, str> {
 ///
 /// Unlike [`normalize_command_id`], this is not a card id: cards keep the argument.
 pub(crate) fn practised_skill(command: &str) -> &str {
-    // ASSUMPTION: `3gg` arrives as the goto-line command `3G`, so it does not count for `gg`.
     let uncounted = command.trim_start_matches(|c: char| c.is_ascii_digit());
     let base = uncounted
         .strip_prefix(CMD_SELECT_REGISTER)

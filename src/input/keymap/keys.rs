@@ -10,7 +10,8 @@ use std::borrow::Cow;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::input::typestate::key_mapping::{
-    is_named_key, key_to_command_string, map_macos_composed_char, parse_helix_key_string,
+    apply_shift_rules, is_named_key, key_to_command_string, map_macos_composed_char,
+    parse_helix_key_string,
 };
 
 /// A normalized, hashable representation of a physically-pressed key.
@@ -280,6 +281,40 @@ impl CanonicalKeys {
         Self::parse(text)
             .inspect_err(|error| tracing::warn!(%error, "unparsable key token; dropping"))
             .ok()
+    }
+
+    /// The key a press stands for where a character is taken literally (a find or replace
+    /// target, a register name, prompt text), or `None` for anything else.
+    ///
+    /// Unlike [`from_event`](Self::from_event), the macOS composed-character table does not
+    /// apply, so `Ç` stays `Ç`; the Shift rules of command keys do. Keys with Ctrl or Alt,
+    /// named keys and control characters are not literal text: the caller uses
+    /// [`from_event`](Self::from_event) for them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    /// use helix_trainer::input::keymap::CanonicalKeys;
+    ///
+    /// let composed = KeyEvent::new(KeyCode::Char('Ç'), KeyModifiers::NONE);
+    /// assert_eq!(CanonicalKeys::literal(composed).unwrap().as_str(), "Ç");
+    /// assert_eq!(CanonicalKeys::from_event(composed).unwrap().as_str(), "Alt-C");
+    ///
+    /// let chord = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT);
+    /// assert!(CanonicalKeys::literal(chord).is_none());
+    /// ```
+    pub fn literal(event: KeyEvent) -> Option<Self> {
+        if event
+            .modifiers
+            .intersects(KeyModifiers::ALT | KeyModifiers::CONTROL)
+        {
+            return None;
+        }
+        match apply_shift_rules(event).code {
+            KeyCode::Char(c) if !c.is_control() => Self::parse(c.to_string()).ok(),
+            _ => None,
+        }
     }
 
     /// The underlying key string.
@@ -560,7 +595,30 @@ mod tests {
             Some(keys("Ctrl-d"))
         );
         assert_eq!(key(KeyCode::F(5), KeyModifiers::NONE), None);
-        assert_eq!(key(KeyCode::Char('é'), KeyModifiers::NONE), None);
+        assert_eq!(key(KeyCode::Char('é'), KeyModifiers::NONE), Some(keys("é")));
+        assert_eq!(key(KeyCode::Char('é'), KeyModifiers::ALT), None);
+        assert_eq!(key(KeyCode::Char('é'), KeyModifiers::CONTROL), None);
+    }
+
+    #[test]
+    fn literal_keeps_composed_characters_and_applies_the_shift_rules() {
+        let literal =
+            |c, modifiers| CanonicalKeys::literal(KeyEvent::new(KeyCode::Char(c), modifiers));
+        for c in ['Ç', '¬', '∆', 'é', ' '] {
+            assert_eq!(
+                literal(c, KeyModifiers::NONE),
+                Some(keys(c.to_string().leak()))
+            );
+        }
+        assert_eq!(literal('/', KeyModifiers::SHIFT), Some(keys("?")));
+        assert_eq!(literal('a', KeyModifiers::SHIFT), Some(keys("A")));
+        assert_eq!(literal('a', KeyModifiers::ALT), None);
+        assert_eq!(literal('a', KeyModifiers::CONTROL), None);
+        assert_eq!(literal('\u{7}', KeyModifiers::NONE), None);
+        assert_eq!(
+            CanonicalKeys::literal(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+            None
+        );
     }
 
     #[test]

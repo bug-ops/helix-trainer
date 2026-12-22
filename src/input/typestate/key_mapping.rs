@@ -117,6 +117,12 @@ pub fn normalize_key_event(key: KeyEvent) -> KeyEvent {
         return KeyEvent::new(KeyCode::Char(base_char), modifiers);
     }
 
+    apply_shift_rules(key)
+}
+
+/// Fold `SHIFT` into the character, the part of [`normalize_key_event`] that also applies to a
+/// character taken literally (a find target, prompt text).
+pub(crate) fn apply_shift_rules(key: KeyEvent) -> KeyEvent {
     // Some terminals report `?` as Shift-`/`
     if key.code == KeyCode::Char('/') && key.modifiers == KeyModifiers::SHIFT {
         return KeyEvent::new(KeyCode::Char('?'), KeyModifiers::NONE);
@@ -540,7 +546,7 @@ pub(crate) fn key_to_command_string(key: KeyEvent) -> Option<Cow<'static, str>> 
     match key.code {
         // An unmapped Alt/Ctrl char is dropped, never serialized as the bare char.
         KeyCode::Char(c)
-            if c.is_ascii()
+            if !c.is_control()
                 && !key.modifiers.contains(KeyModifiers::ALT)
                 && !key.modifiers.contains(KeyModifiers::CONTROL) =>
         {

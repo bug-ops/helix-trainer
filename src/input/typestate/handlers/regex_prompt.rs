@@ -50,10 +50,10 @@ impl InputHandler<RegexPromptPending> for KeyHandler {
             }
 
             KeyCode::Char(c)
-                if (c.is_ascii_graphic() || c == ' ')
+                if !c.is_control()
                     && !key.modifiers.contains(KeyModifiers::ALT)
                     && !key.modifiers.contains(KeyModifiers::CONTROL)
-                    && state.buffer.len() < MAX_COMMAND_LINE_LEN =>
+                    && state.buffer.len() + c.len_utf8() <= MAX_COMMAND_LINE_LEN =>
             {
                 let mut buffer = state.buffer.clone();
                 buffer.push(c);
@@ -63,7 +63,7 @@ impl InputHandler<RegexPromptPending> for KeyHandler {
                 })
             }
 
-            // Unrecognised key (arrows, F-keys, non-ASCII, over-length, or a
+            // Unrecognised key (arrows, F-keys, control or over-length chars, or a
             // modifier-carrying char): never cancel on this, just ignore it.
             _ => HandlerResult::Stay,
         }
@@ -274,8 +274,23 @@ mod tests {
     }
 
     #[test]
-    fn non_ascii_char_is_ignored_not_cancelled() {
+    fn non_ascii_char_is_appended() {
         let result = KeyHandler::handle_key(&state(PromptKind::SelectRegex, "fo"), char_key('é'));
+        assert_eq!(
+            result,
+            HandlerResult::Transition(InputState::RegexPromptPending {
+                kind: PromptKind::SelectRegex,
+                buffer: "foé".to_string()
+            })
+        );
+    }
+
+    /// The limit counts bytes: a two-byte character does not fit in the last free byte.
+    #[test]
+    fn multi_byte_char_never_exceeds_the_length_cap() {
+        let almost_full = "x".repeat(MAX_COMMAND_LINE_LEN - 1);
+        let result =
+            KeyHandler::handle_key(&state(PromptKind::SelectRegex, &almost_full), char_key('é'));
         assert_eq!(result, HandlerResult::Stay);
     }
 

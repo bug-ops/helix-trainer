@@ -188,6 +188,15 @@ where
             .map(|typed| make_message(GameplayKey::Typed(typed.clone()), typed));
     }
 
+    // A state without a key context takes the next key as a character, never as a command
+    // chord: no composed-character rewrite, no remap.
+    if gameplay_input_state(state).is_some_and(|machine| machine.state().key_context().is_none())
+        && let Some(keys) = CanonicalKeys::literal(key)
+    {
+        let typed = keys.to_cow();
+        return Some(make_message(keys.into(), typed));
+    }
+
     // Normal mode: the keymap overlay is consulted first, directly on the
     // raw physical key, before the stock arrow-key mapping and before
     // `CanonicalKeys::from_event` - only a miss falls through to the stock
@@ -2185,6 +2194,62 @@ mod tests {
                 KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL),
             );
             assert_eq!(arcade_content(&state), edited);
+        }
+    }
+
+    /// #778: a character argument or prompt text is the typed character, not a command chord.
+    mod literal_argument_tests {
+        use super::*;
+        use crate::testing::update_executing_effects as update;
+
+        fn typed(keys: &[(char, KeyModifiers)]) -> AppState {
+            let mut state = create_test_app_state();
+            state.screen = TypedScreen::Task(TaskData::new(make_active_task_session()));
+            for &(c, modifiers) in keys {
+                let key = KeyEvent::new(KeyCode::Char(c), modifiers);
+                if let Some(msg) = handle_task_keys(key, &state) {
+                    update(&mut state, msg).unwrap();
+                }
+            }
+            state
+        }
+
+        fn task(state: &AppState) -> &TaskData {
+            let TypedScreen::Task(task_data) = &state.screen else {
+                panic!("expected Task screen");
+            };
+            task_data
+        }
+
+        fn content(state: &AppState) -> String {
+            task(state).session.playable().current_content()
+        }
+
+        const PLAIN: KeyModifiers = KeyModifiers::NONE;
+
+        #[test]
+        fn a_composed_character_is_not_rewritten_to_a_chord() {
+            assert_eq!(content(&typed(&[('r', PLAIN), ('Ç', PLAIN)])), "Çest");
+        }
+
+        #[test]
+        fn the_shift_rules_still_apply() {
+            for (c, expected) in [('/', "?est"), ('a', "Aest")] {
+                let state = typed(&[('r', PLAIN), (c, KeyModifiers::SHIFT)]);
+                assert_eq!(content(&state), expected);
+            }
+        }
+
+        #[test]
+        fn an_unmapped_chord_does_not_become_its_bare_character() {
+            for modifiers in [KeyModifiers::ALT, KeyModifiers::CONTROL] {
+                let replaced = typed(&[('r', PLAIN), ('é', modifiers), ('é', PLAIN)]);
+                assert_eq!(content(&replaced), "éest");
+
+                let prompt = typed(&[('s', PLAIN), ('é', modifiers), ('Ç', PLAIN)]);
+                let buffer = task(&prompt).input_state().pending_regex_prompt();
+                assert_eq!(buffer.map(|(_, pattern)| pattern), Some("Ç"));
+            }
         }
     }
 

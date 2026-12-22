@@ -243,3 +243,107 @@ fn surround_edit_from_whitespace_beside_the_pair_ending_a_comment_finds_none() {
         assert_eq!(sim.display().content(), text);
     }
 }
+
+/// What `command` leaves after `keys`, or `None` when it finds no pair
+fn pair_edit(language: Language, text: &str, keys: &[&str], command: &str) -> Option<String> {
+    let mut sim = AnyModeSimulator::new(text.to_string()).with_language(language);
+    for key in keys {
+        sim.execute_command(key).unwrap();
+    }
+    sim.execute_command(command).ok()?;
+    Some(sim.display().content())
+}
+
+/// The paragraph rule of #782, recorded from `hx` 25.07.1
+#[test]
+fn doc_comments_and_markdown_pair_the_ends_of_a_block() {
+    for (language, text, keys, command, expected) in [
+        (
+            Language::Rs,
+            "/// (ab\n/// cd)\nfn f() {}\n",
+            &["fb", ";"][..],
+            "mdm",
+            Some("/// ab\n/// cd\nfn f() {}\n"),
+        ),
+        (
+            Language::Rs,
+            "/// (ab\n///\n/// cd)\nfn f() {}\n",
+            &["fb", ";"],
+            "mdm",
+            None,
+        ),
+        (
+            Language::Rs,
+            "/// (ab cd) (e)\nfn f() {}\n",
+            &["fb", ";"],
+            "mdm",
+            None,
+        ),
+        (
+            Language::Rs,
+            "/// see (ab)\nfn f() {}\n",
+            &["f)", ";"],
+            "mdm",
+            None,
+        ),
+        (
+            Language::Md,
+            "- [ ] (ab cd)\n",
+            &["fb", ";"],
+            "mdm",
+            Some("- [ ] ab cd\n"),
+        ),
+        (Language::Md, "- a (x\n- y) b\n", &["fx", ";"], "mdm", None),
+        (Language::Md, "(ab) cd.\n", &["fa", ";"], "mdm", None),
+        (
+            Language::Md,
+            "a `x y` b\n",
+            &["fx", ";"],
+            "mdm",
+            Some("a x y b\n"),
+        ),
+        (
+            Language::Md,
+            "x [ab cd] y\n",
+            &["fc", ";"],
+            "mdm",
+            Some("x ab cd y\n"),
+        ),
+        (Language::Md, "(ab) [cd]\n", &["fa", ";"], "mdm", None),
+        (Language::Md, "[(ab) cd]\n", &["fc", ";"], "mdm", None),
+        (
+            Language::Md,
+            "[x](yz)\n",
+            &["fy", ";"],
+            "mdm",
+            Some("[x]yz\n"),
+        ),
+        (Language::Md, "(bb) a\n", &[], "2mdm", Some("bb a\n")),
+        (Language::Md, "((ab))\n", &["fa", ";"], "2mdm", None),
+    ] {
+        let edited = pair_edit(language, text, keys, command);
+        assert_eq!(edited.as_deref(), expected, "`{command}` on {text:?}");
+    }
+}
+
+/// `mm` marks where it lands with a change of the character there.
+#[test]
+fn match_in_markdown_follows_the_siblings_of_the_cursor() {
+    for (language, text, keys, expected) in [
+        (
+            Language::Rs,
+            "/// see x (ab cd)\nfn f() {}\n",
+            &["fx", "l"][..],
+            "/// see x (ab cd@\nfn f() {}\n",
+        ),
+        (Language::Md, ". [a] (b)\n", &[], ". [a] (b@\n"),
+        (Language::Md, "x (a . (b) c)\n", &["f."], "x (a . (b@ c)\n"),
+        (Language::Md, "a `b`\n", &[], "@ `b`\n"),
+    ] {
+        let mut sim = AnyModeSimulator::new(text.to_string()).with_language(language);
+        for key in keys.iter().copied().chain(["mm", "c", "@", CMD_ESCAPE]) {
+            sim.execute_command(key).unwrap();
+        }
+        assert_eq!(sim.display().content(), expected, "`mm` on {text:?}");
+    }
+}

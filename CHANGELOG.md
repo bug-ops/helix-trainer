@@ -41,7 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking**: `PerformancePoint::new`, `PerformanceTier::from_metrics` and `ScoreCalculator::calculate` take `Ratio` and the new `Efficiency` instead of two `f64` (#PR)
 - **Breaking**: An invalid regex in the `s`, `S`, `K` and `Alt-K` prompts now shows an error; `PromptKind::forwards_invalid_pattern` is removed (#PR)
 - **Breaking**: Arcade, Survival and Challenge share scenarios from a `ScenarioPool` instead of copying one per pick (#PR)
-- **Breaking**: Pasted text is ignored with a notice instead of running as key presses; `NotificationType` gains `PasteIgnored` (#PR)
+- **Breaking**: Pasted text is ignored with a notice instead of running as key presses, except on Windows (#798); `NotificationType` gains `PasteIgnored` (#PR)
 - **Breaking**: `profile.json` is written in a stable order; profile collections are `BTreeSet`/`BTreeMap` in the public API (#PR)
 - **Breaking**: Removed `StreakManager::use_freeze` and its error type, which spent a freeze without saving the streak (#PR)
 - **Breaking**: Practice time under a minute survives a restart; `ProgressState::time_remainder` is removed (#PR)

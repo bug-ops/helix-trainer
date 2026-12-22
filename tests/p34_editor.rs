@@ -75,7 +75,7 @@ hx_case!(
     test_723_join_keeps_later_cursors,
     "ab\n  cd\n  ef\n",
     "3CJd",
-    "bcdef\n"
+    "bcdef"
 );
 
 hx_case!(

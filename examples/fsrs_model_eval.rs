@@ -1,18 +1,24 @@
-//! Offline FSRS-6 versus FSRS-7 evaluation on a synthetic corpus (#437).
+//! Offline FSRS-6 versus FSRS-7 evaluation (#437, #639).
 //!
-//! Replays the same seeded review sequences through the FSRS-6 default
-//! parameters and the FSRS-7 default parameters, scores every predicted
-//! retrievability against the recalled-or-forgotten outcome with log-loss,
-//! separately for same-day reviews (under one day since the previous review)
-//! and multi-day reviews, and applies the decision rule fixed in the
-//! fsrs-7-model-adoption spec (FR-006, FR-011).
+//! Replays the same review sequences through the FSRS-6 default parameters and
+//! the FSRS-7 default parameters, scores every predicted retrievability against
+//! the recalled-or-forgotten outcome with log-loss, separately for same-day
+//! reviews (under one day since the previous review) and multi-day reviews, and
+//! applies the decision rule fixed in the fsrs-7-model-adoption spec (FR-006,
+//! FR-011). The verdict is stated for the elapsed form declared there,
+//! [`VERDICT_FORM`]; the other form is reported as a sensitivity.
 //!
-//! The outcome generator is neither FSRS-6 nor FSRS-7: the learner's true
-//! recall follows a stretched-exponential forgetting curve with a hidden
-//! stability that grows on success, shrinks on failure and carries seeded
-//! noise. Everything is seeded and offline; no network is used.
+//! Without arguments the corpus is synthetic: the outcome generator is neither
+//! FSRS-6 nor FSRS-7, the learner's true recall follows a stretched-exponential
+//! forgetting curve with a hidden stability that grows on success, shrinks on
+//! failure and carries seeded noise.
+//!
+//! With `--log` the corpus is a recorded `review_log.jsonl` and nothing else
+//! (re-run protocol of section 11). Everything is seeded and offline; no network
+//! is used.
 //!
 //! Run with: `cargo run --release --example fsrs_model_eval`
+//! or `cargo run --release --example fsrs_model_eval -- --log <path>`
 
 #![expect(
     clippy::cast_possible_truncation,
@@ -21,17 +27,34 @@
     reason = "the model API takes f32 and u32 days, and the corpus is a few thousand events"
 )]
 
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::ExitCode;
+
 use fsrs::{DEFAULT_PARAMETERS, FSRS, FSRS6_DEFAULT_PARAMETERS, MemoryState};
+use helix_trainer::learning::Rating;
+use helix_trainer::learning::review_log::{
+    MAX_REVIEW_LOG_FILE_SIZE, ParsedReviewLog, ReviewEvent, parse_review_log,
+};
+use helix_trainer::security::path_validator::read_capped;
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 
 const SEEDS: [u64; 5] = [0x437_0001, 0x437_0002, 0x437_0003, 0x437_0004, 0x437_0005];
+/// Seeds of the command-level bootstrap resamples of a recorded log, fixed before any run.
+const BOOTSTRAP_SEEDS: [u64; 5] = [0x639_0001, 0x639_0002, 0x639_0003, 0x639_0004, 0x639_0005];
+const SECONDS_PER_DAY: f64 = 86_400.0;
 const CARDS_PER_SEED: usize = 1_500;
 const REVIEWS_PER_CARD: usize = 10;
 /// Probability that a timestamp is skewed back into the past.
 const SKEW_PROBABILITY: f64 = 0.02;
 const DESIRED_RETENTION: f32 = 0.9;
 const LOG_LOSS_EPS: f64 = 1e-6;
+
+/// FR-006: the elapsed form declared before a run, the one the production scheduler feeds.
+const VERDICT_FORM: Elapsed = Elapsed::Whole;
+/// The other form, reported but never part of the verdict.
+const SENSITIVITY_FORM: Elapsed = Elapsed::Fractional;
 
 /// FR-006: relative same-day log-loss gain needed for GO.
 const GO_SAME_DAY_GAIN: f64 = 0.05;
@@ -44,9 +67,16 @@ const MAX_EXCLUDED_SHARE: f64 = 0.10;
 
 #[derive(Clone, Copy)]
 struct Event {
-    at_days: f64,
-    success: bool,
-    rating: u32,
+    /// When the review happened, in the corpus's time unit.
+    at: f64,
+    rating: Rating,
+}
+
+/// The review sequences of a corpus, one per card.
+struct Corpus {
+    cards: Vec<Vec<Event>>,
+    /// How many units of [`Event::at`] make a day.
+    units_per_day: f64,
 }
 
 /// Standard normal sample by the Box-Muller transform.
@@ -64,12 +94,12 @@ fn log_uniform(rng: &mut StdRng, low: f64, high: f64) -> f64 {
 /// The trainer's attempt-to-rating mapping (fsrs-review-rating-and-session
 /// FR-004..FR-006): failure is Again; success is Easy up to a duration ratio
 /// of 1.5, Good up to 3.0 and Hard beyond.
-fn rating_of(success: bool, ratio: f64) -> u32 {
+fn rating_of(success: bool, ratio: f64) -> Rating {
     match (success, ratio) {
-        (false, _) => 1,
-        (true, r) if r <= 1.5 => 4,
-        (true, r) if r <= 3.0 => 3,
-        (true, _) => 2,
+        (false, _) => Rating::Again,
+        (true, r) if r <= 1.5 => Rating::Easy,
+        (true, r) if r <= 3.0 => Rating::Good,
+        (true, _) => Rating::Hard,
     }
 }
 
@@ -79,9 +109,8 @@ fn generate_card(rng: &mut StdRng) -> Vec<Event> {
     let mut at_days = rng.random::<f64>() * 30.0;
     let mut events = Vec::with_capacity(REVIEWS_PER_CARD);
     events.push(Event {
-        at_days,
-        success: true,
-        rating: 3,
+        at: at_days,
+        rating: Rating::Good,
     });
     for _ in 1..REVIEWS_PER_CARD {
         let gap = if rng.random_bool(0.55) {
@@ -106,8 +135,7 @@ fn generate_card(rng: &mut StdRng) -> Vec<Event> {
             at_days
         };
         events.push(Event {
-            at_days: shown,
-            success,
+            at: shown,
             rating: rating_of(success, ratio),
         });
     }
@@ -123,8 +151,17 @@ enum Elapsed {
     Fractional,
 }
 
+impl Elapsed {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Whole => "whole-day",
+            Self::Fractional => "fractional-day",
+        }
+    }
+}
+
 struct Candidate {
-    name: &'static str,
+    name: String,
     fsrs: FSRS,
     elapsed: Elapsed,
 }
@@ -145,6 +182,11 @@ impl Loss {
     fn mean(self) -> f64 {
         self.sum / self.count.max(1) as f64
     }
+
+    fn merge(&mut self, other: Self) {
+        self.sum += other.sum;
+        self.count += other.count;
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -155,18 +197,27 @@ struct Report {
     total: usize,
 }
 
+impl Report {
+    fn merge(&mut self, other: &Self) {
+        self.same_day.merge(other.same_day);
+        self.multi_day.merge(other.multi_day);
+        self.excluded += other.excluded;
+        self.total += other.total;
+    }
+}
+
 #[expect(
     clippy::expect_used,
     reason = "developer tool over constant inputs; a broken one must abort the run"
 )]
-fn replay(candidate: &Candidate, cards: &[Vec<Event>]) -> Report {
+fn replay(candidate: &Candidate, corpus: &Corpus) -> Report {
     let mut report = Report::default();
-    for events in cards {
+    for events in &corpus.cards {
         let mut state: Option<MemoryState> = None;
         let mut last_at: Option<f64> = None;
         for event in events {
             report.total += 1;
-            let elapsed = last_at.map_or(0.0, |last| event.at_days - last);
+            let elapsed = last_at.map_or(0.0, |last| (event.at - last) / corpus.units_per_day);
             if elapsed < 0.0 {
                 report.excluded += 1;
                 continue;
@@ -182,7 +233,7 @@ fn replay(candidate: &Candidate, cards: &[Vec<Event>]) -> Report {
                 } else {
                     &mut report.multi_day
                 };
-                group.add(predicted, event.success);
+                group.add(predicted, event.rating != Rating::Again);
             }
             let next = match candidate.elapsed {
                 Elapsed::Whole => {
@@ -199,14 +250,14 @@ fn replay(candidate: &Candidate, cards: &[Vec<Event>]) -> Report {
             .expect("next states for a valid memory state");
             state = Some(
                 match event.rating {
-                    1 => next.again,
-                    2 => next.hard,
-                    3 => next.good,
-                    _ => next.easy,
+                    Rating::Again => next.again,
+                    Rating::Hard => next.hard,
+                    Rating::Good => next.good,
+                    Rating::Easy => next.easy,
                 }
                 .memory,
             );
-            last_at = Some(event.at_days);
+            last_at = Some(event.at);
         }
     }
     report
@@ -239,100 +290,118 @@ fn verdict(fsrs6: &Report, fsrs7: &Report) -> Verdict {
     }
 }
 
+/// The models compared: the shipped baseline, then FSRS-7 in the declared form and in the
+/// sensitivity form.
+#[derive(Clone, Copy)]
+struct Compared<T> {
+    baseline: T,
+    declared: T,
+    sensitivity: T,
+}
+
+impl<T> Compared<T> {
+    fn map<U>(&self, mut f: impl FnMut(&T) -> U) -> Compared<U> {
+        Compared {
+            baseline: f(&self.baseline),
+            declared: f(&self.declared),
+            sensitivity: f(&self.sensitivity),
+        }
+    }
+}
+
 #[expect(
     clippy::expect_used,
     reason = "developer tool over constant inputs; a broken one must abort the run"
 )]
-fn candidates() -> [Candidate; 3] {
-    [
-        Candidate {
-            name: "FSRS-6 default, whole-day elapsed (as shipped)",
+fn candidates() -> Compared<Candidate> {
+    let fsrs7 = |elapsed: Elapsed| Candidate {
+        name: format!("FSRS-7 default, {} elapsed", elapsed.label()),
+        fsrs: FSRS::new(&DEFAULT_PARAMETERS).expect("FSRS-7 defaults"),
+        elapsed,
+    };
+    Compared {
+        baseline: Candidate {
+            name: "FSRS-6 default, whole-day elapsed (as shipped)".to_string(),
             fsrs: FSRS::new(&FSRS6_DEFAULT_PARAMETERS).expect("FSRS-6 defaults"),
             elapsed: Elapsed::Whole,
         },
-        Candidate {
-            name: "FSRS-7 default, whole-day elapsed",
-            fsrs: FSRS::new(&DEFAULT_PARAMETERS).expect("FSRS-7 defaults"),
-            elapsed: Elapsed::Whole,
-        },
-        Candidate {
-            name: "FSRS-7 default, fractional-day elapsed",
-            fsrs: FSRS::new(&DEFAULT_PARAMETERS).expect("FSRS-7 defaults"),
-            elapsed: Elapsed::Fractional,
-        },
-    ]
+        declared: fsrs7(VERDICT_FORM),
+        sensitivity: fsrs7(SENSITIVITY_FORM),
+    }
 }
 
-fn main() {
-    let candidates = candidates();
-    let mut totals = [Report::default(); 3];
-    let mut verdicts = Vec::new();
-
-    for seed in SEEDS {
-        let mut rng = StdRng::seed_from_u64(seed);
-        let cards: Vec<Vec<Event>> = (0..CARDS_PER_SEED)
-            .map(|_| generate_card(&mut rng))
-            .collect();
-        let reports: Vec<Report> = candidates.iter().map(|c| replay(c, &cards)).collect();
-        println!("seed {seed:#x}");
-        for (candidate, report) in candidates.iter().zip(&reports) {
-            println!(
-                "  {:<48} same-day LL {:.4} (n={})  multi-day LL {:.4} (n={})  excluded {}/{}",
-                candidate.name,
-                report.same_day.mean(),
-                report.same_day.count,
-                report.multi_day.mean(),
-                report.multi_day.count,
-                report.excluded,
-                report.total,
-            );
-        }
-        // LL7 is FSRS-7 with fractional elapsed time: the form an adoption would use.
-        let seed_verdict = verdict(&reports[0], &reports[2]);
+/// Replay `corpus` through every model, printing one line each under `title`.
+fn evaluate(title: &str, candidates: &Compared<Candidate>, corpus: &Corpus) -> Compared<Report> {
+    let reports = candidates.map(|candidate| replay(candidate, corpus));
+    println!("{title}");
+    for (candidate, report) in [
+        (&candidates.baseline, &reports.baseline),
+        (&candidates.declared, &reports.declared),
+        (&candidates.sensitivity, &reports.sensitivity),
+    ] {
         println!(
-            "  verdict on this seed: {} (sensitivity, FSRS-7 with whole-day elapsed: {})",
-            seed_verdict.label(),
-            verdict(&reports[0], &reports[1]).label()
+            "  {:<48} same-day LL {:.4} (n={})  multi-day LL {:.4} (n={})  excluded {}/{}",
+            candidate.name,
+            report.same_day.mean(),
+            report.same_day.count,
+            report.multi_day.mean(),
+            report.multi_day.count,
+            report.excluded,
+            report.total,
         );
-        verdicts.push(seed_verdict);
-        for (total, report) in totals.iter_mut().zip(&reports) {
-            total.same_day.sum += report.same_day.sum;
-            total.same_day.count += report.same_day.count;
-            total.multi_day.sum += report.multi_day.sum;
-            total.multi_day.count += report.multi_day.count;
-            total.excluded += report.excluded;
-            total.total += report.total;
-        }
     }
+    println!(
+        "  verdict: {} (sensitivity, {} elapsed: {})",
+        verdict(&reports.baseline, &reports.declared).label(),
+        SENSITIVITY_FORM.label(),
+        verdict(&reports.baseline, &reports.sensitivity).label()
+    );
+    reports
+}
 
-    let v1 = totals[0].same_day.count >= MIN_EVENTS_PER_GROUP
-        && totals[0].multi_day.count >= MIN_EVENTS_PER_GROUP;
-    let v2 = SEEDS.len() >= 5 && verdicts.iter().all(|v| *v == verdicts[0]);
-    let excluded_share = totals[0].excluded as f64 / totals[0].total as f64;
-    let v3 = excluded_share <= MAX_EXCLUDED_SHARE;
-    // V4 holds by construction: the generator is a stretched-exponential
-    // forgetting curve with its own stability dynamics, not an FSRS model.
-    let v4 = true;
+/// The FR-011 conditions that depend on the corpus.
+struct Validity {
+    same_day_events: usize,
+    multi_day_events: usize,
+    same_verdict: bool,
+    excluded_share: f64,
+}
+
+/// Print the validity conditions, the metrics over `totals` and the decision.
+fn decide(
+    validity: &Validity,
+    model_neutral: &str,
+    candidates: &Compared<Candidate>,
+    totals: &Compared<Report>,
+) {
+    let v1 = validity.same_day_events >= MIN_EVENTS_PER_GROUP
+        && validity.multi_day_events >= MIN_EVENTS_PER_GROUP;
+    let v3 = validity.excluded_share <= MAX_EXCLUDED_SHARE;
 
     println!("\ncorpus validity (FR-011)");
     println!(
         "  V1 events: same-day {}, multi-day {} (need {MIN_EVENTS_PER_GROUP} each): {v1}",
-        totals[0].same_day.count, totals[0].multi_day.count
+        validity.same_day_events, validity.multi_day_events
     );
-    println!("  V2 same verdict on {} seeds: {v2}", SEEDS.len());
+    println!("  V2 same verdict everywhere: {}", validity.same_verdict);
     println!(
-        "  V3 excluded {:.2}% (max 10%): {v3}",
-        excluded_share * 100.0
+        "  V3 excluded {:.2}% (max {:.0}%): {v3}",
+        validity.excluded_share * 100.0,
+        MAX_EXCLUDED_SHARE * 100.0
     );
-    println!("  V4 generator neither FSRS-6 nor FSRS-7: {v4}");
+    println!("  V4 {model_neutral}");
 
-    let outcome = if v1 && v2 && v3 && v4 {
-        verdicts[0].label().to_string()
+    let outcome = if v1 && validity.same_verdict && v3 {
+        verdict(&totals.baseline, &totals.declared).label()
     } else {
-        "DEFER".to_string()
+        "DEFER"
     };
     println!("\naggregate");
-    for (candidate, report) in candidates.iter().zip(&totals) {
+    for (candidate, report) in [
+        (&candidates.baseline, &totals.baseline),
+        (&candidates.declared, &totals.declared),
+        (&candidates.sensitivity, &totals.sensitivity),
+    ] {
         println!(
             "  {:<48} same-day LL {:.4}  multi-day LL {:.4}",
             candidate.name,
@@ -340,11 +409,133 @@ fn main() {
             report.multi_day.mean()
         );
     }
-    let gain = (totals[0].same_day.mean() - totals[2].same_day.mean()) / totals[0].same_day.mean();
-    let multi_ratio = totals[2].multi_day.mean() / totals[0].multi_day.mean();
-    println!(
-        "  gain_same {:.2}%  LL7_multi/LL6_multi {multi_ratio:.4}",
-        gain * 100.0
+    for (form, report) in [
+        (VERDICT_FORM, &totals.declared),
+        (SENSITIVITY_FORM, &totals.sensitivity),
+    ] {
+        let gain = (totals.baseline.same_day.mean() - report.same_day.mean())
+            / totals.baseline.same_day.mean();
+        println!(
+            "  {} elapsed: gain_same {:.2}%  LL7_multi/LL6_multi {:.4}",
+            form.label(),
+            gain * 100.0,
+            report.multi_day.mean() / totals.baseline.multi_day.mean()
+        );
+    }
+    println!("\nDECISION ({} elapsed): {outcome}", VERDICT_FORM.label());
+}
+
+fn run_synthetic() {
+    let candidates = candidates();
+    let mut totals = candidates.map(|_| Report::default());
+    let mut verdicts = Vec::new();
+
+    for seed in SEEDS {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let corpus = Corpus {
+            cards: (0..CARDS_PER_SEED)
+                .map(|_| generate_card(&mut rng))
+                .collect(),
+            units_per_day: 1.0,
+        };
+        let reports = evaluate(&format!("seed {seed:#x}"), &candidates, &corpus);
+        verdicts.push(verdict(&reports.baseline, &reports.declared));
+        totals.baseline.merge(&reports.baseline);
+        totals.declared.merge(&reports.declared);
+        totals.sensitivity.merge(&reports.sensitivity);
+    }
+
+    let validity = Validity {
+        same_day_events: totals.baseline.same_day.count,
+        multi_day_events: totals.baseline.multi_day.count,
+        same_verdict: verdicts.windows(2).all(|pair| pair[0] == pair[1]),
+        excluded_share: totals.baseline.excluded as f64 / totals.baseline.total.max(1) as f64,
+    };
+    decide(
+        &validity,
+        "generator neither FSRS-6 nor FSRS-7",
+        &candidates,
+        &totals,
     );
-    println!("\nDECISION: {outcome}");
+    println!("synthetic evidence only: adoption needs the run on a recorded log (section 11)");
+}
+
+/// One card per command, its events in the order they were logged.
+fn cards_of(events: &[ReviewEvent]) -> Result<Vec<Vec<Event>>, jiff::Error> {
+    let mut cards = BTreeMap::<&str, Vec<Event>>::new();
+    for event in events {
+        let at: jiff::Timestamp = event.at().to_string().parse()?;
+        cards
+            .entry(event.command().as_str())
+            .or_default()
+            .push(Event {
+                at: at.as_second() as f64,
+                rating: event.rating(),
+            });
+    }
+    Ok(cards.into_values().collect())
+}
+
+/// As many cards as `cards` has, drawn from it with replacement.
+fn resample(cards: &[Vec<Event>], seed: u64) -> Vec<Vec<Event>> {
+    let mut rng = StdRng::seed_from_u64(seed);
+    (0..cards.len())
+        .map(|_| cards[rng.random_range(0..cards.len())].clone())
+        .collect()
+}
+
+fn run_log(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let text = read_capped(path, MAX_REVIEW_LOG_FILE_SIZE)?;
+    let ParsedReviewLog { events, malformed } = parse_review_log(text.as_bytes());
+    let corpus = Corpus {
+        cards: cards_of(&events)?,
+        units_per_day: SECONDS_PER_DAY,
+    };
+    println!(
+        "review log: {} events, {} commands, {malformed} malformed lines",
+        events.len(),
+        corpus.cards.len()
+    );
+    println!("review timing was chosen by the FSRS-6 scheduler");
+
+    let candidates = candidates();
+    let full = evaluate("full corpus", &candidates, &corpus);
+    let expected = verdict(&full.baseline, &full.declared);
+    let mut same_verdict = true;
+    for seed in BOOTSTRAP_SEEDS {
+        let resampled = Corpus {
+            cards: resample(&corpus.cards, seed),
+            units_per_day: corpus.units_per_day,
+        };
+        let reports = evaluate(&format!("resample {seed:#x}"), &candidates, &resampled);
+        same_verdict &= verdict(&reports.baseline, &reports.declared) == expected;
+    }
+
+    let lines = full.baseline.total + malformed;
+    let validity = Validity {
+        same_day_events: full.baseline.same_day.count,
+        multi_day_events: full.baseline.multi_day.count,
+        same_verdict,
+        excluded_share: (full.baseline.excluded + malformed) as f64 / lines.max(1) as f64,
+    };
+    decide(&validity, "outcomes are real recalls", &candidates, &full);
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    let mut args = std::env::args_os().skip(1);
+    match (args.next(), args.next(), args.next()) {
+        (None, ..) => run_synthetic(),
+        (Some(flag), Some(path), None) if flag == "--log" => {
+            if let Err(error) = run_log(Path::new(&path)) {
+                eprintln!("cannot evaluate the review log: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+        _ => {
+            eprintln!("usage: fsrs_model_eval [--log <review_log.jsonl>]");
+            return ExitCode::from(2);
+        }
+    }
+    ExitCode::SUCCESS
 }

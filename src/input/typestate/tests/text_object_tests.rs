@@ -4,6 +4,7 @@ use std::assert_matches;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+use crate::helix::normal_command::NormalCommand;
 use crate::input::typestate::{
     HandlerResult, InputHandler, KeyHandler, TextObjectAroundPending, TextObjectInsidePending,
 };
@@ -140,4 +141,25 @@ fn test_text_object_inside_escape_cancels() {
         KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Cancel);
+}
+
+/// FR-084: any character but a letter or digit without an object names a pair.
+#[test]
+fn any_other_character_names_a_pair_object() {
+    for object in ['|', '_', '*', ' ', '5', 'z', 'é', '«'] {
+        let result = <KeyHandler as InputHandler<TextObjectInsidePending>>::handle_key(
+            &TextObjectInsidePending { count: None },
+            KeyEvent::new(KeyCode::Char(object), KeyModifiers::NONE),
+        );
+        if object.is_ascii_alphanumeric() {
+            assert_matches!(result, HandlerResult::Cancel, "{object:?}");
+        } else {
+            assert_matches!(
+                result,
+                HandlerResult::Execute(NormalCommand::TextObject { object: named, .. })
+                    if named == object,
+                "{object:?}"
+            );
+        }
+    }
 }

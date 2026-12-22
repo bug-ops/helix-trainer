@@ -4161,3 +4161,179 @@ language = "rs"
 keys = ["j", "fT", "miw", "d", "ge", "f1", "miw", "y", "g.", "P"]
 probe = "selection"
 expected = "fn main() {\n    let total = @;\n    println!(\"{total}\");\n}\nconst LIMIT: u32 = 100;\n"
+
+[[case]]
+id = "object_any_inside_pipe"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["fo", "mi|"]
+probe = "selection"
+expected = "x |@| y\n"
+
+[[case]]
+id = "object_any_around_pipe"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["fo", "ma|"]
+probe = "selection"
+expected = "x @ y\n"
+
+[[case]]
+id = "object_any_inside_underscore"
+text = "x _bold_ y\n"
+language = "rs"
+keys = ["fo", "mi_"]
+probe = "selection"
+expected = "x _@_ y\n"
+
+[[case]]
+id = "object_any_around_star"
+text = "x *bold* y\n"
+language = "rs"
+keys = ["fo", "ma*"]
+probe = "selection"
+expected = "x @ y\n"
+
+[[case]]
+id = "object_any_second_pair"
+text = "|a |b| c|\n"
+language = "rs"
+keys = ["fb", "2mi|"]
+probe = "selection"
+expected = "|@|\n"
+
+[[case]]
+id = "object_any_space"
+text = "one two three\n"
+language = "rs"
+keys = ["fw", "mi "]
+probe = "selection"
+expected = "one @ three\n"
+
+[[case]]
+id = "object_any_non_ascii_symbol"
+text = "a §bold§ z\n"
+language = "rs"
+keys = ["fo", "ma§"]
+probe = "selection"
+expected = "a @ z\n"
+
+[[case]]
+id = "object_any_non_ascii_letter"
+text = "é bold é z\n"
+language = "rs"
+keys = ["fo", "mié"]
+probe = "selection"
+expected = "é@é z\n"
+
+[[case]]
+id = "object_any_non_ascii_brackets"
+text = "a 「bold」 z\n"
+language = "rs"
+keys = ["fo", "mi「"]
+probe = "selection"
+expected = "a 「@」 z\n"
+
+[[case]]
+id = "object_any_non_ascii_closer"
+text = "a «bold» z\n"
+language = "rs"
+keys = ["fo", "ma»"]
+probe = "selection"
+expected = "a @ z\n"
+
+[[case]]
+id = "object_any_punctuation_over_lines"
+text = "#a\nb#\n"
+language = "rs"
+keys = ["j", "mi#"]
+probe = "selection"
+expected = "#@#\n"
+
+[[case]]
+id = "object_any_cursor_on_the_character"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["f|", "mi|"]
+probe = "selection"
+expected = "@bo ld| y\n"
+
+[[case]]
+id = "object_any_without_a_pair"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["fo", "mi!"]
+probe = "selection"
+expected = "@ ld| y\n"
+
+[[case]]
+id = "object_any_one_side_only"
+text = "a |bold y\n"
+language = "rs"
+keys = ["fo", "ma|"]
+probe = "selection"
+expected = "@ld y\n"
+
+[[case]]
+id = "object_alphanumeric_without_object"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["fo", "miz"]
+probe = "selection"
+expected = "@ ld| y\n"
+
+[[case]]
+id = "object_digit_without_object"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["fo", "ma3"]
+probe = "selection"
+expected = "@ ld| y\n"
+
+[[case]]
+id = "object_any_backward_range"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["fo", "v", "h", "Alt-;", "mi|"]
+probe = "selection"
+expected = "@o ld| y\n"
+
+[[case]]
+id = "object_any_many_cursors"
+text = "|ab| |cd|\n"
+language = "rs"
+keys = ["%", "s [bc]", "mi|"]
+probe = "delete"
+expected = "|| ||\n"
+
+[[case]]
+id = "object_match_delete_nearest"
+text = "a (b [c] d) e\n"
+language = "rs"
+keys = ["fc", ";", "mdm"]
+probe = "delete"
+expected = "a (b  d) e\n"
+
+[[case]]
+id = "object_match_replace_nearest"
+text = "a (b [c] d) e\n"
+language = "rs"
+keys = ["fc", ";", "mrm{"]
+probe = "delete"
+expected = "a (b {} d) e\n"
+
+[[case]]
+id = "object_match_inside_nearest"
+text = "a (b [c] d) e\n"
+language = "rs"
+keys = ["fd", ";", "mim"]
+probe = "selection"
+expected = "a (@) e\n"
+
+[[case]]
+id = "object_match_around_nearest"
+text = "a (b [c] d) e\n"
+language = "rs"
+keys = ["fc", ";", "mam"]
+probe = "selection"
+expected = "a (b @ d) e\n"

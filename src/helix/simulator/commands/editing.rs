@@ -765,8 +765,9 @@ pub fn select_inside_textobject<M: EditorMode>(
 const CLOSEST_PAIR: char = 'm';
 
 /// Select `obj` around every range as hx `select_textobject`; a range without
-/// the object stays, and ranges that then overlap merge. `w` and `W` ignore the
-/// count.
+/// the object stays, and ranges that then overlap merge. A character without an
+/// object of its own selects between the nearest two of it (of its pair, for a
+/// bracket), read as plain text. `w` and `W` ignore the count.
 fn select_textobject<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     kind: TextObject,
@@ -790,8 +791,8 @@ fn select_textobject<M: EditorMode>(
             .map_or(range, |pair| {
                 pair_object(slice, pair, kind, range.direction())
             }),
-        '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`' => {
-            textobject_pair_surround(None, slice, range, kind, obj, count_value)
+        pair if !pair.is_ascii_alphanumeric() => {
+            textobject_pair_surround(None, slice, range, kind, pair, count_value)
         }
         _ => range,
     });

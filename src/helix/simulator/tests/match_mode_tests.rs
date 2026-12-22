@@ -414,6 +414,10 @@ fn match_in_fenced_code_pairs_what_hx_pairs() {
     let mixed = "/// ~~~\n/// ```\n/// ~~~\n///\n/// (b c) [d] y\nfn f() {}\n";
     let keys = ["j", "j", "j", "j", "gh", "5l"];
     assert_eq!(pair_edit(Language::Rs, mixed, &keys, "mdm"), None);
+    // `hx` reads all doc comments as one text, so an open fence reaches the next.
+    let open = "fn f() {}\n/// ```\n/// a\nfn a() {}\n/// (b c) [d] y\nfn b() {}\n";
+    let edited = pair_edit(Language::Rs, open, &keys, "mdm");
+    assert_eq!(edited, Some(open.replacen("(b c)", "b c", 1)));
 }
 
 #[test]

@@ -738,7 +738,8 @@ impl PairIndex {
                 None if !blank || fenced.is_some() => self.blocks.push(Block {
                     lines: vec![line.text.clone()],
                     start: line.text.start + marker.len(),
-                    fence,
+                    // An open fence reaches into the next doc comment, as in `hx`.
+                    fence: fenced.or(fence),
                 }),
                 None => {}
             }

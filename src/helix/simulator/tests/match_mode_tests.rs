@@ -141,19 +141,65 @@ fn closest_surround_knows_no_typographic_pair() {
 }
 
 /// From whitespace in a plain comment only the pair ending its text counts
-/// (#772). The simulator never falls back to the code around the comment, though
-/// `hx` does for some counts: a residual difference.
+/// (#772).
 #[test]
 fn surround_edit_from_comment_whitespace_needs_a_pair_around_the_comment() {
-    for (text, setup, command) in [
-        ("fn f() {\n    // (ab cd) ef\n}\n", ["j", "fb", ";"], "mdm"),
-        ("fn f() {\n    // ((ab cd))\n}\n", ["j", "fb", ";"], "2mdm"),
+    let text = "fn f() {\n    // (ab cd) ef\n}\n";
+    let mut sim = prepared(text, &["j", "fb", ";"]);
+    let error = sim.execute_command("mdm").unwrap_err();
+    assert_eq!(error, SimulatorError::SurroundPairNotFound);
+    assert_eq!(sim.display().content(), text);
+}
+
+/// A Rust `//` comment leads on to the code around it past the pair ending it
+/// (#777). The expected texts are what `hx` 25.07.1 saves.
+#[test]
+fn closest_pair_of_a_line_comment_continues_into_the_code() {
+    let body = |comment: &str| format!("fn f() {{\n    // {comment}\n}}\n");
+    let code_gone = |comment: &str| format!("fn f() \n    // {comment}\n\n");
+    let into_comment: &[&str] = &["gg", "j", "fa"];
+    let on_a: &[&str] = &["j", "fa", ";"];
+    let on_o: &[&str] = &["j", "fo", ";"];
+    for (comment, setup, command) in [
+        // A selection running from code into the comment.
+        ("(a b)", into_comment, "mdm"),
+        // The comment's own pair does not enclose the range.
+        ("(a b) (c)", on_a, "mdm"),
+        ("(c) a", on_a, "mdm"),
+        // The count exceeds what the comment offers.
+        ("((ab cd))", on_a, "3mdm"),
+        ("((ab cd))", &["j", "fb", ";"], "2mdm"),
+        // A word before the pair ending the comment.
+        ("foo(x)", on_o, "mdm"),
     ] {
-        let mut sim = prepared(text, &setup);
-        let error = sim.execute_command(command).unwrap_err();
-        assert_eq!(error, SimulatorError::SurroundPairNotFound, "{text:?}");
-        assert_eq!(sim.display().content(), text);
+        let mut sim = prepared(&body(comment), setup);
+        sim.execute_command(command).unwrap();
+        let content = sim.display().content();
+        assert_eq!(content, code_gone(comment), "`{command}` on {comment:?}");
     }
+}
+
+/// Without a pair that ends the comment, or in Python, the code is out of reach.
+#[test]
+fn closest_pair_of_a_comment_stops_where_hx_stops() {
+    for (comment, keys, command) in [
+        ("(a) b", ["j", "fa", ";"], "2mdm"),
+        ("x (a) (c)", ["j", "fa", ";"], "2mdm"),
+        ("foo(x) y", ["j", "fo", ";"], "mdm"),
+    ] {
+        let text = format!("fn f() {{\n    // {comment}\n}}\n");
+        let mut sim = prepared(&text, &keys);
+        let error = sim.execute_command(command).unwrap_err();
+        assert_eq!(error, SimulatorError::SurroundPairNotFound, "{comment:?}");
+    }
+
+    let python = "x = (\n    # (a) (c)\n)\n";
+    let mut sim = AnyModeSimulator::new(python.to_string()).with_language(Language::Py);
+    for key in ["j", "fa", ";"] {
+        sim.execute_command(key).unwrap();
+    }
+    sim.execute_command("2mdm").unwrap_err();
+    assert_eq!(sim.display().content(), python);
 }
 
 /// `hx` 25.07.1 can hang on whitespace outside the pair of a block comment, so

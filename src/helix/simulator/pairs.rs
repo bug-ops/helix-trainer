@@ -5,7 +5,8 @@
 //! inside literals and comments are not code, a comment pairs its own brackets
 //! and quotes, and Rust generic `<>` are told from operators by spacing. From
 //! whitespace in a plain comment only the pair ending its text is found, when
-//! the text starts with the same opener.
+//! the text starts with the same opener. A Rust `//` comment leads on to the
+//! code around it once that pair is passed.
 //! Explicit-character objects (`md(`, `mi"`) stay plaintext, as in `hx`, and
 //! do not use it.
 
@@ -123,6 +124,12 @@ impl PairIndex {
             region => region,
         };
         match region {
+            Region::Comment(index)
+                if self.syntax == PairSyntax::Rust
+                    && self.comments[index].kind == CommentKind::Line =>
+            {
+                self.enclosing_through_line_comment(index, range, count)
+            }
             Region::Comment(index) if self.is_blank(to) => {
                 let ending = self.pair_ending_comment(index).filter(|&(open, close)| {
                     count == NonZeroUsize::MIN && open <= range.from() && close + 1 >= to
@@ -134,6 +141,49 @@ impl PairIndex {
             }
             region => self.enclosing_in(region, range, count),
         }
+    }
+
+    /// `hx` steps outwards from the end of the range, one found pair at a time,
+    /// so it reaches the code only past a pair that ends the comment
+    fn enclosing_through_line_comment(
+        &self,
+        index: usize,
+        range: Range,
+        count: NonZeroUsize,
+    ) -> Option<(usize, usize)> {
+        let (from, to) = (range.from(), range.to());
+        let mut wanted = count.get();
+        let mut at = to;
+        while self.comments[index].text.contains(&at) {
+            let (open, close) = if self.is_blank(at) {
+                // `hx` can hang behind that pair, where it never gets past it.
+                self.pair_ending_comment(index)
+                    .filter(|&(_, close)| close >= at)?
+            } else {
+                self.around_or_ahead(Region::Comment(index), at)?
+            };
+            if open <= from && close + 1 >= to {
+                wanted -= 1;
+                if wanted == 0 {
+                    return Some((open, close));
+                }
+            }
+            at = close + 1;
+        }
+        self.enclosing_in(Region::Code, range, NonZeroUsize::new(wanted)?)
+    }
+
+    /// The pair of `region` around `pos`, else the next one that opens after it
+    fn around_or_ahead(&self, region: Region, pos: usize) -> Option<(usize, usize)> {
+        let here = Range::new(pos, pos + 1);
+        self.enclosing_in(region, here, NonZeroUsize::MIN)
+            .or_else(|| {
+                let ahead = self.pairs.partition_point(|pair| pair.open <= pos);
+                self.pairs[ahead..]
+                    .iter()
+                    .find(|pair| pair.region == region)
+                    .map(|pair| (pair.open, pair.close))
+            })
     }
 
     fn is_blank(&self, pos: usize) -> bool {

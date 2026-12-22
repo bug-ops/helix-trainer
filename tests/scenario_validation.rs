@@ -647,32 +647,22 @@ const UNTAUGHT: &[Untaught] = &[
     Untaught {
         key: "zb",
         name: "align_view_bottom",
-        reason: "#646, view-only",
-    },
-    Untaught {
-        key: "zj",
-        name: "scroll_down",
-        reason: "#646",
-    },
-    Untaught {
-        key: "zk",
-        name: "scroll_up",
-        reason: "#646",
+        reason: "#785, view-only, not assertable by target",
     },
     Untaught {
         key: "zm",
         name: "align_view_middle",
-        reason: "#646, view-only",
+        reason: "#785, view-only, not assertable by target",
     },
     Untaught {
         key: "zt",
         name: "align_view_top",
-        reason: "#646, view-only",
+        reason: "#785, view-only, not assertable by target",
     },
     Untaught {
         key: "zz",
         name: "align_view_center",
-        reason: "#646, view-only",
+        reason: "#785, view-only, not assertable by target",
     },
 ];
 
@@ -744,4 +734,32 @@ fn test_every_registered_helix_command_is_taught_or_listed() {
         "UNTAUGHT lists commands that a scenario now teaches, remove them: {}",
         stale.join(", ")
     );
+}
+
+/// #646: a goto-line reaches the same cursor, so these scenarios demand their view command.
+#[test]
+fn test_view_scenarios_are_not_solved_by_goto_line() {
+    use helix_trainer::game::SessionAfterAction;
+
+    let scenarios = ScenarioLoader::new()
+        .load_from_embedded("en")
+        .expect("Failed to load embedded scenarios");
+
+    for (id, goto_line) in [
+        ("view_scroll_down_001", "7G"),
+        ("view_scroll_up_001", "40G"),
+    ] {
+        let scenario = scenarios
+            .iter()
+            .find(|scenario| scenario.id.as_str() == id)
+            .expect("bundled view scenario");
+        let session = GameSession::new(scenario.clone()).expect("session starts");
+
+        let after = session.record_action(goto_line).expect("goto runs");
+
+        assert!(
+            matches!(after, SessionAfterAction::StillActive(_)),
+            "{id} completed by {goto_line}"
+        );
+    }
 }

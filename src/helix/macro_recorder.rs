@@ -70,8 +70,9 @@ const MAX_MACRO_DEPTH: usize = 10;
 /// Refuse a replay of `count` repetitions of `operations` recorded actions that
 /// is over [`MAX_REPLAY_OPERATIONS`].
 ///
-/// The recorded actions are already expanded (a `.` or a counted command is
-/// recorded as what it ran), so the whole cost is known before any runs.
+/// The budget counts recorded actions, not the work each does: a `.`, a counted
+/// command or a whole-document command is one action. It is known before any
+/// runs, so a refused replay changes nothing.
 ///
 /// # Errors
 ///

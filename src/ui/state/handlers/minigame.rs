@@ -1365,8 +1365,6 @@ mod tests {
         }
     }
 
-    /// M7 regression test: with `KeymapOverlay::identity()` (the default -
-    /// no remap active), the `was_base` display-label switch in
     #[test]
     fn a_missing_surround_pair_ends_the_pending_replace_in_arcade() {
         use crate::input::keymap::GameplayKey;
@@ -1392,6 +1390,8 @@ mod tests {
         assert!(data.input_state().state().is_base());
     }
 
+    /// M7 regression test: with `KeymapOverlay::identity()` (the default -
+    /// no remap active), the `was_base` display-label switch in
     /// `handle_minigame_command` must produce byte-identical `KeyHistory`
     /// contents to the pre-keymap-overlay behavior of always showing the
     /// resolved command, for both single-keystroke and multi-keystroke

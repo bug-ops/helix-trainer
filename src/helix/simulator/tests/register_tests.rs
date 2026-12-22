@@ -6,6 +6,7 @@
 
 use crate::helix::error::SimulatorError;
 use crate::helix::simulator::{AnyModeSimulator, Mode};
+use std::assert_matches;
 
 fn typed_two_lines() -> AnyModeSimulator {
     let mut sim = AnyModeSimulator::new(String::new());
@@ -47,10 +48,7 @@ fn writes_to_read_only_registers_fail_and_change_nothing() {
         };
         let error = sim.execute_command(command).unwrap_err();
 
-        assert!(
-            matches!(error, SimulatorError::ReadOnlyRegister { .. }),
-            "{command}: {error:?}"
-        );
+        assert_matches!(error, SimulatorError::ReadOnlyRegister { .. }, "{command}");
         let after = sim.display();
         assert_eq!(after.content(), content.as_str(), "{command}");
         assert_eq!(after.selection(), selection, "{command}");

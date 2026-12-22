@@ -4337,3 +4337,267 @@ language = "rs"
 keys = ["fc", ";", "mam"]
 probe = "selection"
 expected = "a (b @ d) e\n"
+
+[[case]]
+id = "angle_skips_a_thin_arrow"
+text = "fn f() {\n    let a: Box<dyn Fn(u8) -> u8> = b;\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let a: Box<dyn Fn(u8) -> u8 = b;\n}\n"
+
+[[case]]
+id = "angle_skips_a_fat_arrow"
+text = "fn f() {\n    match x { y if y<z => y }\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    match x { y if y<z => y \n}\n"
+
+[[case]]
+id = "angle_stops_at_a_semicolon"
+text = "fn f() {\n    let x = a<b;\n    let y = c> d;\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let x = a<b;\n    let y = c> d;\n\n"
+
+[[case]]
+id = "angle_stops_at_an_opening_brace"
+text = "fn f() {\n    f(a<b, { c> 1 });\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b, { c> 1 };\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_closing_brace"
+text = "fn f() {\n    let x = { y<z } > d;\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let x = { y<z  > d;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_pipe"
+text = "fn f() {\n    f(a<b || c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b || c, d> e;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_caret"
+text = "fn f() {\n    f(a<b ^ c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b ^ c, d> e;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_slash"
+text = "fn f() {\n    f(a<b / c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b / c, d> e;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_percent"
+text = "fn f() {\n    f(a<b % c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b % c, d> e;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_dot"
+text = "fn f() {\n    f(a<b.c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b.c, d> e;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_minus"
+text = "fn f() {\n    f(a<b - c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b - c, d> e;\n}\n"
+
+[[case]]
+id = "angle_stops_at_equals"
+text = "fn f() {\n    f(a<b, c == d, e> g);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b, c == d, e> g;\n}\n"
+
+[[case]]
+id = "angle_stops_at_not_equals"
+text = "fn f() {\n    f(a<b, c != d, e> g);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b, c != d, e> g;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_logical_and"
+text = "fn f() {\n    f(a<b && c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b && c, d> e;\n}\n"
+
+[[case]]
+id = "angle_keeps_a_double_reference"
+text = "fn f() {\n    let x: Foo<&&u8> = y;\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let x: Foo<&&u8 = y;\n}\n"
+
+[[case]]
+id = "angle_keeps_an_associated_type"
+text = "fn f() {\n    let x: Box<dyn Iterator<Item=u8>> = y;\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let x: Box<dyn Iterator<Item=u8> = y;\n}\n"
+
+[[case]]
+id = "angle_keeps_an_array_length"
+text = "fn f() {\n    let v: Foo<[u8; 4]> = x;\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let v: Foo<[u8; 4] = x;\n}\n"
+
+[[case]]
+id = "angle_does_not_cross_parentheses"
+text = "fn f() {\n    f((a<b), (c> d));\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f((a<b, (c> d));\n}\n"
+
+[[case]]
+id = "angle_does_not_close_deeper"
+text = "fn f() {\n    f(a<(b> c));\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<(b> c);\n}\n"
+
+[[case]]
+id = "angle_qualified_path_closes"
+text = "fn f() {\n    let x = <T as Tr>::f();\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let x = <T as Tr::f();\n}\n"
+
+[[case]]
+id = "angle_is_not_closed_before_a_word"
+text = "fn f() {\n    f(a<b, c>d);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b, c>d;\n}\n"
+
+[[case]]
+id = "angle_is_not_closed_before_equals"
+text = "fn f() {\n    f(a<b, c>=d);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b, c>=d;\n}\n"
+
+[[case]]
+id = "angle_rejected_drops_the_outer_one"
+text = "fn f() {\n    f(a<b<c>d, e> g);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b<c>d, e> g;\n}\n"
+
+[[case]]
+id = "angle_is_not_less_or_equal"
+text = "fn f() {\n    f(b<=c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(b<=c, d> e;\n}\n"
+
+[[case]]
+id = "angle_is_not_a_shift"
+text = "fn f() {\n    f(a<<b>::c> d);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<<b>::c> d;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_spaced_operator"
+text = "fn f() {\n    f(x<y, a < b, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(x<y, a < b, d> e;\n}\n"
+
+[[case]]
+id = "angle_list_over_lines"
+text = "fn f(x: Vec<\n    u8,\n>) {}\n"
+language = "rs"
+keys = ["f<", ";", "mm"]
+probe = "delete"
+expected = "fn f(x: Vec<\n    u8,\n) {}\n"
+
+[[case]]
+id = "match_index_name_in_markdown"
+text = "x[1]\n"
+language = "md"
+keys = ["mm"]
+probe = "delete"
+expected = "[1]\n"
+
+[[case]]
+id = "closest_inside_keeps_a_backward_range"
+text = "(abc) d\n"
+language = "rs"
+keys = ["fc", "Alt-;", "mim", ";"]
+probe = "delete"
+expected = "(bc) d\n"
+
+[[case]]
+id = "closest_around_keeps_a_backward_range"
+text = "(abc) d\n"
+language = "rs"
+keys = ["fc", "Alt-;", "mam", ";"]
+probe = "delete"
+expected = "abc) d\n"
+
+[[case]]
+id = "closest_ignores_a_python_string"
+text = "f(\")\", a)\n"
+language = "py"
+keys = ["fa", ";", "mim"]
+probe = "delete"
+expected = "f()\n"
+
+[[case]]
+id = "angle_unqualified_needs_a_path"
+text = "fn f() {\n    f(a <b, c> d);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a <b, c> d;\n}\n"
+
+[[case]]
+id = "quote_does_not_pair_over_lines"
+text = "fn f() {\n    /* it's\n    'b' */\n}\n"
+language = "rs"
+keys = ["j", "j", "fb", ";", "mam"]
+probe = "delete"
+expected = "fn f() {\n    /* it's\n     */\n}\n"

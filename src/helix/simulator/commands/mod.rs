@@ -426,6 +426,7 @@ pub(super) fn run_insert(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::helix::Language;
     use std::assert_matches;
 
     /// Parse and run `cmd` against a Normal-mode simulator, without counts.
@@ -579,14 +580,15 @@ mod tests {
         /// Counted pair lookups and `mm` never fail except for a missing pair.
         #[test]
         fn counted_match_commands_only_miss_pairs(
-            text in "[ab()\\[\\]{}<>\"' \n]{0,24}",
+            text in "[ab()\\[\\]{}<>\"'`/*#=;:.|& \n-]{0,24}",
+            language in proptest::sample::select(vec![Language::Rs, Language::Py, Language::Md]),
             moves in 0usize..24,
             count in 1usize..=999,
             command in proptest::sample::select(vec![
                 "mi(", "ma\"", "mip", "map", "mim", "mam", "md(", "md\"", "mdm", "mr([", "mrm{", "mm",
             ]),
         ) {
-            let mut sim = AnyModeSimulator::new(text);
+            let mut sim = AnyModeSimulator::new(text).with_language(language);
             for _ in 0..moves {
                 sim.execute_command("l").unwrap();
             }

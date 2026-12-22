@@ -2,12 +2,18 @@
 //! and state the golden table cannot express.
 
 use crate::grammar::commands::*;
+use crate::helix::normal_command::NormalCommand;
+use crate::helix::simulator::commands::movement;
 use crate::helix::simulator::{
     AnyModeSimulator, HelixSimulator, InsertEntryCommand, NormalMode, SimulatorError,
 };
 use crate::helix::{Language, Register};
+use crate::ids::CommandId;
 use helix_core::{Range, Selection};
+use std::assert_matches;
 use std::num::NonZeroUsize;
+
+type Motion = fn(&mut HelixSimulator, usize) -> Result<(), SimulatorError>;
 
 fn prepared(text: &str, keys: &[&str]) -> AnyModeSimulator {
     let mut sim = AnyModeSimulator::new(text.to_string()).with_language(Language::Rs);
@@ -61,7 +67,7 @@ fn counted_change_past_the_cursor_limit_changes_nothing() {
     let text = "a\nb\n".repeat(11);
     let mut sim = prepared(&text, &["%", "s a\\n"]);
     let error = sim.execute_command("999c").unwrap_err();
-    assert!(matches!(error, SimulatorError::TooManyCursors { .. }));
+    assert_matches!(error, SimulatorError::TooManyCursors { .. });
     assert_eq!(sim.display().content(), text);
 }
 
@@ -84,7 +90,7 @@ fn refused_counted_change_writes_no_register_and_keeps_the_selection() {
         sim.selection = Selection::new(points.clone().into(), 0);
         let failed = sim.begin_insert(entry).err().unwrap();
         let (sim, error) = *failed;
-        assert!(matches!(error, SimulatorError::TooManyCursors { .. }));
+        assert_matches!(error, SimulatorError::TooManyCursors { .. });
         assert_eq!(sim.selection.ranges(), points, "{entry:?}");
         for target in [Register::Unnamed, register] {
             assert_eq!(sim.registers.get_values(target), None, "{entry:?}");
@@ -98,7 +104,7 @@ fn counted_change_past_the_size_cap_changes_nothing() {
     let text = format!("{}x\ny\n", " ".repeat(2000));
     let mut sim = prepared(&text, &["j", "x"]);
     let error = sim.execute_command("999c").unwrap_err();
-    assert!(matches!(error, SimulatorError::DocumentTooLarge { .. }));
+    assert_matches!(error, SimulatorError::DocumentTooLarge { .. });
     assert_eq!(sim.display().content(), text);
     sim.execute_command(CMD_UNDO).unwrap();
     assert_eq!(sim.display().content(), text, "no history entry was left");
@@ -345,5 +351,56 @@ fn match_in_markdown_follows_the_siblings_of_the_cursor() {
             sim.execute_command(key).unwrap();
         }
         assert_eq!(sim.display().content(), expected, "`mm` on {text:?}");
+    }
+}
+
+#[test]
+fn point_cursor_a_word_motion_does_not_move_stays_a_point() {
+    for (name, motion) in [
+        ("w", movement::move_next_word_start as Motion),
+        ("e", movement::move_next_word_end),
+        ("W", movement::move_next_long_word_start),
+        ("E", movement::move_next_long_word_end),
+    ] {
+        let mut sim = HelixSimulator::<NormalMode>::new("ab".to_string());
+        sim.selection = Selection::point(2);
+        motion(&mut sim, 1).unwrap();
+        assert_eq!(sim.selection, Selection::point(2), "`{name}`");
+    }
+}
+
+#[test]
+fn recorded_counted_change_replays_its_count() {
+    let sim = prepared(
+        "a\nb\n",
+        &[
+            "Q", "x", "2c", "@", CMD_ESCAPE, "Q", ",", "ge", "q", CMD_ESCAPE,
+        ],
+    );
+    assert_eq!(sim.display().content(), "@\n@\n@\n@\n");
+}
+
+#[test]
+fn count_is_no_insert_entry_for_commands_that_take_none() {
+    for command in ["3i", "2a", "2I", "2A"] {
+        assert_eq!(InsertEntryCommand::parse(command), None, "`{command}`");
+    }
+}
+
+/// Card ids and the quest form keep the pair a surround or object command names.
+#[test]
+fn match_command_ids_keep_the_argument() {
+    for (typed, id) in [
+        ("md(", "md("),
+        ("2mr([", "mr(["),
+        ("ms{", "ms{"),
+        ("3mi(", "mi("),
+        ("ma|", "ma|"),
+    ] {
+        let command = NormalCommand::parse(typed).unwrap();
+        let card = command.command_id().map(CommandId::into_string);
+        assert_eq!(card.as_deref(), Some(id), "`{typed}`");
+        let used = command.uncounted().normalized().unwrap();
+        assert_eq!(used.as_str(), id, "`{typed}`");
     }
 }

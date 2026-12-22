@@ -7,7 +7,7 @@ mod common;
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use common::{app, clock, delete_scenario, scenario, start_first, type_keys, update};
+use common::{app, clock, delete_scenario, start_first, type_keys, update};
 use helix_trainer::config::{ConfigStorage, QuestLoader};
 use helix_trainer::gamification::{
     ProfileStorage, Progress, Quest, QuestDifficulty, QuestType, UserProfile,
@@ -27,14 +27,14 @@ fn test_667_profile_with_a_byte_order_mark_loads() {
     let dir = TempDir::new().expect("temp dir");
     let path = dir.path().join("profile.json");
     let mut profile = serde_json::to_value(UserProfile::new()).expect("serialize");
-    profile["total_scenarios_completed"] = 7.into();
+    profile["scenarios_completed"] = 7.into();
     let text = format!("{BOM}{}", json!({ "profile": profile }));
     std::fs::write(&path, text).expect("write profile");
 
     let loaded = ProfileStorage::with_path(&path).load();
 
     let loaded = serde_json::to_value(loaded.expect("profile loads")).expect("serialize");
-    assert_eq!(loaded["total_scenarios_completed"], 7);
+    assert_eq!(loaded["scenarios_completed"], 7);
 }
 
 #[test]
@@ -133,13 +133,10 @@ fn test_637_results_notice_uses_the_quest_description() {
         .expect("quest templates");
     let quest = templates
         .iter()
+        .find(|t| t.id.as_str() == "scenario_1_easy")
         .map(Quest::from)
-        .find(|q| matches!(q.quest_type(), QuestType::SpeedRun { .. }))
-        .expect("a speed run template");
-    let QuestType::SpeedRun { scenario_id, .. } = quest.quest_type() else {
-        unreachable!("filtered above");
-    };
-    let task = scenario(scenario_id.as_str(), "ab", (0, 0), "b", (0, 0));
+        .expect("the one-scenario template");
+    let task = delete_scenario("accept_notice");
     let expected = text::quest_description(&quest);
     let mut state = app(vec![task], only_quest(quest, clock.now()), clock);
     start_first(&mut state);

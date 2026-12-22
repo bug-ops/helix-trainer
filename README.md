@@ -188,7 +188,7 @@ Mode Selection
 
 ### Your practice log
 
-Besides your profile, the trainer keeps `review_log.jsonl` next to `profile.json` in its config directory. Each practice attempt adds one line with the command id, the time (to the second) and the rating, nothing else. The file stays on your machine and is never sent anywhere. It stops growing at 4 MiB, and you can delete it at any time.
+Besides your profile, the trainer keeps `review_log.jsonl` next to `profile.json` in its config directory. Each practice attempt adds one line with the command id, the time (to the second) and the rating. Surround and text object ids include the character you named (the `(` in `mi(`), but text you type in Insert mode or at a prompt is not stored. The file stays on your machine and is never sent anywhere. It stops growing at 4 MiB, and you can delete it at any time.
 
 ## Commands supported
 

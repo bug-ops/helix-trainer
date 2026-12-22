@@ -4001,3 +4001,163 @@ language = "rs"
 keys = ["v", "l", "l", "*", "Escape", "\"/P"]
 probe = "selection"
 expected = "@a.b x\n"
+
+[[case]]
+id = "rotate_primary_forward"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", ")", ","]
+probe = "selection"
+expected = "a1 @2 a3\n"
+
+[[case]]
+id = "rotate_primary_backward"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", "(", ","]
+probe = "selection"
+expected = "a1 a2 @3\n"
+
+[[case]]
+id = "rotate_primary_forward_counted"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", "2)", ","]
+probe = "selection"
+expected = "a1 a2 @3\n"
+
+[[case]]
+id = "rotate_primary_backward_counted"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", "2(", ","]
+probe = "selection"
+expected = "a1 @2 a3\n"
+
+[[case]]
+id = "goto_modification_after_insert"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "i", "XY", "Escape", "gg", "g."]
+probe = "selection"
+expected = "abc\nXY@ef\nghi\n"
+
+[[case]]
+id = "goto_modification_after_append"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "a", "XY", "Escape", "gg", "g."]
+probe = "selection"
+expected = "abc\ndXY@f\nghi\n"
+
+[[case]]
+id = "goto_modification_after_open"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["o", "XY", "Escape", "gg", "g."]
+probe = "selection"
+expected = "abc\nXY@def\nghi\n"
+
+[[case]]
+id = "goto_modification_after_change"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "x", "c", "XY", "Escape", "gg", "g."]
+probe = "selection"
+expected = "abc\nXY\n@hi\n"
+
+[[case]]
+id = "goto_modification_after_delete"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "l", "d", "gg", "g."]
+probe = "selection"
+expected = "abc\nd@\nghi\n"
+
+[[case]]
+id = "goto_modification_after_paste"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["y", "j", "p", "gg", "g."]
+probe = "selection"
+expected = "abc\nda@f\nghi\n"
+
+[[case]]
+id = "goto_modification_after_undo"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "i", "X", "Escape", "j", "i", "Y", "Escape", "u", "gg", "g."]
+probe = "selection"
+expected = "abc\nX@ef\nghi\n"
+
+[[case]]
+id = "goto_modification_after_redo"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "i", "X", "Escape", "u", "U", "gg", "g."]
+probe = "selection"
+expected = "abc\nX@ef\nghi\n"
+
+[[case]]
+id = "goto_modification_without_history"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "l", "g."]
+probe = "selection"
+expected = "abc\nd@f\nghi\n"
+
+[[case]]
+id = "goto_modification_after_undoing_everything"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "d", "u", "gg", "g."]
+probe = "selection"
+expected = "@bc\ndef\nghi\n"
+
+[[case]]
+id = "goto_modification_extends_in_select_mode"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "j", "d", "gg", "v", "g."]
+probe = "selection"
+expected = "@i\n"
+
+[[case]]
+id = "goto_modification_with_many_cursors"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", ")", "d", "gg", "g."]
+probe = "selection"
+expected = "1 @ 3\n"
+
+[[case]]
+id = "goto_modification_after_backspaced_insert"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "d", "j", "i", "X", "Backspace", "Escape", "gg", "g."]
+probe = "selection"
+expected = "abc\n@f\nghi\n"
+
+[[case]]
+id = "scenario_rotate_forward"
+text = "foo bar foo baz foo\n"
+language = "rs"
+keys = ["%", "s foo", ")", "Alt-,"]
+probe = "selection"
+expected = "@ bar foo baz @\n"
+
+[[case]]
+id = "scenario_rotate_backward"
+text = "foo bar foo baz foo\n"
+language = "rs"
+keys = ["%", "s foo", "(", "Alt-,"]
+probe = "selection"
+expected = "@ bar @ baz foo\n"
+
+[[case]]
+id = "scenario_goto_modification"
+text = "fn main() {\n    let total = TODO;\n    println!(\"{total}\");\n}\nconst LIMIT: u32 = 100;\n"
+language = "rs"
+keys = ["j", "fT", "miw", "d", "ge", "f1", "miw", "y", "g.", "P"]
+probe = "selection"
+expected = "fn main() {\n    let total = @;\n    println!(\"{total}\");\n}\nconst LIMIT: u32 = 100;\n"

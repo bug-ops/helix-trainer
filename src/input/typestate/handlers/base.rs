@@ -5,7 +5,9 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::grammar::commands::CMD_ESCAPE;
+use crate::grammar::commands::{
+    CMD_ESCAPE, CMD_ROTATE_SELECTIONS_BACKWARD, CMD_ROTATE_SELECTIONS_FORWARD,
+};
 use crate::helix::normal_command::{MacroOp, NormalCommand, PromptKind};
 use crate::helix::register::Register;
 
@@ -88,6 +90,9 @@ fn plain_key(code: KeyCode, modifiers: KeyModifiers) -> HandlerResult {
             register: Register::MACRO,
             count: None,
         })),
+
+        KeyCode::Char('(') => execute_key(CMD_ROTATE_SELECTIONS_BACKWARD),
+        KeyCode::Char(')') => execute_key(CMD_ROTATE_SELECTIONS_FORWARD),
 
         // Count prefix - digits 1-9 start a count
         KeyCode::Char(c) if let Some(count) = count_from_digit(c) => {

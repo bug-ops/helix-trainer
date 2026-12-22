@@ -328,6 +328,7 @@ impl<M: EditorMode> HelixSimulator<M> {
                 || HistoryEntry {
                     doc: self.doc.clone(),
                     selection: self.selection.clone(),
+                    edit_end: undo::edit_end(transaction.changes(), self.selection.primary()),
                 },
             );
             if let Some(entry_changes) = &mut self.entry_changes {

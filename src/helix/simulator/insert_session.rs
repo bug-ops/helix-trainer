@@ -8,7 +8,7 @@
 //! [`InsertEntryCommand`], so an unclosed boundary cannot exist.
 
 use super::composed_changes::ComposedChanges;
-use super::undo::HistoryEntry;
+use super::undo::{HistoryEntry, edit_end};
 use crate::grammar::commands::{
     CMD_APPEND, CMD_APPEND_LINE_END, CMD_CHANGE, CMD_CHANGE_SELECTION_NOYANK, CMD_INSERT,
     CMD_INSERT_LINE_START, CMD_OPEN_ABOVE, CMD_OPEN_BELOW, CMD_SELECT_REGISTER,
@@ -28,6 +28,7 @@ use std::num::NonZeroUsize;
 /// ```
 /// use helix_trainer::helix::Register;
 /// use helix_trainer::helix::simulator::InsertEntryCommand;
+/// use std::assert_matches;
 ///
 /// assert_eq!(
 ///     InsertEntryCommand::parse("o"),
@@ -41,10 +42,10 @@ use std::num::NonZeroUsize;
 ///     InsertEntryCommand::parse("\"a2c").map(InsertEntryCommand::command),
 ///     Some("\"a2c".to_string())
 /// );
-/// assert!(matches!(
+/// assert_matches!(
 ///     InsertEntryCommand::parse("\"ac"),
 ///     Some(InsertEntryCommand::Change { register, .. }) if register == Register::from('a')
-/// ));
+/// );
 /// assert_eq!(InsertEntryCommand::parse("d"), None);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,10 +249,19 @@ pub struct InsertSession {
     saved_redo: Vec<HistoryEntry>,
     change: SessionChange,
     entry: InsertEntry,
+    /// Boxed to keep the Insert-mode simulator from outgrowing the Normal one.
+    changes: Box<SessionChanges>,
+}
+
+/// What the session has done to the document so far.
+#[derive(Clone, Debug)]
+struct SessionChanges {
     /// Every change of the session, the entering command's edit included,
     /// composed into one: what Helix inspects to strip an unused indent.
-    /// Boxed to keep the Insert-mode simulator from outgrowing the Normal one.
-    changes: Box<ComposedChanges>,
+    composed: ComposedChanges,
+    /// The primary range at the first change [`InsertSession::on_change`] saw;
+    /// unset when the entry command's own edit came first.
+    first_primary: Option<Range>,
 }
 
 impl InsertSession {
@@ -267,7 +277,10 @@ impl InsertSession {
             saved_redo,
             change,
             entry,
-            changes: Box::new(changes),
+            changes: Box::new(SessionChanges {
+                composed: changes,
+                first_primary: None,
+            }),
         }
     }
 
@@ -277,6 +290,7 @@ impl InsertSession {
     pub(super) fn on_change(&mut self, changes: &ChangeSet, before: impl FnOnce() -> HistoryEntry) {
         if let SessionChange::Pristine(entry) = &self.change {
             let mut before = before();
+            self.changes.first_primary = Some(before.selection.primary());
             if before.selection == entry.cursor {
                 before.selection = entry.restore.clone();
             }
@@ -294,7 +308,7 @@ impl InsertSession {
                 *range = range.map(changes);
             }
         }
-        self.changes.push(changes.clone());
+        self.changes.composed.push(changes.clone());
     }
 
     /// Forget what the entry command selected after the cursors moved: Helix
@@ -321,7 +335,7 @@ impl InsertSession {
     /// `line_end`: Helix's `inserted_a_new_blank_line`, whose result decides
     /// if `Escape` strips the auto-indent.
     pub(super) fn inserted_a_new_blank_line(&self, cursor: usize, line_end: usize) -> bool {
-        let composed = self.changes.composed();
+        let composed = self.changes.composed.composed();
         let [
             Operation::Retain(moved),
             Operation::Insert(inserted),
@@ -347,7 +361,14 @@ impl InsertSession {
         let saved_redo = std::mem::take(&mut self.saved_redo);
         match &self.change {
             SessionChange::Changed { before } if before.doc != *doc => {
-                history.push(before.clone());
+                let primary = self
+                    .changes
+                    .first_primary
+                    .unwrap_or_else(|| before.selection.primary());
+                history.push(HistoryEntry {
+                    edit_end: edit_end(&self.changes.composed.composed(), primary),
+                    ..before.clone()
+                });
                 redo_stack.clear();
             }
             _ => *redo_stack = saved_redo,

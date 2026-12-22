@@ -5,8 +5,8 @@
 use crossterm::event::{KeyCode, KeyEvent};
 
 use crate::grammar::commands::{
-    CMD_GOTO_FILE_START, CMD_GOTO_FIRST_NONWHITESPACE, CMD_GOTO_LAST_LINE, CMD_GOTO_LINE_END,
-    CMD_GOTO_LINE_START,
+    CMD_GOTO_FILE_START, CMD_GOTO_FIRST_NONWHITESPACE, CMD_GOTO_LAST_LINE,
+    CMD_GOTO_LAST_MODIFICATION, CMD_GOTO_LINE_END, CMD_GOTO_LINE_START,
 };
 
 use super::count::apply_count;
@@ -33,6 +33,8 @@ impl InputHandler<GotoPending> for KeyHandler {
             KeyCode::Char('s') => execute_registered(CMD_GOTO_FIRST_NONWHITESPACE),
             // 'ge' - goto last line
             KeyCode::Char('e') => execute_registered(CMD_GOTO_LAST_LINE),
+            // 'g.' - goto last modification
+            KeyCode::Char('.') => execute_registered(CMD_GOTO_LAST_MODIFICATION),
             // Escape - cancel
             KeyCode::Esc => HandlerResult::Cancel,
             // Invalid second key - cancel

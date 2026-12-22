@@ -510,6 +510,35 @@ pub fn keep_primary_selection<M: EditorMode>(
     Ok(())
 }
 
+/// Make the previous selection the primary one (`(` command)
+///
+/// # Errors
+///
+/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
+/// with the fallible commands that share the registry's function type.
+pub fn rotate_selections_backward<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+) -> Result<(), SimulatorError> {
+    let previous = sim.selection.primary_index() + sim.selection.len() - 1;
+    sim.selection
+        .set_primary_index(previous % sim.selection.len());
+    Ok(())
+}
+
+/// Make the next selection the primary one (`)` command)
+///
+/// # Errors
+///
+/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
+/// with the fallible commands that share the registry's function type.
+pub fn rotate_selections_forward<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+) -> Result<(), SimulatorError> {
+    let next = sim.selection.primary_index() + 1;
+    sim.selection.set_primary_index(next % sim.selection.len());
+    Ok(())
+}
+
 /// Remove the primary selection (`Alt-,` command)
 ///
 /// Like Helix, a lone selection is never removed: the editor must always

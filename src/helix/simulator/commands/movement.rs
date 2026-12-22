@@ -455,6 +455,31 @@ pub fn goto_first_nonwhitespace<M: EditorMode>(
     Ok(())
 }
 
+/// Go to where the last change ended (Helix `g.`, `goto_last_modification`)
+///
+/// The change is the one that made the current state, so after an undo it is
+/// the one before. Extends the selection in Select mode. Without a change to go
+/// to, nothing happens.
+///
+/// # Errors
+///
+/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
+/// with the fallible commands that share the registry's function type.
+pub fn goto_last_modification<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+) -> Result<(), SimulatorError> {
+    let Some(at) = sim.history.last().and_then(|entry| entry.edit_end) else {
+        return Ok(());
+    };
+    let text = sim.doc.slice(..);
+    let extend = sim.select_mode;
+    sim.selection = sim
+        .selection
+        .clone()
+        .transform(|range| range.put_cursor(text, at, extend));
+    Ok(())
+}
+
 /// Go to last line of document (Helix 'ge' command)
 ///
 /// # Errors

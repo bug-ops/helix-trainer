@@ -131,6 +131,12 @@ pub(crate) const CMD_REMOVE_PRIMARY_SELECTION: &str = "Alt-,";
 /// Toggle Select mode. Key: `v`.
 pub(crate) const CMD_SELECT_MODE: &str = "v";
 
+// Primary selection rotation
+/// Make the previous selection the primary one. Key: `(`.
+pub(crate) const CMD_ROTATE_SELECTIONS_BACKWARD: &str = "(";
+/// Make the next selection the primary one. Key: `)`.
+pub(crate) const CMD_ROTATE_SELECTIONS_FORWARD: &str = ")";
+
 // Flip selection direction
 /// Swap the anchor and head of each selection. Key: `Alt-;`.
 pub(crate) const CMD_FLIP_SELECTIONS: &str = "Alt-;";
@@ -164,6 +170,8 @@ pub(crate) const CMD_GOTO_LINE_END: &str = "gl";
 pub(crate) const CMD_GOTO_FIRST_NONWHITESPACE: &str = "gs";
 /// Jump to the last line of the file. Key: `ge`.
 pub(crate) const CMD_GOTO_LAST_LINE: &str = "ge";
+/// Jump to where the last change ended. Key: `g.`.
+pub(crate) const CMD_GOTO_LAST_MODIFICATION: &str = "g.";
 /// Jump to the line given by the count prefix. Key: `G`.
 pub(crate) const CMD_GOTO_LINE: &str = "G";
 

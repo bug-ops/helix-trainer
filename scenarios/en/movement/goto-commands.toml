@@ -1,5 +1,5 @@
 # Goto Commands
-# Scenarios for g-prefixed goto commands (gh, gl, gs, ge)
+# Scenarios for g-prefixed goto commands (gh, gl, gs, ge, g.)
 
 [[scenarios]]
 id = "goto_line_start_001"
@@ -233,3 +233,44 @@ category = "movement"
 difficulty = "intermediate"
 tags = ["goto", "line", "count", "navigation"]
 commands_taught = ["G"]
+
+[[scenarios]]
+id = "goto_last_modification_001"
+name = "Return to the last change"
+description = "Use 'g.' to come back to the placeholder after copying its value"
+
+hints = [
+    "Delete the placeholder first, so it is the last change",
+    "After copying the number at the end of the file, 'g.' goes back to where you changed",
+]
+
+[scenarios.setup]
+file_content = """fn main() {
+    let total = TODO;
+    println!("{total}");
+}
+const LIMIT: u32 = 100;"""
+selection = [1, 16, 1, 20]
+
+[scenarios.target]
+file_content = """fn main() {
+    let total = 100;
+    println!("{total}");
+}
+const LIMIT: u32 = 100;"""
+selection = [1, 16, 1, 19]
+
+[scenarios.solution]
+commands = ["d", "ge", "f1", "miw", "y", "g.", "P"]
+description = "Delete 'TODO', copy '100' from the last line, then 'g.' returns to the change and 'P' pastes there"
+
+[scenarios.scoring]
+optimal_count = 7
+max_points = 100
+tolerance = 0
+
+[scenarios.metadata]
+category = "movement"
+difficulty = "advanced"
+tags = ["goto", "last-modification", "yank"]
+commands_taught = ["g."]

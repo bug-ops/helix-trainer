@@ -7,7 +7,7 @@
 
 use super::{HelixSimulator, NormalMode};
 use crate::helix::error::SimulatorError;
-use helix_core::{Rope, Selection};
+use helix_core::{Assoc, ChangeSet, Range, Rope, Selection};
 
 /// A document state paired with the selection that went with it.
 ///
@@ -17,6 +17,19 @@ use helix_core::{Rope, Selection};
 pub struct HistoryEntry {
     pub(super) doc: Rope,
     pub(super) selection: Selection,
+    /// Where `g.` goes while the change made from this state is the last one;
+    /// it belongs to that change, so undo and redo carry it along.
+    pub(super) edit_end: Option<usize>,
+}
+
+/// The position Helix's `History::last_edit_pos` gives for `changes`: the end
+/// of the change under `primary`, else of the first one.
+pub(super) fn edit_end(changes: &ChangeSet, primary: Range) -> Option<usize> {
+    let (_, to, _) = changes
+        .changes_iter()
+        .find(|&(from, to, _)| Range::new(from, to).overlaps(&primary))
+        .or_else(|| changes.changes_iter().next())?;
+    Some(changes.map_pos(to, Assoc::After))
 }
 
 impl HelixSimulator<NormalMode> {
@@ -26,6 +39,7 @@ impl HelixSimulator<NormalMode> {
         HistoryEntry {
             doc: std::mem::replace(&mut self.doc, entry.doc),
             selection: std::mem::replace(&mut self.selection, entry.selection),
+            edit_end: entry.edit_end,
         }
     }
 

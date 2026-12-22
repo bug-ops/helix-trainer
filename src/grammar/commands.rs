@@ -351,6 +351,27 @@ pub fn normalize_command_id(cmd: &str) -> std::borrow::Cow<'_, str> {
     Cow::Borrowed(cmd)
 }
 
+/// The commands whose key is followed by characters, with how many.
+const CHARACTER_ARGUMENT_COMMANDS: [(&str, usize); 4] = [
+    (CMD_REPLACE, 1),
+    (CMD_SURROUND_ADD_PREFIX, 1),
+    (CMD_SURROUND_DELETE_PREFIX, 1),
+    (CMD_SURROUND_REPLACE_PREFIX, 2),
+];
+
+/// The key of the character-argument command that `command` spells with all of
+/// its arguments (`rx` is `r`, `mr([` is `mr`), or `None` for any other command.
+pub(crate) fn argument_command(command: &str) -> Option<&'static str> {
+    CHARACTER_ARGUMENT_COMMANDS
+        .into_iter()
+        .find(|(key, arguments)| {
+            command
+                .strip_prefix(key)
+                .is_some_and(|rest| rest.chars().count() == *arguments)
+        })
+        .map(|(key, _)| key)
+}
+
 /// The base command a practice quest counts: without the count, the register prefix
 /// and the character arguments of surround and replace, so one quest covers every form.
 ///
@@ -360,23 +381,22 @@ pub(crate) fn practised_skill(command: &str) -> &str {
     let base = uncounted
         .strip_prefix(CMD_SELECT_REGISTER)
         .unwrap_or(uncounted);
-    [
-        (CMD_REPLACE, 1),
-        (CMD_SURROUND_ADD_PREFIX, 1),
-        (CMD_SURROUND_DELETE_PREFIX, 1),
-        (CMD_SURROUND_REPLACE_PREFIX, 2),
-    ]
-    .into_iter()
-    .find(|(prefix, arguments)| {
-        base.strip_prefix(prefix)
-            .is_some_and(|rest| rest.chars().count() == *arguments)
-    })
-    .map_or(base, |(skill, _)| skill)
+    argument_command(base).unwrap_or(base)
 }
 
 #[cfg(test)]
 mod normalize_command_id_tests {
     use super::*;
+
+    #[test]
+    fn argument_commands_need_exactly_their_arguments() {
+        for (typed, key) in [("rx", "r"), ("ms(", "ms"), ("md(", "md"), ("mr([", "mr")] {
+            assert_eq!(argument_command(typed), Some(key), "{typed}");
+        }
+        for typed in ["r", "ms", "mr(", "mm", "mi(", "\"ay"] {
+            assert_eq!(argument_command(typed), None, "{typed}");
+        }
+    }
 
     #[test]
     fn register_op_normalizes_to_bare_op() {

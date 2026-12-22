@@ -10,7 +10,7 @@ use crate::grammar::commands::{
     CMD_MOVE_LEFT, CMD_MOVE_LONG_WORD_BACKWARD, CMD_MOVE_LONG_WORD_END, CMD_MOVE_LONG_WORD_FORWARD,
     CMD_MOVE_RIGHT, CMD_MOVE_UP, CMD_MOVE_WORD_BACKWARD, CMD_MOVE_WORD_END, CMD_MOVE_WORD_FORWARD,
     CMD_PASTE_AFTER, CMD_PASTE_BEFORE, CMD_REPLACE_WITH_YANKED, CMD_SWITCH_CASE,
-    CMD_SWITCH_CASE_ALT, CMD_SWITCH_TO_UPPERCASE, CMD_TOGGLE_COMMENTS, CMD_YANK,
+    CMD_SWITCH_CASE_ALT, CMD_SWITCH_TO_UPPERCASE, CMD_TOGGLE_COMMENTS, CMD_YANK, argument_command,
 };
 use crate::helix::error::SimulatorError;
 use crate::helix::normal_command::NormalCommand;
@@ -158,17 +158,5 @@ fn leaves_select_mode(base: &str) -> bool {
             | "\"p"
             | "\"P"
             | "\"R"
-    ) || is_replace_char(base)
-        || is_surround_command(base)
-}
-
-fn is_replace_char(base: &str) -> bool {
-    base.starts_with('r') && base.chars().count() == 2
-}
-
-fn is_surround_command(base: &str) -> bool {
-    ["ms", "md", "mr"].iter().any(|prefix| {
-        base.strip_prefix(prefix)
-            .is_some_and(|rest| !rest.is_empty())
-    })
+    ) || argument_command(base).is_some()
 }

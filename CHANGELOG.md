@@ -33,10 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking**: the streak gap is counted from the last streak day, so launches alone no longer keep a streak; an already stale streak breaks or uses a freeze on the first launch after upgrade (#PR)
-- **Breaking**: `SurroundOp`, `NormalCommand::TextObject`, `InputState` match-mode variants and the text object and surround functions carry a count; `LanguageRules` gains `block_comment_tokens` and `SimulatorError` two variants; `MiniGameSession::unfinished_scenario` is `None` after a timeout or the last life (#PR)
-- An arcade scenario that times out with lives left counts as a failed review (#PR)
-- The `Specialist` achievement requires all practiced commands of one category (at least two) to be mastered (#PR)
+- **Breaking**: the streak gap is counted from the last streak day, so launches alone no longer keep a streak; an already stale streak breaks or uses a freeze on the first launch after upgrade (#768)
+- **Breaking**: `SurroundOp`, `NormalCommand::TextObject`, `InputState` match-mode variants and the text object and surround functions carry a count; `LanguageRules` gains `block_comment_tokens` and `SimulatorError` two variants; `MiniGameSession::unfinished_scenario` is `None` after a timeout or the last life (#768)
+- An arcade scenario that times out with lives left counts as a failed review (#768)
+- The `Specialist` achievement requires all practiced commands of one category (at least two) to be mastered (#768)
 - **Breaking**: `chrono` is replaced by `jiff`; public instants are `time::Timestamp`, `profile.json` is unchanged (#744)
 - **Breaking**: a cursor target completes only with a one-character selection on the block cursor; six scenarios now use selection targets (#744)
 - **Breaking**: arcade and training completions share one record (scenario history, mastery, FSRS); arcade play affects training XP (#744)
@@ -135,13 +135,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A count before `mi`, `ma`, `md` and `mr` is honored, and `md`/`mr` report a missing pair (#PR)
-- `mm` inside a pair jumps to its closing bracket (#PR)
-- `_` trims every selection, line breaks included, like Helix (#PR)
-- `x` on an empty line extends to the next line, like Helix (#PR)
-- `Ctrl-c` uses block comments in Markdown and uncomments them in Rust (#PR)
-- `c` on an empty line keeps the indentation (#PR)
-- Failure notifications are titled "Error" instead of "Info" (#PR)
+- A count before `mi`, `ma`, `md` and `mr` is honored, and `md`/`mr` report a missing pair (#768)
+- `mm` inside a pair jumps to its closing bracket (#768)
+- `_` trims every selection, line breaks included, like Helix (#768)
+- `x` on an empty line extends to the next line, like Helix (#768)
+- `Ctrl-c` uses block comments in Markdown and uncomments them in Rust (#768)
+- `c` on an empty line keeps the indentation (#768)
+- Failure notifications are titled "Error" instead of "Info" (#768)
 - Daily Challenge ends after the last scenario instead of draining lives (#744)
 - The daily streak and first-of-day bonus follow the local player day in a long-running session (#744)
 - Scenario history keeps recording after 100 attempts (#744)

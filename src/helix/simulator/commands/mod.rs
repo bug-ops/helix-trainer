@@ -303,10 +303,14 @@ fn run_normal(
             // recorded - a training tool producing a macro that doesn't match
             // what the user watched happen on screen. See `macro_recorder.rs`
             // module docs.
+            if normal_sim.is_recording_macro() {
+                return (Ok(()), AnyModeSimulator::Normal(normal_sim));
+            }
+            // Checked once for the whole key press, so a refusal changes nothing.
+            if let Err(error) = normal_sim.macro_recorder.check_replay_budget(*count) {
+                return (Err(error), AnyModeSimulator::Normal(normal_sim));
+            }
             return on_any_mode(normal_sim, |sim| {
-                if sim.is_recording_macro() {
-                    return Ok(());
-                }
                 repeat_times(*count, || sim.execute_macro_replay())
             });
         }

@@ -46,7 +46,16 @@
 //! - TODO(#620): unifying `.`-repeat's recorder with this one - see "Relationship
 //!   to `.`-repeat" above; not attempted here.
 
+use std::num::NonZeroUsize;
+
 use super::RecordedAction;
+use super::error::SimulatorError;
+
+/// Most recorded actions one `q` key press may run, its count included
+///
+/// Replay runs on the UI thread, so a counted replay of a long macro would
+/// freeze it.
+pub(crate) const MAX_REPLAY_OPERATIONS: usize = 10_000;
 
 /// Maximum macro-replay recursion depth
 ///
@@ -124,6 +133,23 @@ impl MacroRecorder {
         &self.stored
     }
 
+    /// Refuse a replay of `count` repetitions that is over [`MAX_REPLAY_OPERATIONS`].
+    ///
+    /// The stored actions are already expanded (a `.` or a counted command is
+    /// recorded as what it ran), so the whole cost is known before any runs.
+    pub(crate) fn check_replay_budget(
+        &self,
+        count: Option<NonZeroUsize>,
+    ) -> Result<(), SimulatorError> {
+        let repetitions = count.map_or(1, NonZeroUsize::get);
+        if self.stored.len().saturating_mul(repetitions) > MAX_REPLAY_OPERATIONS {
+            return Err(SimulatorError::ReplayBudgetExceeded {
+                max: MAX_REPLAY_OPERATIONS,
+            });
+        }
+        Ok(())
+    }
+
     /// Attempt to begin a replay.
     ///
     /// Returns `false` (and changes nothing) if there is nothing stored, a
@@ -191,6 +217,29 @@ mod tests {
         recorder.toggle(); // start
         recorder.toggle(); // stop, nothing was recorded before start
         assert!(recorder.stored().is_empty());
+    }
+
+    #[test]
+    fn the_replay_budget_counts_every_repetition() {
+        let mut recorder = MacroRecorder::new();
+        recorder.toggle();
+        for _ in 0..100 {
+            recorder.record(|| typed("h"));
+        }
+        recorder.toggle();
+
+        assert_eq!(recorder.check_replay_budget(NonZeroUsize::new(100)), Ok(()));
+        assert_eq!(
+            recorder.check_replay_budget(NonZeroUsize::new(101)),
+            Err(SimulatorError::ReplayBudgetExceeded {
+                max: MAX_REPLAY_OPERATIONS
+            })
+        );
+        assert!(
+            recorder
+                .check_replay_budget(Some(NonZeroUsize::MAX))
+                .is_err()
+        );
     }
 
     #[test]

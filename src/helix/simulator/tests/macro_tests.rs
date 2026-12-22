@@ -6,6 +6,7 @@
 //! struct-literal sites: a macro spanning an insert excursion.
 
 use crate::grammar::commands::*;
+use crate::helix::error::SimulatorError;
 use crate::helix::simulator::AnyModeSimulator;
 
 #[test]
@@ -222,4 +223,41 @@ fn test_stored_macro_is_closed_in_normal_mode_for_any_length() {
         assert!(!sim.is_insert_mode(), "{typed} typed");
         assert_eq!(sim.display().content().len(), 2 * typed, "{typed} typed");
     }
+}
+
+/// A simulator over `text` whose macro is what `keys` did.
+fn with_macro(text: &str, keys: &[&str]) -> AnyModeSimulator {
+    let mut sim = AnyModeSimulator::new(text.to_owned());
+    for key in ["Q"].iter().chain(keys).chain(&["Q"]) {
+        sim.execute_command(key).unwrap();
+    }
+    sim
+}
+
+fn assert_over_budget(sim: &mut AnyModeSimulator, replay: &str) {
+    let before = sim.to_snapshot();
+    assert_eq!(
+        sim.execute_command(replay),
+        Err(SimulatorError::ReplayBudgetExceeded { max: 10_000 })
+    );
+    assert_eq!(sim.to_snapshot(), before);
+}
+
+#[test]
+fn a_replay_of_exactly_the_budget_runs_and_one_repetition_more_is_refused() {
+    // Twenty operations per repetition, five of them inserting a character.
+    let keys = ["i", "x", CMD_ESCAPE, "l"].repeat(5);
+    let mut sim = with_macro("", &keys);
+    sim.execute_command("500q").unwrap();
+    assert_eq!(sim.display().content().len(), 5 + 500 * 5);
+
+    assert_over_budget(&mut sim, "501q");
+}
+
+#[test]
+fn the_budget_counts_what_a_dot_repeat_ran_while_recording() {
+    // One `99.` is recorded as 297 operations.
+    let mut sim = with_macro("", &["i", "x", CMD_ESCAPE, "99."]);
+
+    assert_over_budget(&mut sim, "34q");
 }

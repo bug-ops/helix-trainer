@@ -1,9 +1,9 @@
 //! `CountPending` handler - handles count prefix building
 //!
 //! Accumulates digits and then applies the count to whatever the next key does in the
-//! base state: a command carries it, a `g`, `[`, `]`, `f`, `F`, `t` or `T` sequence
-//! keeps it through its second key, and every other prefix or prompt ignores it. A
-//! count never cancels a command and never lets its keys leak into another one.
+//! base state: a command carries it, a `g`, `[`, `]`, `m`, `f`, `F`, `t` or `T`
+//! sequence keeps it through its later keys, and every other prefix or prompt ignores
+//! it. A count never cancels a command and never lets its keys leak into another one.
 
 use std::num::NonZeroUsize;
 
@@ -41,10 +41,22 @@ pub(super) fn apply_count(count: NonZeroUsize, result: HandlerResult) -> Handler
             }
             InputState::UnmatchedPrevPending => InputState::CountedUnmatchedPrevPending { count },
             InputState::UnmatchedNextPending => InputState::CountedUnmatchedNextPending { count },
+            InputState::MatchPending { .. } => InputState::MatchPending { count: Some(count) },
             other => other,
         }),
         // A key bound to nothing ends the count instead of keeping it for the next key
         HandlerResult::Stay | HandlerResult::Cancel => HandlerResult::Cancel,
+    }
+}
+
+/// What `result` does when the count typed before its prefix is `count`.
+pub(super) fn with_pending_count(
+    count: Option<NonZeroUsize>,
+    result: HandlerResult,
+) -> HandlerResult {
+    match count {
+        Some(count) => apply_count(count, result),
+        None => result,
     }
 }
 

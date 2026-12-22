@@ -39,7 +39,7 @@ One closed typed command from input to simulator, one shared resolution pipeline
 ### Out of Scope
 
 - Typed Insert-mode keys (the Insert path carries typed text as `GameplayKey::Typed`, FR-002, and never parses it)
-- Any change to what a command does. A count never rejects a command; its behavior follows FR-025 and FR-070 of [[helix-core-post-25-07-1-upgrade-readiness/spec]] (#716). The only remaining known divergence is that counted text objects and counted surround run once
+- Any change to what a command does. A count never rejects a command; its behavior follows FR-025 and FR-070 of [[helix-core-post-25-07-1-upgrade-readiness/spec]] (#716).
 
 ## 2. Functional Requirements
 

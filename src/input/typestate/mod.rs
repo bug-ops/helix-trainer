@@ -24,6 +24,7 @@
 //! ReplaceCharPending -> BaseState (after any char or cancel)
 //! CountPending     -> BaseState (after command char or cancel)
 //!                  -> CountedGotoPending (after 'g') / CountedFindCharPending (after 'f'/'F'/'t'/'T')
+//!                  -> MatchPending (after 'm', the count kept up to the command)
 //! ```
 //!
 //! # Example

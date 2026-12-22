@@ -10,12 +10,20 @@ use crate::ui::state::QuestBonus;
 use crate::ui::state::run_daily_checkpoint;
 use crate::ui::state::{AppState, QuestEvent, QuestProgressChange};
 use crate::ui::text;
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::time::Duration;
 
 /// The quest form of an executed Normal-mode command, or `None` (logged) when it has none.
 pub(crate) fn quest_command(command: &NormalCommand) -> Option<NormalizedCommand> {
-    command
+    // A count only picks which pair or span is meant, so the skill practised is the same.
+    let skill = match command {
+        NormalCommand::Surround(_) | NormalCommand::TextObject { .. } => {
+            Cow::Owned(command.uncounted())
+        }
+        _ => Cow::Borrowed(command),
+    };
+    skill
         .normalized()
         .inspect_err(|error| {
             tracing::warn!(%error, %command, "Executed command has no quest form");
@@ -292,5 +300,24 @@ pub(crate) fn format_quest_description(quest_type: &QuestType) -> String {
         QuestType::Exploration {
             target_commands, ..
         } => format!("Try {target_commands} commands"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::ncmd;
+
+    #[test]
+    fn a_counted_match_command_counts_toward_the_uncounted_quest() {
+        for (counted, quest) in [
+            ("2mip", "mip"),
+            ("3maw", "maw"),
+            ("2md(", "md("),
+            ("2mr([", "mr(["),
+        ] {
+            let command = NormalCommand::parse(counted).expect("command");
+            assert_eq!(quest_command(&command), Some(ncmd(quest)), "{counted}");
+        }
     }
 }

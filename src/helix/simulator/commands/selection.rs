@@ -2,18 +2,23 @@
 
 use crate::helix::error::SimulatorError;
 use crate::helix::indent::TabWidth;
+use crate::helix::language::LanguageRules;
 use crate::helix::simulator::search_state::compile_smart_case;
 use crate::helix::simulator::{EditorMode, HelixSimulator, check_document_len};
 use crate::limits::MAX_REGEX_SELECTION_MATCHES;
-use helix_core::comment::toggle_line_comments;
+use helix_core::comment::{
+    create_block_comment_transaction, find_block_comments, split_lines_of_selection,
+    toggle_line_comments,
+};
 use helix_core::graphemes::{ensure_grapheme_boundary_prev, grapheme_width};
 use helix_core::line_ending::line_end_char_index;
-use helix_core::movement::Direction;
+use helix_core::movement::{Direction, backwards_skip_while, skip_while};
 use helix_core::ropey::RopeSlice;
 use helix_core::selection::{
     keep_or_remove_matches, select_on_matches, split_on_matches, split_on_newline,
 };
-use helix_core::{Range, Selection, Transaction};
+use helix_core::syntax::config::BlockCommentToken;
+use helix_core::{Range, Rope, Selection, Transaction};
 use helix_stdx::rope::RopeSliceExt;
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -36,55 +41,52 @@ fn visual_position(slice: RopeSlice, pos: usize, tab_width: TabWidth) -> (usize,
     (row, col)
 }
 
-/// Trim whitespace from selections (_ command)
+/// `range` without the whitespace (line breaks included) at either end, or
+/// `None` when it covers nothing else
+///
+/// A cursor (an empty range) covers the character under it and stays a cursor.
+fn trim_range(text: RopeSlice, range: Range) -> Option<Range> {
+    let covered = range.min_width_1(text);
+    if covered.slice(text).chars().all(char::is_whitespace) {
+        return None;
+    }
+    if range.is_empty() {
+        return Some(range);
+    }
+    let start = skip_while(text, range.from(), char::is_whitespace).unwrap_or(range.from());
+    let end = backwards_skip_while(text, range.to(), char::is_whitespace).unwrap_or(range.to());
+    Some(Range::new(start, end).with_direction(range.direction()))
+}
+
+/// Trim whitespace from selections (_ command), as `hx` `trim_selections`
+///
+/// Every range is trimmed and ranges that are all whitespace are dropped. The
+/// primary stays the range overlapping the old one, else the last. When nothing
+/// but whitespace is selected, only the primary cursor remains.
 ///
 /// # Errors
 ///
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
 /// with the fallible commands that share the registry's function type.
 pub fn trim_selections<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
-    let range = sim.selection.primary();
-    let start = range.from();
-    let end = range.to();
+    let text = sim.doc.slice(..);
+    let primary = sim.selection.primary();
+    let ranges: Vec<Range> = sim
+        .selection
+        .iter()
+        .filter_map(|&range| trim_range(text, range))
+        .collect();
 
-    if start >= end {
-        return Ok(());
-    }
-
-    let slice = sim.doc.slice(..);
-    let mut new_start = start;
-    let mut new_end = end;
-
-    while new_start < new_end {
-        if let Some(ch) = slice.get_char(new_start) {
-            if ch.is_whitespace() && ch != '\n' {
-                new_start += 1;
-            } else {
-                break;
-            }
-        } else {
-            break;
-        }
-    }
-
-    while new_end > new_start {
-        if let Some(ch) = slice.get_char(new_end - 1) {
-            if ch.is_whitespace() && ch != '\n' {
-                new_end -= 1;
-            } else {
-                break;
-            }
-        } else {
-            break;
-        }
-    }
-
-    if new_start < new_end {
-        sim.selection = Selection::single(new_start, new_end);
+    sim.selection = if ranges.is_empty() {
+        Selection::point(primary.cursor(text))
     } else {
-        sim.selection = Selection::point(new_start);
-    }
-
+        let covered_primary = primary.min_width_1(text);
+        let index = ranges
+            .iter()
+            .position(|range| range.min_width_1(text).overlaps(&covered_primary))
+            .unwrap_or(ranges.len() - 1);
+        Selection::new(ranges.into(), index)
+    };
     Ok(())
 }
 
@@ -209,18 +211,61 @@ pub fn copy_selection_prev_line<M: EditorMode>(
     Ok(())
 }
 
-/// Toggle line comments (Ctrl-c command)
+/// Line or block commenting of `selection`, ported from the closure of `hx`
+/// 25.07.1 `toggle_comments`
+///
+/// A language with line tokens only toggles those. Otherwise text already
+/// wrapped in block comments (line by line, else range by range) is unwrapped,
+/// a language without line tokens wraps each line, and everything else toggles
+/// line comments, with `//` when the language has no token.
+fn comment_transaction(doc: &Rope, selection: &Selection, language: &LanguageRules) -> Transaction {
+    let line_token = language.line_comment;
+    let block_tokens: Vec<BlockCommentToken> = language
+        .block_comment_tokens
+        .iter()
+        .map(|&(start, end)| BlockCommentToken {
+            start: start.to_string(),
+            end: end.to_string(),
+        })
+        .collect();
+    if line_token.is_some() && block_tokens.is_empty() {
+        return toggle_line_comments(doc, selection, line_token);
+    }
+
+    let text = doc.slice(..);
+    let fallback = [BlockCommentToken::default()];
+    let tokens: &[BlockCommentToken] = if block_tokens.is_empty() {
+        &fallback
+    } else {
+        &block_tokens
+    };
+    let lines = split_lines_of_selection(text, selection);
+    let (lines_commented, line_changes) = find_block_comments(tokens, text, &lines);
+    if lines_commented {
+        return create_block_comment_transaction(doc, &lines, true, line_changes).0;
+    }
+
+    // A cursor is a one-character range in hx, so it counts as uncommented text.
+    let covered = selection.clone().transform(|range| range.min_width_1(text));
+    let (commented, changes) = find_block_comments(tokens, text, &covered);
+    if commented {
+        return create_block_comment_transaction(doc, &covered, true, changes).0;
+    }
+
+    if line_token.is_none() && !block_tokens.is_empty() {
+        return create_block_comment_transaction(doc, &lines, false, line_changes).0;
+    }
+    toggle_line_comments(doc, selection, Some(line_token.unwrap_or("//")))
+}
+
+/// Toggle line or block comments (Ctrl-c command)
 ///
 /// # Errors
 ///
 /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
 /// size cap.
 pub fn toggle_comments<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
-    let transaction = toggle_line_comments(
-        &sim.doc,
-        &sim.selection,
-        Some(sim.language.line_comment.unwrap_or("//")),
-    );
+    let transaction = comment_transaction(&sim.doc, &sim.selection, sim.language);
     sim.apply_transaction(&transaction)?;
     Ok(())
 }
@@ -500,8 +545,176 @@ pub fn shrink_to_line_bounds<M: EditorMode>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::helix::simulator::NormalMode;
+    use crate::helix::Language;
+    use crate::helix::simulator::{AnyModeSimulator, NormalMode};
     use std::assert_matches;
+
+    /// Every case here was recorded by typing the same keys into `hx` 25.07.1
+    fn assert_as_hx(language: Language, cases: &[(&str, &[&str], &str)]) {
+        for &(text, keys, expected) in cases {
+            let mut sim = AnyModeSimulator::new(text.to_string()).with_language(language);
+            for key in keys {
+                sim.execute_command(key)
+                    .unwrap_or_else(|error| panic!("{text:?} {key}: {error}"));
+            }
+            assert_eq!(sim.display().content(), expected, "{text:?} {keys:?}");
+        }
+    }
+
+    #[test]
+    fn toggle_comments_wraps_markdown_lines_in_block_tokens() {
+        assert_as_hx(
+            Language::Md,
+            &[
+                ("hello\nworld\n", &["Ctrl-c"], "<!-- hello -->\nworld\n"),
+                ("hello\nworld\n", &["Ctrl-c", "Ctrl-c"], "hello\nworld\n"),
+                (
+                    "  a\n\nb\n",
+                    &["%", "Ctrl-c"],
+                    "  <!-- a -->\n\n<!-- b -->\n",
+                ),
+                ("  a\n\nb\n", &["%", "Ctrl-c", "Ctrl-c"], "  a\n\nb\n"),
+                (
+                    "<!-- a -->\nb\n",
+                    &["%", "Ctrl-c"],
+                    "<!-- a -->\n<!-- b -->\n",
+                ),
+                ("\nx\n", &["Ctrl-c"], "\nx\n"),
+                (
+                    "foo foo\nx\n",
+                    &["%", "s foo", "Ctrl-c"],
+                    "<!-- foo foo -->\nx\n",
+                ),
+                ("<!-- a a -->\n", &["%", "s a", "Ctrl-c"], "a a\n"),
+                ("x <!-- a --> y\n", &["%", "s <.*>", "Ctrl-c"], "x a y\n"),
+                (
+                    "x foo y\n",
+                    &["%", "s foo", "Ctrl-c", "c", "@", "Escape"],
+                    "<!-- x @ y -->\n",
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn toggle_comments_leaves_the_selection_where_hx_does() {
+        assert_as_hx(
+            Language::Md,
+            &[
+                (
+                    "hello\nworld\n",
+                    &["l", "l", "Ctrl-c", "i", "@", "Escape"],
+                    "<!-- he@llo -->\nworld\n",
+                ),
+                (
+                    "hello\nworld\n",
+                    &["x", "Ctrl-c", "a", "@", "Escape"],
+                    "<!-- hello -->\n@world\n",
+                ),
+                (
+                    "hello\n",
+                    &["v", "l", "Ctrl-c", "l", "i", "@", "Escape"],
+                    "<!-- he@llo -->\n",
+                ),
+                (
+                    "aa\nbb\n",
+                    &["C", "Ctrl-c", "i", "@", "Escape"],
+                    "<!-- @aa -->\n<!-- @bb -->\n",
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn toggle_comments_chooses_between_block_and_line_tokens_in_rust() {
+        assert_as_hx(
+            Language::Rs,
+            &[
+                ("    /* a */\n", &["Ctrl-c"], "    a\n"),
+                ("/* a\nb */\nc\n", &["x", "x", "Ctrl-c"], "a\nb\nc\n"),
+                ("/** d */\n/*! e */\n", &["%", "Ctrl-c"], "d\ne\n"),
+                ("/* a */ b /* c */\n", &["Ctrl-c"], "a */ b /* c\n"),
+                (
+                    "x /* a */ y\n",
+                    &["%", "s /\\* a \\*/", "Ctrl-c"],
+                    "x a y\n",
+                ),
+                ("/* a */\nb\n", &["%", "Ctrl-c"], "// /* a */\n// b\n"),
+                (
+                    "/* a */ b\nc\n",
+                    &["%", "s /\\* a \\*/|c", "Ctrl-c"],
+                    "// /* a */ b\n// c\n",
+                ),
+                ("/// d\n", &["Ctrl-c"], "/ d\n"),
+                ("/* a */   \n", &["Ctrl-c"], "a   \n"),
+            ],
+        );
+        assert_as_hx(Language::Py, &[("/* a */\n", &["Ctrl-c"], "# /* a */\n")]);
+    }
+
+    #[test]
+    fn trim_selections_keeps_the_primary_that_is_not_last() {
+        assert_as_hx(
+            Language::Rs,
+            &[
+                (
+                    "ab\ncd\n",
+                    &["j", "Alt-C", "_", ",", "c", "@", "Escape"],
+                    "@b\ncd\n",
+                ),
+                (
+                    "  \ncd\nef\n",
+                    &["C", "C", "Alt-C", "_", ",", "c", "@", "Escape"],
+                    "  \n@d\nef\n",
+                ),
+            ],
+        );
+    }
+
+    #[test]
+    fn trim_selections_matches_hx() {
+        assert_as_hx(
+            Language::Rs,
+            &[
+                ("  aa  \n  bb  \n", &["x", "C", "_", "d"], "    \n    \n"),
+                (
+                    "fn a() {\n    x\n}\n",
+                    &["j", "w", "_", "d"],
+                    "fn a() {\n   x\n}\n",
+                ),
+                ("a\n\nb\n", &["j", "x", "_", "d"], "a\n\n\n"),
+                ("a\n   \nb\n", &["j", "x", "_", "d"], "a\n   b\n"),
+                ("  hello\n  \nz\n", &["x", "x", "_", "d"], "  \n  \nz\n"),
+                ("  ab  \n", &["x", "_", "a", "@", "Escape"], "  ab@  \n"),
+                (
+                    "  ab  \n",
+                    &["x", "Alt-;", "_", "i", "@", "Escape"],
+                    "  @ab  \n",
+                ),
+                (
+                    "    ab\n",
+                    &["l", "l", "l", "v", "h", "h", "_", "i", "@", "Escape"],
+                    " @   ab\n",
+                ),
+                ("a b\n", &["l", "_", "i", "@", "Escape"], "a@ b\n"),
+                (
+                    "ab\n  \ncd\n",
+                    &["C", "C", "_", "c", "@", "Escape"],
+                    "@b\n  \n@d\n",
+                ),
+                (
+                    "ab\ncd\n  \n",
+                    &["C", "C", "_", "c", "@", "Escape"],
+                    "@b\n@d\n  \n",
+                ),
+                (
+                    "  ab cd\n",
+                    &["x", "v", "_", "l", "c", "@", "Escape"],
+                    "  @",
+                ),
+            ],
+        );
+    }
 
     #[test]
     fn test_trim_selections_whitespace() {

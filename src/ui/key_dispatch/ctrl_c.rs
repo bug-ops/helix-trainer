@@ -88,16 +88,16 @@ fn pending_action(input: &InputState) -> CtrlC {
         | InputState::CountedFindCharPending { .. }
         | InputState::ReplaceCharPending
         | InputState::SurroundAddPending
-        | InputState::SurroundDeletePending
-        | InputState::SurroundReplaceFromPending
+        | InputState::SurroundDeletePending { .. }
+        | InputState::SurroundReplaceFromPending { .. }
         | InputState::SurroundReplaceToPending { .. }
-        | InputState::TextObjectAroundPending
-        | InputState::TextObjectInsidePending
+        | InputState::TextObjectAroundPending { .. }
+        | InputState::TextObjectInsidePending { .. }
         | InputState::RegisterPending => CtrlC::AsPlainChar,
         InputState::GotoPending
         | InputState::CountedGotoPending { .. }
         | InputState::ViewPending
-        | InputState::MatchPending
+        | InputState::MatchPending { .. }
         | InputState::UnmatchedPrevPending
         | InputState::UnmatchedNextPending
         | InputState::CountedUnmatchedPrevPending { .. }

@@ -235,7 +235,7 @@ pub struct MiniGameSession<R: Rng = StdRng> {
     /// Current active scenario being played
     current: Option<ActiveMiniScenario>,
 
-    /// Scenario left unsolved when the run ended by time or lives
+    /// Scenario still unrated when the session clock ran out
     abandoned: Option<ActiveMiniScenario>,
 
     /// Queue of upcoming scenarios (2-3 visible)
@@ -698,12 +698,10 @@ impl<R: Rng> MiniGameSession<R> {
     }
 
     fn end_run(&mut self, end: RunEnd) {
-        // `current` is cleared, so nothing can play or solve it after the run; an unsolved one
-        // is kept for the failure record. An exhausted lineup left nothing unsolved.
+        // `current` is cleared, so nothing can play or solve it after the run. Only the session
+        // clock can cut off an unrated attempt: a transition's was solved or timed out already.
         let current = self.current.take();
-        if end != RunEnd::LineupExhausted
-            && !matches!(self.phase, Phase::Transition { success: true, .. })
-        {
+        if end == RunEnd::SessionTimeUp && !matches!(self.phase, Phase::Transition { .. }) {
             self.abandoned = current;
         }
         self.phase = Phase::GameOver(end);
@@ -726,6 +724,9 @@ impl<R: Rng> MiniGameSession<R> {
     /// Deducts a life, resets streak, and loads next scenario.
     /// If no lives remain, transitions to `GameOver` state. Ignored once the
     /// run has ended.
+    ///
+    /// The timeout ends the attempt: read [`Self::unfinished_scenario`] before
+    /// calling this to rate it as failed.
     ///
     /// # Examples
     ///
@@ -1069,12 +1070,13 @@ impl<R: Rng> MiniGameSession<R> {
         self.stats.grace_remaining()
     }
 
-    /// The scenario in play, or left unsolved when the run ended
+    /// The attempt that was neither solved nor timed out: the scenario in play,
+    /// or the one the session clock cut off
     ///
-    /// This is what an ending or abandoned run counts as failed.
+    /// This is what a timeout or an ending or abandoned run counts as failed.
     pub fn unfinished_scenario(&self) -> Option<&ActiveMiniScenario> {
         match self.phase {
-            Phase::Transition { success: true, .. } => None,
+            Phase::Transition { .. } => None,
             Phase::GameOver(_) => self.abandoned.as_ref(),
             _ => self.current.as_ref(),
         }

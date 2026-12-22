@@ -209,7 +209,8 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
             Category::Movement,
         )
         .with_summary("Match brackets")
-        .with_help("Jump to the matching bracket, brace, or parenthesis."),
+        .with_help("Jump to the matching bracket, brace, or parenthesis.")
+        .with_count_behavior(CountBehavior::Ignore),
         movement::match_brackets,
     ));
 

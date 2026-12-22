@@ -801,7 +801,8 @@ impl AnyModeSimulator {
     ///
     /// Replays the stored macro by running each recorded action through
     /// the same dispatch path as live
-    /// input, so replay never duplicates dispatch logic. No-op if nothing is
+    /// input, so replay never duplicates dispatch logic. A failed action ends
+    /// the replay unless hx would carry on (a missing surround pair). No-op if nothing is
     /// stored, if already inside a replay (prevents runaway recursion), or
     /// if the replay-depth budget is exhausted. Only callable from Normal
     /// mode - callers must check this first.
@@ -818,13 +819,16 @@ impl AnyModeSimulator {
 
         let mut result = Ok(());
         for action in &actions {
-            result = match action {
+            let step = match action {
                 RecordedAction::Command(command) => {
                     commands::execute_normal_any_mode(self, command)
                 }
                 RecordedAction::Insert(input) => commands::execute_insert_any_mode(self, input),
             };
-            if result.is_err() {
+            if let Err(error) = step
+                && !commands::macro_carries_on(&error)
+            {
+                result = Err(error);
                 break;
             }
         }

@@ -403,7 +403,15 @@ WHEN it receives SIGTERM
 THEN the terminal leaves the alternate screen and the profile is saved
 ```
 
-## 10. See Also
+## 10. Failure Notification Titles (#741, 2026-12-21)
+
+### FR-173
+
+A notification that reports a failure (a `UserError`, a failed profile save, a profile or configuration that could not be loaded, an invalid keymap) SHALL carry a localized error title, never the informational "Info" title. Informational notifications keep their titles. The choice is an exhaustive match over the notification type, so a new type cannot default silently.
+
+**Priority**: must
+
+## 11. See Also
 
 - [[constitution]] - Section V (security, recoverable errors)
 - [[custom-helix-keymap-support/spec]] - keymap config path; shares the XDG resolver (FR-080)

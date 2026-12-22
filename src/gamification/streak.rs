@@ -1,7 +1,5 @@
 //! Streak tracking and management
 
-use crate::time::Timestamp;
-
 use super::{GamificationError, Result, UserProfile};
 use crate::constants::{
     MILESTONE_7_DAY_XP, MILESTONE_30_DAY_XP, MILESTONE_90_DAY_XP, MILESTONE_365_DAY_XP,
@@ -70,14 +68,20 @@ impl StreakManager {
         Some(profile.current_streak)
     }
 
-    /// Evaluate the gap since the last activity, and move the last activity to `now`
+    /// Evaluate the gap since the last streak day, and move the last activity to `now`
+    ///
+    /// The gap counts the local days since the last day counted into the streak, so launches
+    /// and menu visits never extend the life of a streak. A profile with a streak but no such
+    /// day (written by an earlier version) is first given the day of its last activity, at
+    /// latest yesterday.
     ///
     /// The streak never grows by a launch alone: the only growth here is counting the day of
     /// completed quests that [`Self::record_quest_day`] has not seen yet (profiles written by
     /// earlier versions), before the gap is evaluated and before a refresh clears them.
     /// - Same or next day: the streak is kept
     /// - Missed day(s) within [`STREAK_FREEZE_MAX_GAP_DAYS`]: Break streak, or use
-    ///   freeze if available and the prior streak was non-zero
+    ///   freeze if available and the prior streak was non-zero; a used freeze moves the last
+    ///   streak day to yesterday, so one lapse consumes one freeze
     /// - Missed day(s) beyond [`STREAK_FREEZE_MAX_GAP_DAYS`]: Break streak, even if
     ///   a freeze is available - it only protects a brief lapse (e.g. a
     ///   Friday-to-Monday weekend gap), not an arbitrary absence
@@ -97,6 +101,11 @@ impl StreakManager {
     /// assert_eq!(profile.current_streak(), 5);
     /// ```
     pub fn update_streak(profile: &mut UserProfile, now: Moment) -> StreakChange {
+        let today = now.day();
+        let yesterday = today.plus_days(-1);
+        // Reads `last_activity` before it moves below
+        let upgrade_seed = (profile.current_streak > 0 && profile.last_streak_day.is_none())
+            .then(|| now.day_of(profile.last_activity).min(yesterday));
         let counted = if profile.completed_quests_today().next().is_some() {
             let quest_day = now.day_of(profile.last_quest_refresh);
             Self::record_quest_day(profile, quest_day)
@@ -106,16 +115,22 @@ impl StreakManager {
         let kept = counted.map_or(StreakChange::Continued, |new_streak| {
             StreakChange::Incremented { new_streak }
         });
-        let days_since_active = Self::days_between(&now, profile.last_activity);
+        // A quest day counted just above wins over the seed when it is later
+        profile.last_streak_day = profile.last_streak_day.max(upgrade_seed);
+        // Without a last streak day the streak is zero: there is no gap to judge
+        let days_since_streak_day = profile
+            .last_streak_day
+            .map_or(0, |day| today.days_since(day));
 
         // A gap of at most one day, or a clock/zone moved backward, keeps the streak
-        let change = if days_since_active <= 1 {
+        let change = if days_since_streak_day <= 1 {
             kept
         } else {
             let was_streak = profile.current_streak;
             let freeze_available_before = profile.streak_freeze_available;
 
-            if Self::try_consume_freeze(profile, days_since_active) {
+            if Self::try_consume_freeze(profile, days_since_streak_day) {
+                profile.last_streak_day = profile.last_streak_day.max(Some(yesterday));
                 StreakChange::Protected
             } else {
                 // Break streak (no-op if already 0 - nothing was there to protect)
@@ -123,7 +138,7 @@ impl StreakManager {
                 StreakChange::Broken {
                     was_streak,
                     freeze_could_not_cover_gap: freeze_available_before
-                        && days_since_active > STREAK_FREEZE_MAX_GAP_DAYS,
+                        && days_since_streak_day > STREAK_FREEZE_MAX_GAP_DAYS,
                 }
             }
         };
@@ -178,8 +193,8 @@ impl StreakManager {
         )
     }
 
-    /// Try to consume a streak freeze to cover a gap of `days_since_active`
-    /// days.
+    /// Try to consume a streak freeze to cover a gap of
+    /// `days_since_streak_day` days.
     ///
     /// Shared coverage policy for [`Self::update_streak`] and
     /// [`Self::use_freeze`]: the freeze only applies to a non-zero streak
@@ -188,10 +203,10 @@ impl StreakManager {
     /// from a backwards clock/NTP correction, which would otherwise satisfy
     /// a `<=`-only upper bound. Returns `true` and consumes the freeze if it
     /// applied; otherwise leaves the freeze untouched and returns `false`.
-    fn try_consume_freeze(profile: &mut UserProfile, days_since_active: i64) -> bool {
+    fn try_consume_freeze(profile: &mut UserProfile, days_since_streak_day: i64) -> bool {
         if profile.current_streak > 0
             && profile.streak_freeze_available
-            && (2..=STREAK_FREEZE_MAX_GAP_DAYS).contains(&days_since_active)
+            && (2..=STREAK_FREEZE_MAX_GAP_DAYS).contains(&days_since_streak_day)
         {
             profile.streak_freeze_available = false;
             true
@@ -214,11 +229,6 @@ impl StreakManager {
         !profile.streak_freeze_available
             && !profile.daily_quests.is_empty()
             && profile.completed_quests_today().count() >= profile.daily_quests.len()
-    }
-
-    /// Local player days from the day of `start` to `now`
-    fn days_between(now: &Moment, start: Timestamp) -> i64 {
-        now.day().days_since(now.day_of(start))
     }
 
     /// Check if streak milestone reached
@@ -305,6 +315,7 @@ mod tests {
         let mut profile = UserProfile::new_at(clock.now());
         profile.current_streak = 4;
         profile.streak_freeze_available = true;
+        profile.last_streak_day = Some(clock.player_day());
         clock.set_utc_offset_hours(-8); // the 15th, local
 
         let change = StreakManager::update_streak(&mut profile, clock.moment());
@@ -499,6 +510,7 @@ mod tests {
         let mut profile = UserProfile::new_at(clock.now());
         profile.current_streak = 0;
         profile.streak_freeze_available = true;
+        profile.last_streak_day = Some(clock.player_day());
         clock.advance_days(STREAK_FREEZE_MAX_GAP_DAYS + 1);
 
         let change = StreakManager::update_streak(&mut profile, clock.moment());
@@ -534,6 +546,7 @@ mod tests {
         // Simulate a backwards clock: last_activity is after `now`.
         let last_activity = clock.now().plus_days(1);
         profile.last_activity = last_activity;
+        profile.last_streak_day = Some(clock.day_of(last_activity));
 
         let change = StreakManager::update_streak(&mut profile, clock.moment());
 
@@ -559,6 +572,7 @@ mod tests {
         let mut profile = UserProfile::new_at(clock.now());
         profile.current_streak = 0;
         profile.streak_freeze_available = true;
+        profile.last_streak_day = Some(clock.player_day());
         clock.advance_days(2);
 
         let change = StreakManager::update_streak(&mut profile, clock.moment());
@@ -720,16 +734,132 @@ mod tests {
         assert_eq!(StreakManager::milestone_xp_bonus(15), 0);
     }
 
-    #[test]
-    fn test_days_between() {
-        let clock = FakeClock::at_offset("2026-03-29T12:00:00Z", 0);
-        let now = clock.now();
-        let yesterday = now.plus_days(-1);
-        let week_ago = now.plus_days(-7);
+    /// A streak of 5 whose last counted day is the clock's current day.
+    fn counted_today(clock: &FakeClock) -> UserProfile {
+        let mut profile = UserProfile::new_at(clock.now());
+        profile.current_streak = 5;
+        profile.last_streak_day = Some(clock.player_day());
+        profile
+    }
 
-        let moment = clock.moment();
-        assert_eq!(StreakManager::days_between(&moment, now), 0);
-        assert_eq!(StreakManager::days_between(&moment, yesterday), 1);
-        assert_eq!(StreakManager::days_between(&moment, week_ago), 7);
+    /// #739: launches alone never extend the life of a streak.
+    #[test]
+    fn daily_launches_without_a_quest_break_the_streak() {
+        let clock = FakeClock::at("2026-01-15T12:00:00Z");
+        let mut profile = counted_today(&clock);
+
+        clock.advance_days(1);
+        assert_eq!(
+            StreakManager::update_streak(&mut profile, clock.moment()),
+            StreakChange::Continued
+        );
+        assert_eq!(profile.current_streak, 5);
+
+        clock.advance_days(1);
+        assert_eq!(
+            StreakManager::update_streak(&mut profile, clock.moment()),
+            StreakChange::Broken {
+                was_streak: 5,
+                freeze_could_not_cover_gap: false
+            }
+        );
+        assert_eq!(profile.current_streak, 0);
+    }
+
+    /// FR-015: one freeze covers one lapse, however often the day is evaluated.
+    #[test]
+    fn a_consumed_freeze_bridges_the_gap_up_to_yesterday() {
+        let clock = FakeClock::at("2026-01-15T12:00:00Z");
+        let mut profile = counted_today(&clock);
+        profile.streak_freeze_available = true;
+        clock.advance_days(2);
+        let today = clock.player_day();
+
+        assert_eq!(
+            StreakManager::update_streak(&mut profile, clock.moment()),
+            StreakChange::Protected
+        );
+        assert_eq!(profile.last_streak_day, Some(today.plus_days(-1)));
+        assert_eq!(
+            StreakManager::update_streak(&mut profile, clock.moment()),
+            StreakChange::Continued
+        );
+        assert_eq!(profile.current_streak, 5);
+        assert_eq!(
+            StreakManager::record_quest_day(&mut profile, today),
+            Some(6)
+        );
+    }
+
+    /// FR-015: a further day without a completed quest is a new gap.
+    #[test]
+    fn a_day_after_a_bridged_gap_without_a_quest_breaks_the_streak() {
+        let clock = FakeClock::at("2026-01-15T12:00:00Z");
+        let mut profile = counted_today(&clock);
+        profile.streak_freeze_available = true;
+        clock.advance_days(2);
+        StreakManager::update_streak(&mut profile, clock.moment());
+        clock.advance_days(1);
+
+        assert_eq!(
+            StreakManager::update_streak(&mut profile, clock.moment()),
+            StreakChange::Broken {
+                was_streak: 5,
+                freeze_could_not_cover_gap: false
+            }
+        );
+    }
+
+    /// FR-014: a profile without `last_streak_day` keeps its streak on upgrade.
+    #[test]
+    fn an_upgraded_profile_keeps_the_streak_and_can_count_today() {
+        for days_since_last_activity in [0, 1] {
+            let clock = FakeClock::at("2026-01-15T12:00:00Z");
+            let mut profile = UserProfile::new_at(clock.now());
+            profile.current_streak = 5;
+            clock.advance_days(days_since_last_activity);
+            let today = clock.player_day();
+
+            assert_eq!(
+                StreakManager::update_streak(&mut profile, clock.moment()),
+                StreakChange::Continued
+            );
+            assert_eq!(profile.last_streak_day, Some(today.plus_days(-1)));
+            assert_eq!(
+                StreakManager::record_quest_day(&mut profile, today),
+                Some(6)
+            );
+        }
+    }
+
+    /// FR-014: a quest day counted in the same checkpoint wins over an older seed.
+    #[test]
+    fn an_upgraded_profile_counts_the_uncounted_quest_day() {
+        let clock = FakeClock::at("2026-01-15T12:00:00Z");
+        let mut profile = UserProfile::new_at(clock.now());
+        profile.current_streak = 5;
+        profile
+            .daily_quests
+            .push(crate::testing::rewarded_quest("done"));
+        let quest_day = clock.player_day();
+        clock.advance_days(1);
+
+        assert_eq!(
+            StreakManager::update_streak(&mut profile, clock.moment()),
+            StreakChange::Incremented { new_streak: 6 }
+        );
+        assert_eq!(profile.last_streak_day, Some(quest_day));
+    }
+
+    /// FR-014: with no streak there is nothing to protect, so no day is made up.
+    #[test]
+    fn a_zero_streak_is_not_given_a_last_streak_day() {
+        let clock = FakeClock::at("2026-01-15T12:00:00Z");
+        let mut profile = UserProfile::new_at(clock.now());
+        clock.advance_days(1);
+
+        StreakManager::update_streak(&mut profile, clock.moment());
+
+        assert_eq!(profile.last_streak_day, None);
     }
 }

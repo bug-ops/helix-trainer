@@ -128,7 +128,7 @@ fn test_state_machine_surround_add_sequence() {
     // Press 'm' - transition to MatchPending
     let result = sm.process_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
     assert!(result.is_transition());
-    assert_matches!(sm.state(), InputState::MatchPending);
+    assert_matches!(sm.state(), InputState::MatchPending { .. });
 
     // Press 's' - transition to SurroundAddPending
     let result = sm.process_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE));
@@ -148,12 +148,12 @@ fn test_state_machine_surround_delete_sequence() {
 
     // Press 'm' - transition to MatchPending
     sm.process_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
-    assert_matches!(sm.state(), InputState::MatchPending);
+    assert_matches!(sm.state(), InputState::MatchPending { .. });
 
     // Press 'd' - transition to SurroundDeletePending
     let result = sm.process_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
     assert!(result.is_transition());
-    assert_matches!(sm.state(), InputState::SurroundDeletePending);
+    assert_matches!(sm.state(), InputState::SurroundDeletePending { .. });
 
     // Press '{' - execute "md{"
     let result = sm.process_key(KeyEvent::new(KeyCode::Char('{'), KeyModifiers::NONE));
@@ -168,19 +168,22 @@ fn test_state_machine_surround_replace_sequence() {
 
     // Press 'm' - transition to MatchPending
     sm.process_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
-    assert_matches!(sm.state(), InputState::MatchPending);
+    assert_matches!(sm.state(), InputState::MatchPending { .. });
 
     // Press 'r' - transition to SurroundReplaceFromPending
     let result = sm.process_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE));
     assert!(result.is_transition());
-    assert_matches!(sm.state(), InputState::SurroundReplaceFromPending);
+    assert_matches!(sm.state(), InputState::SurroundReplaceFromPending { .. });
 
     // Press '(' - transition to SurroundReplaceToPending
     let result = sm.process_key(KeyEvent::new(KeyCode::Char('('), KeyModifiers::NONE));
     assert!(result.is_transition());
     assert_matches!(
         sm.state(),
-        InputState::SurroundReplaceToPending { from_char: '(' }
+        InputState::SurroundReplaceToPending {
+            from_char: '(',
+            count: None
+        }
     );
 
     // Press '[' - execute "mr(["
@@ -212,12 +215,12 @@ fn test_state_machine_text_object_around_sequence() {
     // Press 'm' - transition to MatchPending
     let result = sm.process_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
     assert!(result.is_transition());
-    assert_matches!(sm.state(), InputState::MatchPending);
+    assert_matches!(sm.state(), InputState::MatchPending { .. });
 
     // Press 'a' - transition to TextObjectAroundPending
     let result = sm.process_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
     assert!(result.is_transition());
-    assert_matches!(sm.state(), InputState::TextObjectAroundPending);
+    assert_matches!(sm.state(), InputState::TextObjectAroundPending { .. });
 
     // Press 'w' - execute "maw"
     let result = sm.process_key(KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
@@ -232,12 +235,12 @@ fn test_state_machine_text_object_inside_sequence() {
 
     // Press 'm' - transition to MatchPending
     sm.process_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
-    assert_matches!(sm.state(), InputState::MatchPending);
+    assert_matches!(sm.state(), InputState::MatchPending { .. });
 
     // Press 'i' - transition to TextObjectInsidePending
     let result = sm.process_key(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
     assert!(result.is_transition());
-    assert_matches!(sm.state(), InputState::TextObjectInsidePending);
+    assert_matches!(sm.state(), InputState::TextObjectInsidePending { .. });
 
     // Press '(' - execute "mi("
     let result = sm.process_key(KeyEvent::new(KeyCode::Char('('), KeyModifiers::NONE));
@@ -253,7 +256,7 @@ fn test_state_machine_text_object_escape_cancels() {
     // Go to TextObjectAroundPending
     sm.process_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
     sm.process_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
-    assert_matches!(sm.state(), InputState::TextObjectAroundPending);
+    assert_matches!(sm.state(), InputState::TextObjectAroundPending { .. });
 
     // Press Escape - should cancel
     let result = sm.process_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
@@ -275,7 +278,7 @@ fn test_pending_surround_preview_none_in_match_pending() {
     let mut sm = InputStateMachine::new();
     // Transition to MatchPending
     sm.process_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
-    assert_matches!(sm.state(), InputState::MatchPending);
+    assert_matches!(sm.state(), InputState::MatchPending { .. });
     // Still no preview in MatchPending
     assert!(sm.pending_surround_preview().is_none());
 }
@@ -286,7 +289,7 @@ fn test_pending_surround_preview_none_in_surround_replace_from() {
     // Go to SurroundReplaceFromPending
     sm.process_key(KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE));
     sm.process_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE));
-    assert_matches!(sm.state(), InputState::SurroundReplaceFromPending);
+    assert_matches!(sm.state(), InputState::SurroundReplaceFromPending { .. });
     // Still no preview - we don't know which bracket yet
     assert!(sm.pending_surround_preview().is_none());
 }
@@ -303,7 +306,10 @@ fn test_pending_surround_preview_replace() {
 
     assert_matches!(
         sm.state(),
-        InputState::SurroundReplaceToPending { from_char: '(' }
+        InputState::SurroundReplaceToPending {
+            from_char: '(',
+            count: None
+        }
     );
 
     // Should return Replace variant with the from_char

@@ -15,7 +15,7 @@ use crate::input::typestate::{
 #[test]
 fn test_text_object_around_word() {
     let result = KeyHandler::handle_key(
-        &TextObjectAroundPending,
+        &TextObjectAroundPending { count: None },
         KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Execute(cmd) if cmd.to_string() == "maw");
@@ -24,7 +24,7 @@ fn test_text_object_around_word() {
 #[test]
 fn test_text_object_around_word_big() {
     let result = KeyHandler::handle_key(
-        &TextObjectAroundPending,
+        &TextObjectAroundPending { count: None },
         KeyEvent::new(KeyCode::Char('W'), KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Execute(cmd) if cmd.to_string() == "maW");
@@ -33,7 +33,7 @@ fn test_text_object_around_word_big() {
 #[test]
 fn test_text_object_around_parens() {
     let result = KeyHandler::handle_key(
-        &TextObjectAroundPending,
+        &TextObjectAroundPending { count: None },
         KeyEvent::new(KeyCode::Char('('), KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Execute(cmd) if cmd.to_string() == "ma(");
@@ -42,7 +42,7 @@ fn test_text_object_around_parens() {
 #[test]
 fn test_text_object_around_quotes() {
     let result = KeyHandler::handle_key(
-        &TextObjectAroundPending,
+        &TextObjectAroundPending { count: None },
         KeyEvent::new(KeyCode::Char('"'), KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Execute(cmd) if cmd.to_string() == "ma\"");
@@ -51,7 +51,7 @@ fn test_text_object_around_quotes() {
 #[test]
 fn test_text_object_around_paragraph() {
     let result = KeyHandler::handle_key(
-        &TextObjectAroundPending,
+        &TextObjectAroundPending { count: None },
         KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Execute(cmd) if cmd.to_string() == "map");
@@ -60,7 +60,7 @@ fn test_text_object_around_paragraph() {
 #[test]
 fn test_text_object_around_escape_cancels() {
     let result = KeyHandler::handle_key(
-        &TextObjectAroundPending,
+        &TextObjectAroundPending { count: None },
         KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Cancel);
@@ -69,7 +69,7 @@ fn test_text_object_around_escape_cancels() {
 #[test]
 fn test_text_object_around_invalid_cancels() {
     let result = KeyHandler::handle_key(
-        &TextObjectAroundPending,
+        &TextObjectAroundPending { count: None },
         KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Cancel);
@@ -82,7 +82,7 @@ fn test_text_object_around_invalid_cancels() {
 #[test]
 fn test_text_object_inside_word() {
     let result = KeyHandler::handle_key(
-        &TextObjectInsidePending,
+        &TextObjectInsidePending { count: None },
         KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Execute(cmd) if cmd.to_string() == "miw");
@@ -91,7 +91,7 @@ fn test_text_object_inside_word() {
 #[test]
 fn test_text_object_inside_brackets() {
     let result = KeyHandler::handle_key(
-        &TextObjectInsidePending,
+        &TextObjectInsidePending { count: None },
         KeyEvent::new(KeyCode::Char('['), KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Execute(cmd) if cmd.to_string() == "mi[");
@@ -100,7 +100,7 @@ fn test_text_object_inside_brackets() {
 #[test]
 fn test_text_object_inside_braces() {
     let result = KeyHandler::handle_key(
-        &TextObjectInsidePending,
+        &TextObjectInsidePending { count: None },
         KeyEvent::new(KeyCode::Char('{'), KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Execute(cmd) if cmd.to_string() == "mi{");
@@ -109,7 +109,7 @@ fn test_text_object_inside_braces() {
 #[test]
 fn test_text_object_inside_angle_brackets() {
     let result = KeyHandler::handle_key(
-        &TextObjectInsidePending,
+        &TextObjectInsidePending { count: None },
         KeyEvent::new(KeyCode::Char('<'), KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Execute(cmd) if cmd.to_string() == "mi<");
@@ -118,7 +118,7 @@ fn test_text_object_inside_angle_brackets() {
 #[test]
 fn test_text_object_inside_single_quote() {
     let result = KeyHandler::handle_key(
-        &TextObjectInsidePending,
+        &TextObjectInsidePending { count: None },
         KeyEvent::new(KeyCode::Char('\''), KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Execute(cmd) if cmd.to_string() == "mi'");
@@ -127,7 +127,7 @@ fn test_text_object_inside_single_quote() {
 #[test]
 fn test_text_object_inside_backtick() {
     let result = KeyHandler::handle_key(
-        &TextObjectInsidePending,
+        &TextObjectInsidePending { count: None },
         KeyEvent::new(KeyCode::Char('`'), KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Execute(cmd) if cmd.to_string() == "mi`");
@@ -136,7 +136,7 @@ fn test_text_object_inside_backtick() {
 #[test]
 fn test_text_object_inside_escape_cancels() {
     let result = KeyHandler::handle_key(
-        &TextObjectInsidePending,
+        &TextObjectInsidePending { count: None },
         KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Cancel);

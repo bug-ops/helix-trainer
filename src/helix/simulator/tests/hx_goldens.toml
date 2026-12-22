@@ -1341,3 +1341,144 @@ fn aadd(a: i32, b: i32) -> i32 {
     sum
 }
 """
+
+[[case]]
+id = "counted_inside_takes_the_second_pair"
+text = """
+((a))
+"""
+language = "rs"
+keys = ["l", "l", "2mi("]
+probe = "delete"
+expected = """
+()
+"""
+
+[[case]]
+id = "counted_around_takes_the_second_pair"
+text = """
+((a))
+"""
+language = "rs"
+keys = ["l", "l", "2ma("]
+probe = "delete"
+expected = """
+
+"""
+
+[[case]]
+id = "counted_inside_past_the_depth_stays"
+text = """
+((a))
+"""
+language = "rs"
+keys = ["l", "l", "9mi("]
+probe = "delete"
+expected = """
+(())
+"""
+
+[[case]]
+id = "counted_surround_delete_takes_the_second_pair"
+text = """
+(x(a)y)
+"""
+language = "rs"
+keys = ["l", "l", "l", "2md("]
+probe = "none"
+expected = """
+x(a)y
+"""
+
+[[case]]
+id = "counted_surround_replace_takes_the_second_pair"
+text = """
+(x(a)y)
+"""
+language = "rs"
+keys = ["l", "l", "l", "2mr(["]
+probe = "none"
+expected = """
+[x(a)y]
+"""
+
+[[case]]
+id = "counted_surround_add_ignores_the_count"
+text = """
+abc
+"""
+language = "rs"
+keys = ["2ms("]
+probe = "none"
+expected = """
+(a)bc
+"""
+
+[[case]]
+id = "counted_paragraph_takes_two"
+text = """
+a
+
+b
+
+c
+"""
+language = "rs"
+keys = ["2mip"]
+probe = "delete"
+expected = """
+
+c
+"""
+
+[[case]]
+id = "counted_match_brackets_runs_once"
+text = """
+(x(ab))
+"""
+language = "rs"
+keys = ["l", "l", "l", "2mm"]
+probe = "delete"
+expected = """
+(x(ab)
+"""
+
+[[case]]
+id = "match_brackets_inside_a_pair"
+text = """
+foo(bar)
+"""
+language = "rs"
+keys = ["l", "l", "l", "l", "l", "mm"]
+probe = "delete"
+expected = """
+foo(bar
+"""
+
+[[case]]
+id = "match_brackets_inside_nested_pairs"
+text = """
+(a(b)c)
+"""
+language = "rs"
+keys = ["l", "l", "l", "l", "l", "mm"]
+probe = "delete"
+expected = """
+(a(b)c
+"""
+
+[[case]]
+id = "select_line_on_an_empty_line_takes_the_next"
+text = """
+a
+
+b
+c
+"""
+language = "rs"
+keys = ["j", "x"]
+probe = "delete"
+expected = """
+a
+c
+"""

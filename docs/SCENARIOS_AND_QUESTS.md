@@ -360,7 +360,7 @@ commands_taught = ["*", "n"]
 
 ## Quest format
 
-The daily streak grows when a quest completes, at most once per local day. A day without a completed quest does not count, even if you practiced.
+The daily streak grows when a quest completes, at most once per local day. A day without a completed quest does not count, even if you practiced or launched the app: missing such a day breaks the streak. A streak freeze, if you hold one, covers a lapse of up to two days instead.
 
 Quests are defined in `quests/<locale>/daily.toml`. Each file requires a `[metadata]` section and an array of `[[quests]]` entries.
 

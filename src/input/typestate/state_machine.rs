@@ -54,25 +54,28 @@ impl InputStateMachine {
             InputState::Base => KeyHandler::handle_key(&BaseState, key),
             InputState::GotoPending => KeyHandler::handle_key(&GotoPending, key),
             InputState::ViewPending => KeyHandler::handle_key(&ViewPending, key),
-            InputState::MatchPending => KeyHandler::handle_key(&MatchPending, key),
+            InputState::MatchPending { count } => {
+                KeyHandler::handle_key(&MatchPending { count: *count }, key)
+            }
             InputState::SurroundAddPending => KeyHandler::handle_key(&SurroundAddPending, key),
-            InputState::SurroundDeletePending => {
-                KeyHandler::handle_key(&SurroundDeletePending, key)
+            InputState::SurroundDeletePending { count } => {
+                KeyHandler::handle_key(&SurroundDeletePending { count: *count }, key)
             }
-            InputState::SurroundReplaceFromPending => {
-                KeyHandler::handle_key(&SurroundReplaceFromPending, key)
+            InputState::SurroundReplaceFromPending { count } => {
+                KeyHandler::handle_key(&SurroundReplaceFromPending { count: *count }, key)
             }
-            InputState::SurroundReplaceToPending { from_char } => KeyHandler::handle_key(
+            InputState::SurroundReplaceToPending { from_char, count } => KeyHandler::handle_key(
                 &SurroundReplaceToPending {
                     from_char: *from_char,
+                    count: *count,
                 },
                 key,
             ),
-            InputState::TextObjectAroundPending => {
-                KeyHandler::handle_key(&TextObjectAroundPending, key)
+            InputState::TextObjectAroundPending { count } => {
+                KeyHandler::handle_key(&TextObjectAroundPending { count: *count }, key)
             }
-            InputState::TextObjectInsidePending => {
-                KeyHandler::handle_key(&TextObjectInsidePending, key)
+            InputState::TextObjectInsidePending { count } => {
+                KeyHandler::handle_key(&TextObjectInsidePending { count: *count }, key)
             }
             InputState::FindCharPending { motion } => {
                 KeyHandler::handle_key(&FindCharPending { motion: *motion }, key)
@@ -165,7 +168,7 @@ impl InputStateMachine {
     /// used to preview which brackets will be replaced.
     pub fn pending_surround_replace_char(&self) -> Option<char> {
         match &self.state {
-            InputState::SurroundReplaceToPending { from_char } => Some(*from_char),
+            InputState::SurroundReplaceToPending { from_char, .. } => Some(*from_char),
             _ => None,
         }
     }
@@ -258,7 +261,7 @@ impl InputStateMachine {
     /// Used for visual feedback in the editor.
     pub fn pending_surround_preview(&self) -> Option<SurroundPreview> {
         match &self.state {
-            InputState::SurroundReplaceToPending { from_char } => {
+            InputState::SurroundReplaceToPending { from_char, .. } => {
                 Some(SurroundPreview::Replace(*from_char))
             }
             _ => None,

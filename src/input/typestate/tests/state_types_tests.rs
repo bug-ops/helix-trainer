@@ -131,9 +131,18 @@ fn test_count_pending_equality() {
 
 #[test]
 fn test_surround_replace_to_pending_equality() {
-    let a = SurroundReplaceToPending { from_char: '(' };
-    let b = SurroundReplaceToPending { from_char: '(' };
-    let c = SurroundReplaceToPending { from_char: '[' };
+    let a = SurroundReplaceToPending {
+        from_char: '(',
+        count: None,
+    };
+    let b = SurroundReplaceToPending {
+        from_char: '(',
+        count: None,
+    };
+    let c = SurroundReplaceToPending {
+        from_char: '[',
+        count: None,
+    };
     assert_eq!(a, b);
     assert_ne!(a, c);
 }
@@ -163,13 +172,22 @@ fn test_all_state_types_debug() {
     assert!(!format!("{BaseState:?}").is_empty());
     assert!(!format!("{GotoPending:?}").is_empty());
     assert!(!format!("{ViewPending:?}").is_empty());
-    assert!(!format!("{MatchPending:?}").is_empty());
+    assert!(!format!("{:?}", MatchPending { count: None }).is_empty());
     assert!(!format!("{SurroundAddPending:?}").is_empty());
-    assert!(!format!("{SurroundDeletePending:?}").is_empty());
-    assert!(!format!("{SurroundReplaceFromPending:?}").is_empty());
-    assert!(!format!("{:?}", SurroundReplaceToPending { from_char: '(' }).is_empty());
-    assert!(!format!("{TextObjectAroundPending:?}").is_empty());
-    assert!(!format!("{TextObjectInsidePending:?}").is_empty());
+    assert!(!format!("{:?}", SurroundDeletePending { count: None }).is_empty());
+    assert!(!format!("{:?}", SurroundReplaceFromPending { count: None }).is_empty());
+    assert!(
+        !format!(
+            "{:?}",
+            SurroundReplaceToPending {
+                from_char: '(',
+                count: None
+            }
+        )
+        .is_empty()
+    );
+    assert!(!format!("{:?}", TextObjectAroundPending { count: None }).is_empty());
+    assert!(!format!("{:?}", TextObjectInsidePending { count: None }).is_empty());
     assert!(
         !format!(
             "{:?}",

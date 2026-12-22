@@ -8,9 +8,10 @@ use crate::helix::simulator::{EditorMode, HelixSimulator};
 use helix_core::graphemes::next_grapheme_boundary;
 use helix_core::line_ending::line_end_char_index;
 use helix_core::movement::skip_while;
-use helix_core::surround::find_nth_pairs_pos;
+use helix_core::surround::{self, find_nth_pairs_pos};
 use helix_core::textobject::{
-    TextObject, textobject_pair_surround_closest, textobject_paragraph, textobject_word,
+    TextObject, textobject_pair_surround, textobject_pair_surround_closest, textobject_paragraph,
+    textobject_word,
 };
 use helix_core::{Range, Selection, Tendril, Transaction};
 use std::num::NonZeroUsize;
@@ -386,7 +387,9 @@ pub fn select_line<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), Sim
         let (start_line, end_line) = range.line_range(slice);
         let start = doc.line_to_char(start_line);
         let end = doc.line_to_char((end_line + 1).min(doc.len_lines()));
-        let last_selected_line = if range.from() == start && range.to() == end {
+        // A point cursor covers its grapheme, so on an empty line it covers the whole line.
+        let covered = range.min_width_1(slice);
+        let last_selected_line = if covered.from() == start && covered.to() == end {
             end_line + 1
         } else {
             end_line
@@ -609,23 +612,23 @@ pub fn surround_selection<M: EditorMode>(
     Ok(())
 }
 
-/// Delete surrounding pair (Helix 'md{char}' command)
+/// Delete surrounding pair (Helix `{count}md{char}` command)
 ///
-/// One transaction (one undo step); the selection is mapped over the edit.
+/// The primary range loses the `count`th pair enclosing it. One transaction (one
+/// undo step); the selection is mapped over the edit.
 ///
 /// # Errors
 ///
-/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
-/// with the fallible commands that share the registry's function type.
+/// [`SimulatorError::SurroundPairNotFound`] when there is no such pair and
+/// [`SimulatorError::SurroundAmbiguousCursor`] when the cursor is on the quote
+/// that names the pair. The text is unchanged in both cases.
 pub fn delete_surround<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     surround_char: char,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
     let (open, _) = get_surround_pair(surround_char);
-
-    let Some((open_pos, close_pos)) = find_ordered_surrounding_pair(sim, open) else {
-        return Ok(());
-    };
+    let (open_pos, close_pos) = find_ordered_surrounding_pair(sim, open, count)?;
 
     let transaction = Transaction::change(
         &sim.doc,
@@ -640,26 +643,28 @@ pub fn delete_surround<M: EditorMode>(
     Ok(())
 }
 
-/// Replace surrounding pair (Helix 'mr{from}{to}' command)
+/// Replace surrounding pair (Helix `{count}mr{from}{to}` command)
 ///
-/// One transaction (one undo step); the selection is unchanged because the
-/// replacement characters have the same width.
+/// The `count`th pair enclosing the primary range is replaced. One transaction
+/// (one undo step); the selection is unchanged because the replacement characters
+/// have the same width.
 ///
 /// # Errors
 ///
+/// [`SimulatorError::SurroundPairNotFound`] and
+/// [`SimulatorError::SurroundAmbiguousCursor`] as [`delete_surround`];
 /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
 /// size cap.
 pub fn replace_surround<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     from_char: char,
     to_char: char,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
     let (from_open, _) = get_surround_pair(from_char);
     let (to_open, to_close) = get_surround_pair(to_char);
 
-    let Some((open_pos, close_pos)) = find_ordered_surrounding_pair(sim, from_open) else {
-        return Ok(());
-    };
+    let (open_pos, close_pos) = find_ordered_surrounding_pair(sim, from_open, count)?;
 
     let transaction = Transaction::change(
         &sim.doc,
@@ -684,31 +689,29 @@ pub fn replace_surround<M: EditorMode>(
 
 use crate::helix::get_bracket_pair as get_surround_pair;
 
-/// Positions of the pair around the primary range, opener first.
+/// Positions of the `count`th pair around the primary range, opener first.
 ///
 /// helix-core returns them in the range's direction, so a backward range
 /// yields `(close, open)`, which would make overlapping, unsorted changes.
 fn find_ordered_surrounding_pair<M: EditorMode>(
     sim: &HelixSimulator<M>,
     open: char,
-) -> Option<(usize, usize)> {
+    count: NonZeroUsize,
+) -> Result<(usize, usize), SimulatorError> {
     let range = sim.selection.primary();
-    let (first, second) = find_nth_pairs_pos(sim.doc.slice(..), open, range, 1).ok()?;
-    Some((first.min(second), first.max(second)))
+    let (first, second) = find_nth_pairs_pos(sim.doc.slice(..), open, range, count.get()).map_err(
+        |error| match error {
+            surround::Error::CursorOnAmbiguousPair => SimulatorError::SurroundAmbiguousCursor,
+            // `CursorOverlap` needs several ranges, and only one is looked up.
+            surround::Error::PairNotFound
+            | surround::Error::RangeExceedsText
+            | surround::Error::CursorOverlap => SimulatorError::SurroundPairNotFound,
+        },
+    )?;
+    Ok((first.min(second), first.max(second)))
 }
 
-fn find_surrounding_pair<M: EditorMode>(
-    sim: &HelixSimulator<M>,
-    _pos: usize,
-    open: char,
-    _close: char,
-) -> Option<(usize, usize)> {
-    let slice = sim.doc.slice(..);
-    let range = sim.selection.primary();
-    find_nth_pairs_pos(slice, open, range, 1).ok()
-}
-
-/// Select around text object (Helix 'ma{obj}' command)
+/// Select around text object (Helix `{count}ma{obj}` command)
 ///
 /// # Errors
 ///
@@ -717,25 +720,13 @@ fn find_surrounding_pair<M: EditorMode>(
 pub fn select_around_textobject<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     obj: char,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    match obj {
-        'w' => select_around_word(sim, false),
-        'W' => select_around_word(sim, true),
-        '(' | ')' => select_around_bracket(sim, '(', ')'),
-        '[' | ']' => select_around_bracket(sim, '[', ']'),
-        '{' | '}' => select_around_bracket(sim, '{', '}'),
-        '<' | '>' => select_around_bracket(sim, '<', '>'),
-        '"' => select_around_quote(sim, '"'),
-        '\'' => select_around_quote(sim, '\''),
-        '`' => select_around_quote(sim, '`'),
-        'p' => select_around_paragraph(sim),
-        'm' => select_closest_pair(sim, TextObject::Around),
-        _ => {}
-    }
+    select_textobject(sim, TextObject::Around, obj, count);
     Ok(())
 }
 
-/// Select inside text object (Helix 'mi{obj}' command)
+/// Select inside text object (Helix `{count}mi{obj}` command)
 ///
 /// # Errors
 ///
@@ -744,132 +735,40 @@ pub fn select_around_textobject<M: EditorMode>(
 pub fn select_inside_textobject<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     obj: char,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    match obj {
-        'w' => select_inside_word(sim, false),
-        'W' => select_inside_word(sim, true),
-        '(' | ')' => select_inside_bracket(sim, '(', ')'),
-        '[' | ']' => select_inside_bracket(sim, '[', ']'),
-        '{' | '}' => select_inside_bracket(sim, '{', '}'),
-        '<' | '>' => select_inside_bracket(sim, '<', '>'),
-        '"' => select_inside_quote(sim, '"'),
-        '\'' => select_inside_quote(sim, '\''),
-        '`' => select_inside_quote(sim, '`'),
-        'p' => select_inside_paragraph(sim),
-        'm' => select_closest_pair(sim, TextObject::Inside),
-        _ => {}
-    }
+    select_textobject(sim, TextObject::Inside, obj, count);
     Ok(())
 }
 
-/// `mim` / `mam`: the closest bracket pair around the cursor, as hx
-/// `textobject_pair_surround_closest` (no syntax tree needed).
-fn select_closest_pair<M: EditorMode>(sim: &mut HelixSimulator<M>, object: TextObject) {
-    let slice = sim.doc.slice(..);
-    let new_range =
-        textobject_pair_surround_closest(None, slice, sim.selection.primary(), object, 1);
-
-    sim.selection = Selection::single(new_range.anchor, new_range.head);
-}
-
-fn select_around_word<M: EditorMode>(sim: &mut HelixSimulator<M>, big_word: bool) {
+/// Select `obj` around the primary range as hx `select_textobject`; without the
+/// object the selection stays. `w` and `W` ignore the count.
+fn select_textobject<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+    kind: TextObject,
+    obj: char,
+    count: NonZeroUsize,
+) {
     if sim.doc.len_chars() == 0 {
         return;
     }
 
     let slice = sim.doc.slice(..);
     let range = sim.selection.primary();
-
-    let new_range = textobject_word(slice, range, TextObject::Around, 1, big_word);
-
-    sim.selection = Selection::single(new_range.anchor, new_range.head);
-}
-
-fn select_inside_word<M: EditorMode>(sim: &mut HelixSimulator<M>, big_word: bool) {
-    if sim.doc.len_chars() == 0 {
-        return;
-    }
-
-    let slice = sim.doc.slice(..);
-    let range = sim.selection.primary();
-
-    let new_range = textobject_word(slice, range, TextObject::Inside, 1, big_word);
-
-    sim.selection = Selection::single(new_range.anchor, new_range.head);
-}
-
-fn select_around_bracket<M: EditorMode>(sim: &mut HelixSimulator<M>, open: char, close: char) {
-    let head = sim.selection.primary().head;
-
-    let Some((open_pos, close_pos)) = find_surrounding_pair(sim, head, open, close) else {
-        return;
+    let count = count.get();
+    let selected = match obj {
+        'w' => textobject_word(slice, range, kind, count, false),
+        'W' => textobject_word(slice, range, kind, count, true),
+        'p' => textobject_paragraph(slice, range, kind, count),
+        'm' => textobject_pair_surround_closest(None, slice, range, kind, count),
+        '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`' => {
+            textobject_pair_surround(None, slice, range, kind, obj, count)
+        }
+        _ => return,
     };
-
-    sim.selection = Selection::single(open_pos, close_pos + 1);
-}
-
-fn select_inside_bracket<M: EditorMode>(sim: &mut HelixSimulator<M>, open: char, close: char) {
-    let head = sim.selection.primary().head;
-
-    let Some((open_pos, close_pos)) = find_surrounding_pair(sim, head, open, close) else {
-        return;
-    };
-
-    if open_pos + 1 < close_pos {
-        sim.selection = Selection::single(open_pos + 1, close_pos);
-    } else {
-        sim.selection = Selection::point(open_pos + 1);
+    if selected != range {
+        sim.selection = Selection::single(selected.anchor, selected.head);
     }
-}
-
-fn select_around_quote<M: EditorMode>(sim: &mut HelixSimulator<M>, quote: char) {
-    let head = sim.selection.primary().head;
-
-    let Some((open_pos, close_pos)) = find_surrounding_pair(sim, head, quote, quote) else {
-        return;
-    };
-
-    sim.selection = Selection::single(open_pos, close_pos + 1);
-}
-
-fn select_inside_quote<M: EditorMode>(sim: &mut HelixSimulator<M>, quote: char) {
-    let head = sim.selection.primary().head;
-
-    let Some((open_pos, close_pos)) = find_surrounding_pair(sim, head, quote, quote) else {
-        return;
-    };
-
-    if open_pos + 1 < close_pos {
-        sim.selection = Selection::single(open_pos + 1, close_pos);
-    } else {
-        sim.selection = Selection::point(open_pos + 1);
-    }
-}
-
-fn select_around_paragraph<M: EditorMode>(sim: &mut HelixSimulator<M>) {
-    if sim.doc.len_chars() == 0 {
-        return;
-    }
-
-    let slice = sim.doc.slice(..);
-    let range = sim.selection.primary();
-
-    let new_range = textobject_paragraph(slice, range, TextObject::Around, 1);
-
-    sim.selection = Selection::single(new_range.anchor, new_range.head);
-}
-
-fn select_inside_paragraph<M: EditorMode>(sim: &mut HelixSimulator<M>) {
-    if sim.doc.len_chars() == 0 {
-        return;
-    }
-
-    let slice = sim.doc.slice(..);
-    let range = sim.selection.primary();
-
-    let new_range = textobject_paragraph(slice, range, TextObject::Inside, 1);
-
-    sim.selection = Selection::single(new_range.anchor, new_range.head);
 }
 
 /// Join lines like [`join_lines`] and select every inserted space
@@ -906,6 +805,9 @@ pub fn join_selections_space<M: EditorMode>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
+
+    const ONCE: NonZeroUsize = NonZeroUsize::MIN;
     use crate::helix::simulator::NormalMode;
 
     #[test]
@@ -1071,7 +973,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("(hello) world".to_string());
         sim.selection = Selection::point(3); // Cursor inside parens
 
-        delete_surround(&mut sim, '(').unwrap();
+        delete_surround(&mut sim, '(', ONCE).unwrap();
 
         assert_eq!(sim.doc.to_string(), "hello world");
     }
@@ -1081,7 +983,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("[hello] world".to_string());
         sim.selection = Selection::point(3);
 
-        delete_surround(&mut sim, '[').unwrap();
+        delete_surround(&mut sim, '[', ONCE).unwrap();
 
         assert_eq!(sim.doc.to_string(), "hello world");
     }
@@ -1092,7 +994,7 @@ mod tests {
             HelixSimulator::new("\"hello\" world".to_string());
         sim.selection = Selection::point(3);
 
-        delete_surround(&mut sim, '"').unwrap();
+        delete_surround(&mut sim, '"', ONCE).unwrap();
 
         assert_eq!(sim.doc.to_string(), "hello world");
     }
@@ -1102,7 +1004,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("((inner))".to_string());
         sim.selection = Selection::point(3); // Cursor on 'n'
 
-        delete_surround(&mut sim, '(').unwrap();
+        delete_surround(&mut sim, '(', ONCE).unwrap();
 
         assert_eq!(sim.doc.to_string(), "(inner)");
     }
@@ -1112,7 +1014,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("(hello) world".to_string());
         sim.selection = Selection::point(3);
 
-        replace_surround(&mut sim, '(', '[').unwrap();
+        replace_surround(&mut sim, '(', '[', ONCE).unwrap();
 
         assert_eq!(sim.doc.to_string(), "[hello] world");
     }
@@ -1123,7 +1025,7 @@ mod tests {
             HelixSimulator::new("\"hello\" world".to_string());
         sim.selection = Selection::point(3);
 
-        replace_surround(&mut sim, '"', '\'').unwrap();
+        replace_surround(&mut sim, '"', '\'', ONCE).unwrap();
 
         assert_eq!(sim.doc.to_string(), "'hello' world");
     }
@@ -1147,10 +1049,23 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("hello world".to_string());
         sim.selection = Selection::point(3);
 
-        // Should not error, just do nothing
-        delete_surround(&mut sim, '(').unwrap();
+        assert_matches!(
+            delete_surround(&mut sim, '(', ONCE),
+            Err(SimulatorError::SurroundPairNotFound)
+        );
 
         assert_eq!(sim.doc.to_string(), "hello world");
+    }
+
+    /// #742: a cursor on an empty line covers that whole line, so `x` takes the next one too.
+    #[test]
+    fn select_line_on_an_empty_line_extends_to_the_next_line() {
+        let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("a\n\nb\nc\n".to_string());
+        sim.selection = Selection::point(2);
+
+        select_line(&mut sim).unwrap();
+
+        assert_eq!(sim.selection, Selection::single(2, 5));
     }
 
     // Text object tests
@@ -1160,7 +1075,7 @@ mod tests {
             HelixSimulator::new("hello world test".to_string());
         sim.selection = Selection::point(7); // Cursor on 'o' in "world"
 
-        select_around_textobject(&mut sim, 'w').unwrap();
+        select_around_textobject(&mut sim, 'w', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // Should select "world " (including trailing space)
@@ -1174,7 +1089,7 @@ mod tests {
             HelixSimulator::new("hello world test".to_string());
         sim.selection = Selection::point(7); // Cursor on 'o' in "world"
 
-        select_inside_textobject(&mut sim, 'w').unwrap();
+        select_inside_textobject(&mut sim, 'w', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // Should select "world" (excluding trailing space)
@@ -1188,7 +1103,7 @@ mod tests {
             HelixSimulator::new("hello-world test".to_string());
         sim.selection = Selection::point(7); // Cursor on 'w' in "hello-world"
 
-        select_around_textobject(&mut sim, 'W').unwrap();
+        select_around_textobject(&mut sim, 'W', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // WORD includes hyphen
@@ -1202,7 +1117,7 @@ mod tests {
             HelixSimulator::new("hello-world test".to_string());
         sim.selection = Selection::point(7);
 
-        select_inside_textobject(&mut sim, 'W').unwrap();
+        select_inside_textobject(&mut sim, 'W', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // WORD includes hyphen
@@ -1215,7 +1130,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("fn(arg1, arg2)".to_string());
         sim.selection = Selection::point(5); // Cursor on 'g' in "arg1"
 
-        select_around_textobject(&mut sim, '(').unwrap();
+        select_around_textobject(&mut sim, '(', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // Should select "(arg1, arg2)" including parens
@@ -1228,7 +1143,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("fn(arg1, arg2)".to_string());
         sim.selection = Selection::point(5);
 
-        select_inside_textobject(&mut sim, '(').unwrap();
+        select_inside_textobject(&mut sim, '(', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // Should select "arg1, arg2" excluding parens
@@ -1241,7 +1156,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("[1, 2, 3]".to_string());
         sim.selection = Selection::point(4); // Cursor on '2'
 
-        select_around_textobject(&mut sim, '[').unwrap();
+        select_around_textobject(&mut sim, '[', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 0);
@@ -1253,7 +1168,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("[1, 2, 3]".to_string());
         sim.selection = Selection::point(4);
 
-        select_inside_textobject(&mut sim, '[').unwrap();
+        select_inside_textobject(&mut sim, '[', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 1);
@@ -1265,7 +1180,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("{ x: 1, y: 2 }".to_string());
         sim.selection = Selection::point(5); // Cursor on '1'
 
-        select_around_textobject(&mut sim, '{').unwrap();
+        select_around_textobject(&mut sim, '{', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 0);
@@ -1277,7 +1192,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("{ x: 1, y: 2 }".to_string());
         sim.selection = Selection::point(5);
 
-        select_inside_textobject(&mut sim, '{').unwrap();
+        select_inside_textobject(&mut sim, '{', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 1);
@@ -1289,7 +1204,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("Vec<T>".to_string());
         sim.selection = Selection::point(4); // Cursor on 'T'
 
-        select_around_textobject(&mut sim, '<').unwrap();
+        select_around_textobject(&mut sim, '<', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 3);
@@ -1301,7 +1216,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("Vec<T>".to_string());
         sim.selection = Selection::point(4);
 
-        select_inside_textobject(&mut sim, '<').unwrap();
+        select_inside_textobject(&mut sim, '<', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 4);
@@ -1314,7 +1229,7 @@ mod tests {
             HelixSimulator::new("let s = \"hello\";".to_string());
         sim.selection = Selection::point(10); // Cursor on 'e' in "hello"
 
-        select_around_textobject(&mut sim, '"').unwrap();
+        select_around_textobject(&mut sim, '"', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // Should select "\"hello\"" including quotes
@@ -1328,7 +1243,7 @@ mod tests {
             HelixSimulator::new("let s = \"hello\";".to_string());
         sim.selection = Selection::point(10);
 
-        select_inside_textobject(&mut sim, '"').unwrap();
+        select_inside_textobject(&mut sim, '"', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // Should select "hello" excluding quotes
@@ -1341,7 +1256,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("let c = 'x';".to_string());
         sim.selection = Selection::point(9); // Cursor on 'x'
 
-        select_around_textobject(&mut sim, '\'').unwrap();
+        select_around_textobject(&mut sim, '\'', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 8);
@@ -1353,7 +1268,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("let c = 'x';".to_string());
         sim.selection = Selection::point(9);
 
-        select_inside_textobject(&mut sim, '\'').unwrap();
+        select_inside_textobject(&mut sim, '\'', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 9);
@@ -1365,7 +1280,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("run `ls -la`".to_string());
         sim.selection = Selection::point(6); // Cursor on 's'
 
-        select_around_textobject(&mut sim, '`').unwrap();
+        select_around_textobject(&mut sim, '`', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 4);
@@ -1377,7 +1292,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("run `ls -la`".to_string());
         sim.selection = Selection::point(6);
 
-        select_inside_textobject(&mut sim, '`').unwrap();
+        select_inside_textobject(&mut sim, '`', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 5);
@@ -1390,7 +1305,7 @@ mod tests {
             HelixSimulator::new("line 1\nline 2\n\nline 3".to_string());
         sim.selection = Selection::point(8); // Cursor on line 2
 
-        select_around_textobject(&mut sim, 'p').unwrap();
+        select_around_textobject(&mut sim, 'p', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // Should select first paragraph including the blank line separator
@@ -1405,7 +1320,7 @@ mod tests {
             HelixSimulator::new("line 1\nline 2\n\nline 3".to_string());
         sim.selection = Selection::point(8); // Cursor on line 2
 
-        select_inside_textobject(&mut sim, 'p').unwrap();
+        select_inside_textobject(&mut sim, 'p', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // Should select first paragraph content including line newlines
@@ -1419,7 +1334,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("hello   world".to_string());
         sim.selection = Selection::point(6); // Cursor on whitespace
 
-        select_inside_textobject(&mut sim, 'w').unwrap();
+        select_inside_textobject(&mut sim, 'w', ONCE).unwrap();
 
         // When on whitespace, inside word does nothing
         let range = sim.selection.primary();
@@ -1432,7 +1347,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("hello   world".to_string());
         sim.selection = Selection::point(6); // Cursor on whitespace (second space)
 
-        select_around_textobject(&mut sim, 'w').unwrap();
+        select_around_textobject(&mut sim, 'w', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // helix-core behavior: around on pure whitespace returns same position (no change)
@@ -1447,10 +1362,10 @@ mod tests {
         sim.selection = Selection::point(2);
 
         // Unknown text object should do nothing
-        select_around_textobject(&mut sim, 'z').unwrap();
+        select_around_textobject(&mut sim, 'z', ONCE).unwrap();
         assert_eq!(sim.selection.primary().head, 2);
 
-        select_inside_textobject(&mut sim, 'z').unwrap();
+        select_inside_textobject(&mut sim, 'z', ONCE).unwrap();
         assert_eq!(sim.selection.primary().head, 2);
     }
 
@@ -1459,7 +1374,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("foo()".to_string());
         sim.selection = Selection::point(4); // Cursor after '('
 
-        select_inside_textobject(&mut sim, '(').unwrap();
+        select_inside_textobject(&mut sim, '(', ONCE).unwrap();
 
         // Empty inside - should be a point selection
         let range = sim.selection.primary();
@@ -1472,7 +1387,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("fn(a, (b, c))".to_string());
         sim.selection = Selection::point(8); // Cursor on 'b'
 
-        select_around_textobject(&mut sim, '(').unwrap();
+        select_around_textobject(&mut sim, '(', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // Should select innermost "(b, c)"
@@ -1487,11 +1402,11 @@ mod tests {
         sim.selection = Selection::point(0);
 
         // Should not panic on any text object
-        select_around_textobject(&mut sim, 'w').unwrap();
-        select_inside_textobject(&mut sim, 'w').unwrap();
-        select_around_textobject(&mut sim, '(').unwrap();
-        select_inside_textobject(&mut sim, '"').unwrap();
-        select_around_textobject(&mut sim, 'p').unwrap();
+        select_around_textobject(&mut sim, 'w', ONCE).unwrap();
+        select_inside_textobject(&mut sim, 'w', ONCE).unwrap();
+        select_around_textobject(&mut sim, '(', ONCE).unwrap();
+        select_inside_textobject(&mut sim, '"', ONCE).unwrap();
+        select_around_textobject(&mut sim, 'p', ONCE).unwrap();
     }
 
     // Critical: Boundary position tests
@@ -1500,7 +1415,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("hello world".to_string());
         sim.selection = Selection::point(0);
 
-        select_around_textobject(&mut sim, 'w').unwrap();
+        select_around_textobject(&mut sim, 'w', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 0);
@@ -1512,7 +1427,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("hello world".to_string());
         sim.selection = Selection::point(10); // On 'd' in "world"
 
-        select_around_textobject(&mut sim, 'w').unwrap();
+        select_around_textobject(&mut sim, 'w', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // helix-core behavior: "around" word at document end includes leading space
@@ -1528,7 +1443,7 @@ mod tests {
         sim.selection = Selection::point(4);
 
         // Use closing paren ')' instead of opening '('
-        select_around_textobject(&mut sim, ')').unwrap();
+        select_around_textobject(&mut sim, ')', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 2);
@@ -1541,7 +1456,7 @@ mod tests {
         sim.selection = Selection::point(2);
 
         // Use closing bracket ']'
-        select_inside_textobject(&mut sim, ']').unwrap();
+        select_inside_textobject(&mut sim, ']', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 1);
@@ -1553,7 +1468,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("{x}".to_string());
         sim.selection = Selection::point(1);
 
-        select_around_textobject(&mut sim, '}').unwrap();
+        select_around_textobject(&mut sim, '}', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 0);
@@ -1565,7 +1480,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("<T>".to_string());
         sim.selection = Selection::point(1);
 
-        select_inside_textobject(&mut sim, '>').unwrap();
+        select_inside_textobject(&mut sim, '>', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 1);
@@ -1579,7 +1494,7 @@ mod tests {
         sim.selection = Selection::point(3);
 
         // No matching closing bracket - should do nothing
-        select_inside_textobject(&mut sim, '(').unwrap();
+        select_inside_textobject(&mut sim, '(', ONCE).unwrap();
 
         // Selection should remain unchanged
         let range = sim.selection.primary();
@@ -1593,7 +1508,7 @@ mod tests {
         sim.selection = Selection::point(10);
 
         // No matching closing quote - should do nothing
-        select_around_textobject(&mut sim, '"').unwrap();
+        select_around_textobject(&mut sim, '"', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.head, 10);
@@ -1605,7 +1520,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("(((deep)))".to_string());
         sim.selection = Selection::point(4); // On 'e'
 
-        select_around_textobject(&mut sim, '(').unwrap();
+        select_around_textobject(&mut sim, '(', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // Should select innermost "(deep)"
@@ -1618,7 +1533,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("[[[inner]]]".to_string());
         sim.selection = Selection::point(4); // On 'n'
 
-        select_inside_textobject(&mut sim, '[').unwrap();
+        select_inside_textobject(&mut sim, '[', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // Should select "inner" from innermost brackets
@@ -1632,7 +1547,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("para1\n\npara2".to_string());
         sim.selection = Selection::point(6); // On blank line (the \n)
 
-        select_around_textobject(&mut sim, 'p').unwrap();
+        select_around_textobject(&mut sim, 'p', ONCE).unwrap();
 
         // Should select something (the blank line itself or adjacent paragraph)
         let range = sim.selection.primary();
@@ -1645,7 +1560,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("single line".to_string());
         sim.selection = Selection::point(5);
 
-        select_around_textobject(&mut sim, 'p').unwrap();
+        select_around_textobject(&mut sim, 'p', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // Should select entire document
@@ -1659,7 +1574,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("x = \"\"".to_string());
         sim.selection = Selection::point(5); // Between the quotes
 
-        select_inside_textobject(&mut sim, '"').unwrap();
+        select_inside_textobject(&mut sim, '"', ONCE).unwrap();
 
         // Empty inside - should be point selection
         let range = sim.selection.primary();
@@ -1671,7 +1586,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("c = ''".to_string());
         sim.selection = Selection::point(5);
 
-        select_inside_textobject(&mut sim, '\'').unwrap();
+        select_inside_textobject(&mut sim, '\'', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), range.to());
@@ -1683,7 +1598,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("a b c".to_string());
         sim.selection = Selection::point(2); // On 'b'
 
-        select_around_textobject(&mut sim, 'w').unwrap();
+        select_around_textobject(&mut sim, 'w', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // "b " including trailing space
@@ -1696,7 +1611,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("a b c".to_string());
         sim.selection = Selection::point(2);
 
-        select_inside_textobject(&mut sim, 'w').unwrap();
+        select_inside_textobject(&mut sim, 'w', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // Just "b"
@@ -1711,7 +1626,7 @@ mod tests {
             HelixSimulator::new("foo@bar.com test".to_string());
         sim.selection = Selection::point(5); // On 'a' in bar
 
-        select_around_textobject(&mut sim, 'W').unwrap();
+        select_around_textobject(&mut sim, 'W', ONCE).unwrap();
 
         let range = sim.selection.primary();
         // "foo@bar.com " is one WORD
@@ -1725,7 +1640,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("{\n  x: 1\n}".to_string());
         sim.selection = Selection::point(5); // On 'x'
 
-        select_around_textobject(&mut sim, '{').unwrap();
+        select_around_textobject(&mut sim, '{', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 0);
@@ -1737,7 +1652,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("(\n  arg\n)".to_string());
         sim.selection = Selection::point(4); // On 'a'
 
-        select_inside_textobject(&mut sim, '(').unwrap();
+        select_inside_textobject(&mut sim, '(', ONCE).unwrap();
 
         let range = sim.selection.primary();
         assert_eq!(range.from(), 1);

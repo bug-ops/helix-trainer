@@ -8,9 +8,12 @@ use helix_core::{
     doc_formatter::TextFormat,
     graphemes::prev_grapheme_boundary,
     line_ending::line_end_char_index,
-    match_brackets::find_matching_bracket_plaintext,
+    match_brackets::{
+        find_matching_bracket_plaintext, get_pair, is_close_bracket, is_open_bracket,
+    },
     movement::{self, Direction, Movement},
     search::{find_nth_next, find_nth_prev},
+    surround::find_nth_pairs_pos,
     text_annotations::TextAnnotations,
 };
 use std::num::NonZeroUsize;
@@ -490,12 +493,39 @@ pub fn goto_last_line<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), 
     Ok(())
 }
 
+/// The closing `)`, `]` or `}` of the innermost pair around `pos`.
+///
+/// One outward scan: asking helix-core for the nth closest pair restarts it for every
+/// enclosing `<>` or typographic pair, which is quadratic when they nest deeply.
+fn enclosing_close(slice: RopeSlice, pos: usize) -> Option<usize> {
+    let mut inner_openers = Vec::new();
+    slice.chars_at(pos).enumerate().find_map(|(offset, ch)| {
+        if is_open_bracket(ch) {
+            inner_openers.push(ch);
+        } else if is_close_bracket(ch) {
+            if inner_openers.last() == Some(&get_pair(ch).0) {
+                inner_openers.pop();
+            } else if matches!(ch, ')' | ']' | '}') {
+                let close = pos + offset;
+                let (open, _) = find_nth_pairs_pos(slice, ch, Range::point(close), 1).ok()?;
+                // `+ 1` as helix-core's closest-pair search, which differs only for mismatched pairs.
+                return (open <= pos + 1).then_some(close);
+            }
+        }
+        None
+    })
+}
+
 /// Match brackets - jump to the bracket matching the one under each range's
 /// block cursor (Helix 'mm' command)
 ///
 /// The bracket is the character under the head's block cursor, so for a
-/// forward selection that is its last selected character. Each range with a
-/// bracket there collapses onto the matching one; the others stay.
+/// forward selection that is its last selected character. A range with no
+/// matched bracket there moves to the closing bracket of the enclosing pair, and
+/// one outside every pair stays.
+///
+/// The lookup is plaintext, where hx reads the syntax tree: hx also pairs quotes
+/// and generic `<>`, and skips brackets inside strings.
 ///
 /// # Errors
 ///
@@ -504,7 +534,10 @@ pub fn goto_last_line<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), 
 pub fn match_brackets<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
     let slice = sim.doc.slice(..);
     sim.selection = sim.selection.clone().transform(|range| {
-        find_matching_bracket_plaintext(slice, range.cursor(slice)).map_or(range, Range::point)
+        let pos = range.cursor(slice);
+        find_matching_bracket_plaintext(slice, pos)
+            .or_else(|| enclosing_close(slice, pos))
+            .map_or(range, Range::point)
     });
     Ok(())
 }

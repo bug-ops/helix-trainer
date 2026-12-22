@@ -53,6 +53,8 @@ The 2026-12-17 P1-P3 issue batch (30 issues) adds one delta per changed capabili
 | [[key-history-popup-training-overlap/changes/archive/2026-12-17-p1-p3-issue-batch\|key-history-popup-training-overlap]] | #719 |
 | [[code-health-modern-apis-and-tech-debt/changes/archive/2026-12-17-p1-p3-issue-batch\|code-health-modern-apis-and-tech-debt]] | #692 |
 
+The 2026-12-21 P2-P3 issue batch adds one delta per changed capability (merged into its spec and archived on 2026-12-22) to [[helix-core-post-25-07-1-upgrade-readiness/changes/archive/2026-12-22-p2-p3-issue-batch|helix-core]] (#737, #743, #734, #736, and #742 for `x` on an empty line, FR-016), [[module-layering-and-typed-commands/changes/archive/2026-12-22-p2-p3-issue-batch|module-layering]] (#737), [[local-day-boundary-for-daily-rules/changes/archive/2026-12-22-p2-p3-issue-batch|local-day boundary]] (#739), [[fsrs-review-rating-and-session/changes/archive/2026-12-22-p2-p3-issue-batch|review rating]] (#740), [[arcade-gamification-session-fixes/changes/archive/2026-12-22-p2-p3-issue-batch|gamification]] (#735) and [[data-and-runtime-hardening/changes/archive/2026-12-22-p2-p3-issue-batch|runtime hardening]] (#741). The rest of #742 (`_`, trim selections) is Helix parity that no package describes; excluded scope is tracked in #756-#767.
+
 | Feature | Phase | Status |
 |---------|-------|--------|
 | [[local-day-boundary-for-daily-rules/spec\|Daily Quests, Streaks and the Daily Challenge Roll Over at Local Midnight]] | specify (lightweight spec) | proposed — #660; `PlayerDay`, `today > stored`, upgrade-day and time-zone rules; user-approved local midnight |

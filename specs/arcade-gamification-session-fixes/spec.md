@@ -548,7 +548,34 @@ GIVEN an arcade completion that raises a command's mastery level
 THEN a mastery notification is shown and commands_executed grows by the action count
 ```
 
-## 13. See Also
+## 13. Specialist Achievement (#735, 2026-12-21)
+
+### FR-042
+
+The `Specialist` achievement SHALL unlock WHEN at least one command category is mastered, where:
+
+- **tracked command**: a command that has a card in `PerformanceTracker` (`all_commands()`);
+- **category**: the `helix::registry::metadata::Category` of the command registry entry whose key equals the card's `CommandId`. It is not `ScenarioCategory`. A card with no registry entry belongs to no category and neither counts nor blocks;
+- **mastered category**: it holds at least TWO tracked commands and every one of them is at `MasteryLevel::Master`.
+
+The two-command minimum keeps the condition distinct from `MasterOneCommand`. An already unlocked `Specialist` stays unlocked; `MasterOneCommand` and `MasterTenCommands` are unchanged. The achievement description in the locales states the new condition.
+
+**Priority**: must
+
+### Acceptance criteria
+
+```
+GIVEN one tracked command at Master
+THEN  MasterOneCommand unlocks and Specialist does not
+
+GIVEN two tracked commands of one category, both Master
+THEN  Specialist unlocks
+
+GIVEN a category with a Master command and a tracked command below Master, and no other mastered category
+THEN  Specialist stays locked
+```
+
+## 14. See Also
 
 - [[constitution]] — project principles
 - [[local-day-boundary-for-daily-rules/spec]] — local-midnight day rule (#660)

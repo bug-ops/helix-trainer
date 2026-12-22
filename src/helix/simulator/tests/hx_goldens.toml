@@ -4139,30 +4139,6 @@ probe = "selection"
 expected = "abc\n@f\nghi\n"
 
 [[case]]
-id = "scenario_rotate_forward"
-text = "foo bar foo baz foo\n"
-language = "rs"
-keys = ["%", "s foo", ")", "Alt-,"]
-probe = "selection"
-expected = "@ bar foo baz @\n"
-
-[[case]]
-id = "scenario_rotate_backward"
-text = "foo bar foo baz foo\n"
-language = "rs"
-keys = ["%", "s foo", "(", "Alt-,"]
-probe = "selection"
-expected = "@ bar @ baz foo\n"
-
-[[case]]
-id = "scenario_goto_modification"
-text = "fn main() {\n    let total = TODO;\n    println!(\"{total}\");\n}\nconst LIMIT: u32 = 100;\n"
-language = "rs"
-keys = ["j", "fT", "miw", "d", "ge", "f1", "miw", "y", "g.", "P"]
-probe = "selection"
-expected = "fn main() {\n    let total = @;\n    println!(\"{total}\");\n}\nconst LIMIT: u32 = 100;\n"
-
-[[case]]
 id = "object_any_inside_pipe"
 text = "x |bo ld| y\n"
 language = "rs"
@@ -4601,3 +4577,59 @@ language = "rs"
 keys = ["j", "j", "fb", ";", "mam"]
 probe = "delete"
 expected = "fn f() {\n    /* it's\n     */\n}\n"
+
+[[case]]
+id = "rotate_primary_backward_by_the_number_of_selections"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", "3(", ","]
+probe = "selection"
+expected = "@1 a2 a3\n"
+
+[[case]]
+id = "rotate_primary_backward_past_the_number_of_selections"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", "4(", ","]
+probe = "selection"
+expected = "@1 a2 a3\n"
+
+[[case]]
+id = "rotate_primary_backward_far_past_from_the_last"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", ")", ")", "9(", ","]
+probe = "selection"
+expected = "a1 a2 @3\n"
+
+[[case]]
+id = "rotate_primary_forward_past_the_number_of_selections"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", "4)", ","]
+probe = "selection"
+expected = "a1 @2 a3\n"
+
+[[case]]
+id = "scenario_rotate_forward"
+text = "let sum = item + item + item + item + item + 1;\n"
+language = "rs"
+keys = ["%", "s item", "2)", ","]
+probe = "selection"
+expected = "let sum = item + item + @ + item + item + 1;\n"
+
+[[case]]
+id = "scenario_rotate_backward"
+text = "let sum = item + item + item + item + item + 1;\n"
+language = "rs"
+keys = ["%", "s item", "2(", ","]
+probe = "selection"
+expected = "let sum = item + item + item + @ + item + 1;\n"
+
+[[case]]
+id = "scenario_goto_modification"
+text = "fn main() {\n    let total = TODO;\n    println!(\"{total}\");\n}\nconst LIMIT: u32 = 100;\n"
+language = "rs"
+keys = ["j", "fT", "miw", "d", "ge", "g."]
+probe = "selection"
+expected = "fn main() {\n    let total = @\n    println!(\"{total}\");\n}\nconst LIMIT: u32 = 100;\n"

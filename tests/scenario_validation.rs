@@ -763,3 +763,66 @@ fn test_view_scenarios_are_not_solved_by_goto_line() {
         );
     }
 }
+
+/// FR-008: the scenarios that teach `(`, `)` and `g.` have no solution shorter
+/// than the canonical one, nor one as long that leaves the taught key out.
+#[test]
+fn test_rotation_and_last_change_scenarios_have_no_shortcut() {
+    use helix_trainer::game::SessionAfterAction;
+    use helix_trainer::helix::registry::normal_registry;
+
+    let commands: Vec<String> = normal_registry()
+        .all_commands()
+        .map(|meta| meta.key().to_owned())
+        .chain(["s item", "S item", "K item", "Alt-K item", "/ item"].map(str::to_owned))
+        .collect();
+    let scenarios = ScenarioLoader::new()
+        .load_from_embedded("en")
+        .expect("Failed to load embedded scenarios");
+
+    for id in [
+        "goto_last_modification_001",
+        "rotate_selections_backward_001",
+        "rotate_selections_forward_001",
+    ] {
+        let scenario = scenarios
+            .iter()
+            .find(|scenario| scenario.id.as_str() == id)
+            .unwrap_or_else(|| panic!("{id} is not embedded"));
+        let optimal = scenario.scoring.optimal_count.get();
+        assert!(optimal <= 3, "{id}: the search below covers two actions");
+        let taught = |command: &String| {
+            scenario
+                .metadata
+                .commands_taught
+                .iter()
+                .any(|id| id.as_str() == command)
+        };
+        let session = || GameSession::new(scenario.clone()).expect("scenario starts");
+
+        for first in &commands {
+            let next = match session().record_action(first.clone()) {
+                Ok(SessionAfterAction::Completed(_)) => panic!("{id}: solved by {first}"),
+                Ok(SessionAfterAction::StillActive(_)) => &commands,
+                Err(_) => continue,
+            };
+            for second in next {
+                if optimal == 2 && (taught(first) || taught(second)) {
+                    continue;
+                }
+                let Ok(SessionAfterAction::StillActive(active)) =
+                    session().record_action(first.clone())
+                else {
+                    panic!("{id}: {first} is deterministic");
+                };
+                assert!(
+                    !matches!(
+                        active.record_action(second.clone()),
+                        Ok(SessionAfterAction::Completed(_))
+                    ),
+                    "{id}: solved by {first} {second}"
+                );
+            }
+        }
+    }
+}

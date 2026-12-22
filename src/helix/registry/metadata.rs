@@ -71,7 +71,7 @@ pub enum CountBehavior {
     /// Apply the command once regardless of the count (`J`).
     Ignore,
     /// Pass the count into the command (`G`, `gg`, `f`, `t`, `F`, `T`, `p`, `P`, `R`, `]p`, `[p`,
-    /// `o`, `O`, `c`, `Alt-c`, `w`, `b`, `e`, `W`, `B`, `E`).
+    /// `o`, `O`, `c`, `Alt-c`, `w`, `b`, `e`, `W`, `B`, `E`, `(`).
     Native,
 }
 

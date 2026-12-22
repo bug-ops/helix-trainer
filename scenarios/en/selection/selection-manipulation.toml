@@ -273,28 +273,28 @@ commands_taught = ["Alt-K"]
 
 [[scenarios]]
 id = "rotate_selections_forward_001"
-name = "Drop the middle selection"
-description = "Use ')' to move the primary selection forward, then drop it"
+name = "Keep the third term"
+description = "Five equal terms are selected and the first is primary. Keep only the third one"
 
 hints = [
-    "'%' then 's foo' selects every 'foo', with the first one primary",
-    "')' makes the next selection the primary one, and 'Alt-,' removes the primary",
+    "')' makes the next selection the primary one, and takes a count",
+    "',' keeps the primary selection and drops the others",
 ]
 
 [scenarios.setup]
-file_content = """foo bar foo baz foo"""
-cursor_position = [0, 0]
+file_content = """let sum = item + item + item + item + item + 1;"""
+selections = [[0, 10, 0, 14], [0, 17, 0, 21], [0, 24, 0, 28], [0, 31, 0, 35], [0, 38, 0, 42]]
 
 [scenarios.target]
-file_content = """foo bar foo baz foo"""
-selections = [[0, 0, 0, 3], [0, 16, 0, 19]]
+file_content = """let sum = item + item + item + item + item + 1;"""
+selection = [0, 24, 0, 28]
 
 [scenarios.solution]
-commands = ["%", "s foo", ")", "Alt-,"]
-description = "Select every 'foo', press ')' to reach the middle one, then 'Alt-,' to drop it"
+commands = ["2)", ","]
+description = "Press '2)' to make the third term primary, then ',' to keep it alone"
 
 [scenarios.scoring]
-optimal_count = 4
+optimal_count = 2
 max_points = 100
 tolerance = 0
 
@@ -306,28 +306,28 @@ commands_taught = [")"]
 
 [[scenarios]]
 id = "rotate_selections_backward_001"
-name = "Drop the last selection"
-description = "Use '(' to wrap the primary selection backward, then drop it"
+name = "Keep the fourth term"
+description = "Five equal terms are selected and the first is primary. Keep only the fourth one"
 
 hints = [
-    "'%' then 's foo' selects every 'foo', with the first one primary",
-    "'(' makes the previous selection primary, wrapping from the first to the last",
+    "'(' makes the previous selection primary, wrapping from the first to the last, and takes a count",
+    "',' keeps the primary selection and drops the others",
 ]
 
 [scenarios.setup]
-file_content = """foo bar foo baz foo"""
-cursor_position = [0, 0]
+file_content = """let sum = item + item + item + item + item + 1;"""
+selections = [[0, 10, 0, 14], [0, 17, 0, 21], [0, 24, 0, 28], [0, 31, 0, 35], [0, 38, 0, 42]]
 
 [scenarios.target]
-file_content = """foo bar foo baz foo"""
-selections = [[0, 0, 0, 3], [0, 8, 0, 11]]
+file_content = """let sum = item + item + item + item + item + 1;"""
+selection = [0, 31, 0, 35]
 
 [scenarios.solution]
-commands = ["%", "s foo", "(", "Alt-,"]
-description = "Select every 'foo', press '(' to wrap to the last one, then 'Alt-,' to drop it"
+commands = ["2(", ","]
+description = "Press '2(' to wrap back to the fourth term, then ',' to keep it alone"
 
 [scenarios.scoring]
-optimal_count = 4
+optimal_count = 2
 max_points = 100
 tolerance = 0
 

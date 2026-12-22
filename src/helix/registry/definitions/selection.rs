@@ -194,7 +194,7 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
     ));
 
     // Primary selection management
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("rotate_selections_backward")),
             CMD_ROTATE_SELECTIONS_BACKWARD,

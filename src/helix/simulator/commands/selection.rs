@@ -23,6 +23,7 @@ use helix_core::{Range, Rope, Selection, Transaction};
 use helix_stdx::rope::{Regex, RopeSliceExt};
 use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::num::NonZeroUsize;
 
 /// `(row, visual column)` of `pos`: tabs advance to the next `tab_width` stop
 /// and every other grapheme counts its display width, as `hx` `align_selections`
@@ -510,7 +511,10 @@ pub fn keep_primary_selection<M: EditorMode>(
     Ok(())
 }
 
-/// Make the previous selection the primary one (`(` command)
+/// Make the selection `count` before the primary one primary (`(` command)
+///
+/// As in `hx`, it wraps to the end only for a count below the number of
+/// selections; a larger count leaves the primary as it is.
 ///
 /// # Errors
 ///
@@ -518,10 +522,12 @@ pub fn keep_primary_selection<M: EditorMode>(
 /// with the fallible commands that share the registry's function type.
 pub fn rotate_selections_backward<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    let previous = sim.selection.primary_index() + sim.selection.len() - 1;
+    let len = sim.selection.len();
+    let steps = len.saturating_sub(count.get()) % len;
     sim.selection
-        .set_primary_index(previous % sim.selection.len());
+        .set_primary_index((sim.selection.primary_index() + steps) % len);
     Ok(())
 }
 

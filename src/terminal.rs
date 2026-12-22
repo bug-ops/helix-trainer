@@ -173,8 +173,6 @@ mod tests {
             .push((thread::current().id(), event));
     }
 
-    // Events are keyed by thread and the hooks never panic, so concurrent
-    // tests panicking under  cannot break this one.
     // Elsewhere crossterm may call the console API instead of writing the sequences
     #[cfg(unix)]
     #[test]
@@ -188,6 +186,8 @@ mod tests {
         assert!(String::from_utf8_lossy(&disabled).contains("\x1b[?2004l"));
     }
 
+    // Events are keyed by thread and the hooks never panic, so concurrent
+    // tests panicking under  cannot break this one.
     #[test]
     fn panic_hook_restores_then_chains_to_previous_hook() {
         panic::set_hook(Box::new(|_| record("previous")));

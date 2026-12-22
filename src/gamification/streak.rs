@@ -213,7 +213,6 @@ mod tests {
     use super::*;
     use crate::testing::{ncmd, qid};
     use crate::time::{Clock, FakeClock};
-    use std::assert_matches;
 
     #[test]
     fn test_streak_same_day_continues() {

@@ -850,6 +850,102 @@ mod tests {
         assert!(loaded.has_achievement(&crate::gamification::AchievementId::Streak7Days));
     }
 
+    /// A profile document whose sets and maps list their members in the given order.
+    fn profile_text_in_order(reverse: bool) -> String {
+        let ordered = |mut items: Vec<String>| {
+            if reverse {
+                items.reverse();
+            }
+            items.join(",")
+        };
+        let card: serde_json::Value = serde_json::from_str::<serde_json::Value>(include_str!(
+            "../../tests/fixtures/fsrs6_profile_performance.json"
+        ))
+        .unwrap()["x"]
+            .clone();
+        let completion = |id: &str| {
+            format!(
+                r#""{id}":{{"scenario_id":"{id}","attempts":1,"best_score":90,"perfect_count":0,"total_xp_earned":10,"first_attempt":"2026-01-10T10:00:00Z","last_attempt":"2026-01-10T10:00:00Z","mastery_level":"Learning","attempts_today":1,"last_attempt_date":"2026-01-10"}}"#
+            )
+        };
+        let names = ["a_001", "b_001", "c_001", "d_001", "e_001", "f_001"];
+        let quoted = |items: &[&str]| ordered(items.iter().map(|i| format!("\"{i}\"")).collect());
+
+        let collections = [
+            (
+                "@achievements",
+                format!(
+                    "[{}]",
+                    quoted(&["Streak7Days", "Streak30Days", "FirstPerfect", "Flash"])
+                ),
+            ),
+            (
+                "@difficulties",
+                format!("[{}]", quoted(&["beginner", "intermediate", "advanced"])),
+            ),
+            (
+                "@cards",
+                format!(
+                    "{{{}}}",
+                    ordered(
+                        ["b", "d", "e", "w", "x", "y"]
+                            .iter()
+                            .map(|command| format!("\"{command}\":{card}"))
+                            .collect()
+                    )
+                ),
+            ),
+            (
+                "@completions",
+                format!(
+                    "{{{}}}",
+                    ordered(names.iter().map(|id| completion(id)).collect())
+                ),
+            ),
+            (
+                "@commands",
+                format!("[{}]", quoted(&["b", "d", "e", "w", "x", "y"])),
+            ),
+        ];
+
+        let mut profile = serde_json::to_value(UserProfile::new()).unwrap();
+        profile["last_activity"] = "2026-01-10T10:00:00Z".into();
+        profile["last_quest_refresh"] = "2026-01-10T10:00:00Z".into();
+        profile["achievements_unlocked"] = "@achievements".into();
+        profile["difficulties_completed"] = "@difficulties".into();
+        profile["performance_data"] = "@cards".into();
+        profile["scenario_history"] = serde_json::json!({ "completions": "@completions" });
+        profile["daily_quests"] = serde_json::json!([{
+            "id": "quest_explore",
+            "quest_type": {"Exploration": {"target_commands": 9, "commands_used": "@commands"}},
+            "description": "Explore",
+            "difficulty": "Medium",
+            "xp_reward": 40
+        }]);
+
+        collections.iter().fold(
+            serde_json::json!({ "profile": profile }).to_string(),
+            |text, (marker, value)| text.replace(&format!("\"{marker}\""), value),
+        )
+    }
+
+    /// #669: the order in which sets and maps were filled does not reach the file.
+    #[test]
+    fn test_equal_content_serializes_to_equal_bytes() {
+        let temp_dir = TempDir::new().unwrap();
+        let storage = ProfileStorage::with_path(temp_dir.path().join("profile.json"));
+        let saved = |reverse| {
+            fs::write(storage.path(), profile_text_in_order(reverse)).unwrap();
+            let profile = storage.load().unwrap();
+            assert_eq!(profile.performance_data().len(), 6);
+            assert_eq!(profile.achievements_unlocked().len(), 4);
+            storage.save(&profile).unwrap();
+            fs::read_to_string(storage.path()).unwrap()
+        };
+
+        assert_eq!(saved(false), saved(true));
+    }
+
     /// #667: a profile saved by an editor that adds a byte order mark is not quarantined.
     #[test]
     fn test_load_skips_a_byte_order_mark() {

@@ -2,7 +2,6 @@
 
 use crate::testing::{ncmd, qid, sid};
 use std::assert_matches;
-use std::collections::HashSet;
 use std::time::Duration;
 
 use super::common::{create_test_app_state, create_test_scenario};
@@ -174,7 +173,7 @@ fn test_exploration_quest_tracking() {
             qid("test_exploration"),
             QuestType::Exploration {
                 target_commands: std::num::NonZeroU32::new(3).unwrap(),
-                commands_used: HashSet::new(),
+                commands_used: std::collections::BTreeSet::new(),
             },
             QuestDifficulty::Hard,
         ));
@@ -586,7 +585,7 @@ fn test_double_completion_is_awarded_once_each_regardless_of_order() {
                 qid("second"),
                 QuestType::Exploration {
                     target_commands: std::num::NonZeroU32::new(1).unwrap(),
-                    commands_used: HashSet::new(),
+                    commands_used: std::collections::BTreeSet::new(),
                 },
                 60,
             ),

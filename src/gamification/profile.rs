@@ -2,7 +2,7 @@
 
 use crate::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use super::{AchievementId, Quest};
 use crate::config::Difficulty;
@@ -32,13 +32,13 @@ enum MaybeKnownAchievement {
 
 fn deserialize_known_achievements<'de, D>(
     deserializer: D,
-) -> Result<HashSet<AchievementId>, D::Error>
+) -> Result<BTreeSet<AchievementId>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
     let raw = Vec::<MaybeKnownAchievement>::deserialize(deserializer)?;
     let total = raw.len();
-    let known: HashSet<AchievementId> = raw
+    let known: BTreeSet<AchievementId> = raw
         .into_iter()
         .filter_map(|entry| match entry {
             MaybeKnownAchievement::Known(id) => Some(id),
@@ -79,7 +79,7 @@ pub struct UserProfile {
     /// Ids this build does not know (e.g. written by a newer version) are
     /// dropped on load instead of failing the whole profile.
     #[serde(deserialize_with = "deserialize_known_achievements")]
-    pub(super) achievements_unlocked: HashSet<AchievementId>,
+    pub(super) achievements_unlocked: BTreeSet<AchievementId>,
 
     /// Active daily quests
     pub(super) daily_quests: Vec<Quest>,
@@ -164,7 +164,7 @@ pub struct UserProfile {
 
     /// Difficulty levels completed at least once, across any mode. Powers `Polyglot`.
     #[serde(default)]
-    pub(super) difficulties_completed: HashSet<Difficulty>,
+    pub(super) difficulties_completed: BTreeSet<Difficulty>,
 
     /// Fingerprint of the resolved keymap bindings active when review
     /// history was last recorded, or `None` if no custom keymap has ever
@@ -217,7 +217,7 @@ impl UserProfile {
             current_streak: 0,
             longest_streak: 0,
             last_activity: now,
-            achievements_unlocked: HashSet::new(),
+            achievements_unlocked: BTreeSet::new(),
             daily_quests: Vec::new(),
             last_quest_refresh: now,
             legacy_rewarded_quests: HashSet::new(),
@@ -238,7 +238,7 @@ impl UserProfile {
             performance_data: PerformanceData::default(),
             speed_run_count: 0,
             flash_run_count: 0,
-            difficulties_completed: HashSet::new(),
+            difficulties_completed: BTreeSet::new(),
             keymap_fingerprint: None,
         }
     }
@@ -289,7 +289,7 @@ impl UserProfile {
 
     /// Unlocked achievements.
     #[must_use]
-    pub fn achievements_unlocked(&self) -> &HashSet<AchievementId> {
+    pub fn achievements_unlocked(&self) -> &BTreeSet<AchievementId> {
         &self.achievements_unlocked
     }
 
@@ -432,7 +432,7 @@ impl UserProfile {
 
     /// Difficulty levels completed at least once.
     #[must_use]
-    pub fn difficulties_completed(&self) -> &HashSet<Difficulty> {
+    pub fn difficulties_completed(&self) -> &BTreeSet<Difficulty> {
         &self.difficulties_completed
     }
 

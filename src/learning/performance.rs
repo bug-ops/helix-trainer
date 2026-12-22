@@ -1,7 +1,7 @@
 use crate::time::Timestamp;
 use fsrs::{FSRS, MemoryState};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -181,22 +181,23 @@ impl ReferenceTime {
 
 /// Persisted per-command FSRS data, keyed by review-card id.
 ///
-/// The profile and the tracker exchange this named type instead of a bare `HashMap`, and
-/// the on-disk JSON shape stays a plain object. Deserialization drops, rather than fails
+/// The profile and the tracker exchange this named type instead of a bare map, and the
+/// on-disk JSON shape stays a plain object, written in id order so equal content gives
+/// equal bytes. Deserialization drops, rather than fails
 /// on, cards whose id is not a canonical [`CommandId`] (saved before typed text
 /// and arguments were excluded) and cards that fail validation (non-finite or
 /// out-of-range FSRS values, `successes > attempts`); the dropped count is logged.
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(transparent)]
-pub struct PerformanceData(HashMap<CommandId, CommandPerformance>);
+pub struct PerformanceData(BTreeMap<CommandId, CommandPerformance>);
 
 impl<'de> Deserialize<'de> for PerformanceData {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = HashMap::<String, serde_json::Value>::deserialize(deserializer)?;
-        let mut cards = HashMap::with_capacity(raw.len());
+        let raw = BTreeMap::<String, serde_json::Value>::deserialize(deserializer)?;
+        let mut cards = BTreeMap::new();
         let mut not_reviewable = 0_usize;
         let mut invalid = Vec::new();
         for (key, value) in raw {
@@ -254,23 +255,19 @@ impl PerformanceData {
         self.0.is_empty()
     }
 
-    /// Iterate over `(command, record)` pairs in arbitrary order.
+    /// Iterate over `(command, record)` pairs in command id order.
     pub fn iter(&self) -> impl Iterator<Item = (&CommandId, &CommandPerformance)> {
         self.0.iter()
     }
 }
 
-impl From<HashMap<CommandId, CommandPerformance>> for PerformanceData {
-    fn from(map: HashMap<CommandId, CommandPerformance>) -> Self {
+impl From<BTreeMap<CommandId, CommandPerformance>> for PerformanceData {
+    fn from(map: BTreeMap<CommandId, CommandPerformance>) -> Self {
         Self(map)
     }
 }
 
-#[expect(
-    clippy::implicit_hasher,
-    reason = "PerformanceData wraps the default-hasher map, so only that map type can be produced"
-)]
-impl From<PerformanceData> for HashMap<CommandId, CommandPerformance> {
+impl From<PerformanceData> for BTreeMap<CommandId, CommandPerformance> {
     fn from(data: PerformanceData) -> Self {
         data.0
     }
@@ -512,10 +509,7 @@ impl CommandPerformance {
     #[must_use]
     #[cfg_attr(
         not(test),
-        expect(
-            clippy::arithmetic_side_effects,
-            reason = "the divisor is at least 1"
-        )
+        expect(clippy::arithmetic_side_effects, reason = "the divisor is at least 1")
     )]
     pub fn avg_time(&self) -> Duration {
         self.total_time / self.attempts.max(1)
@@ -701,7 +695,7 @@ mod duration_serde {
 /// and determines command mastery levels.
 #[derive(Clone)]
 pub struct PerformanceTracker {
-    stats: HashMap<CommandId, CommandPerformance>,
+    stats: BTreeMap<CommandId, CommandPerformance>,
     fsrs: FSRS, // FSRS scheduler instance
     clock: Arc<dyn Clock>,
 }
@@ -715,7 +709,7 @@ impl PerformanceTracker {
     /// Creates an empty tracker that reads time from `clock`, so tests can control it.
     pub fn with_clock(clock: Arc<dyn Clock>) -> Self {
         Self {
-            stats: HashMap::new(),
+            stats: BTreeMap::new(),
             fsrs: default_fsrs(),
             clock,
         }
@@ -1125,7 +1119,7 @@ mod tests {
         broken.state = CardState::Review;
         broken.stability = Stability(f32::NAN);
         let mut tracker =
-            PerformanceTracker::from_stats(HashMap::from([(cid("x"), broken)]).into());
+            PerformanceTracker::from_stats(BTreeMap::from([(cid("x"), broken)]).into());
 
         let result = tracker.try_record_attempt(
             &cid("x"),
@@ -1479,7 +1473,7 @@ mod tests {
     }
 
     fn is_weak(card: CommandPerformance) -> bool {
-        let tracker = PerformanceTracker::from_stats(HashMap::from([(cid("x"), card)]).into());
+        let tracker = PerformanceTracker::from_stats(BTreeMap::from([(cid("x"), card)]).into());
         tracker.weak_commands().contains(&cid("x"))
     }
 
@@ -1706,7 +1700,7 @@ mod tests {
         let mut low = solid_card();
         low.stability = Stability(3.0);
         low.reps = 1;
-        let mut tracker = PerformanceTracker::from_stats(HashMap::from([(cid("l"), low)]).into());
+        let mut tracker = PerformanceTracker::from_stats(BTreeMap::from([(cid("l"), low)]).into());
         let unchanged = tracker.record_attempt_with_mastery_change(
             &cid("l"),
             Duration::from_secs(60),
@@ -1861,7 +1855,7 @@ mod tests {
         perf.attempts = u32::MAX;
         perf.successes = u32::MAX;
         perf.reps = u32::MAX;
-        let mut tracker = PerformanceTracker::from_stats(HashMap::from([(cid("x"), perf)]).into());
+        let mut tracker = PerformanceTracker::from_stats(BTreeMap::from([(cid("x"), perf)]).into());
 
         tracker.record_attempt(
             &cid("x"),

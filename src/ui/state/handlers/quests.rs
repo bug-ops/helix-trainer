@@ -313,7 +313,6 @@ pub(super) mod tests {
     use crate::gamification::{Quest, QuestDifficulty};
     use crate::learning::ProgressTracker;
     use crate::testing::{ncmd, progress, qid};
-    use std::collections::HashSet;
     use std::num::NonZeroU32;
 
     #[test]
@@ -439,7 +438,7 @@ pub(super) mod tests {
             qid("explore"),
             QuestType::Exploration {
                 target_commands: NonZeroU32::new(5).expect("non-zero"),
-                commands_used: HashSet::new(),
+                commands_used: std::collections::BTreeSet::new(),
             },
             QuestDifficulty::Hard,
         )];

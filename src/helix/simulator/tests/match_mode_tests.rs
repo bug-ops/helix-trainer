@@ -404,3 +404,36 @@ fn match_command_ids_keep_the_argument() {
         assert_eq!(used.as_str(), id, "`{typed}`");
     }
 }
+
+/// A walk that rescans the pairs at every sibling takes minutes on these runs.
+#[test]
+fn closest_pair_walks_a_long_run_of_siblings_in_linear_time() {
+    let pairs = "()".repeat(50_000);
+    let words = "x()".repeat(50_000);
+    let started = std::time::Instant::now();
+    for (language, text, keys, left) in [
+        (Language::Md, format!("(.{pairs})\n"), "l", "()\n"),
+        (
+            Language::Rs,
+            format!("/// (.{pairs})\n"),
+            "lllll",
+            "/// ()\n",
+        ),
+        // Past the comment, `hx` reaches the braces around it.
+        (
+            Language::Rs,
+            format!("{{\n// .{words}\n}}\n"),
+            "jlll",
+            "{}\n",
+        ),
+    ] {
+        let mut sim = AnyModeSimulator::new(text).with_language(language);
+        for key in keys.chars() {
+            sim.execute_command(&key.to_string()).unwrap();
+        }
+        sim.execute_command("mim").unwrap();
+        sim.execute_command("d").unwrap();
+        assert_eq!(sim.display().content(), left);
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
+}

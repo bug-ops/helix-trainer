@@ -164,6 +164,10 @@ fn walk(
             let Some(less) = NonZeroUsize::new(wanted.get() - 1) else {
                 return Walk::Found((open, close));
             };
+            // Without progress every further step finds this pair again.
+            if close + 1 == at {
+                return Walk::Found((open, close));
+            }
             wanted = less;
         } else if close < at {
             return Walk::Lost;
@@ -171,6 +175,37 @@ fn walk(
         at = close + 1;
     }
     Walk::Past(wanted)
+}
+
+/// For each position of `span`, the value of the last of `nodes` whose range
+/// holds it; `nodes` come in the order their ranges start
+fn innermost<T: Copy>(
+    span: std::ops::Range<usize>,
+    nodes: impl IntoIterator<Item = (std::ops::Range<usize>, T)>,
+) -> Vec<Option<T>> {
+    let mut nodes = nodes.into_iter().peekable();
+    let mut open: Vec<(std::ops::Range<usize>, T)> = Vec::new();
+    span.map(|at| {
+        while let Some(node) = nodes.next_if(|(range, _)| range.start <= at) {
+            open.push(node);
+        }
+        while open.pop_if(|(range, _)| range.end <= at).is_some() {}
+        open.last().map(|&(_, value)| value)
+    })
+    .collect()
+}
+
+/// The inline nodes of the Markdown blocks, read once so that no step of a
+/// walk rescans the pairs
+#[derive(Default)]
+struct Inline {
+    /// For each position, the ends of the innermost node strictly around it
+    around: Vec<Option<(usize, usize)>>,
+    /// For each position, the opener of the innermost node holding it, ends
+    /// included
+    level: Vec<Option<usize>>,
+    /// Positions of brackets and quotes in order, by the level of their pair
+    siblings: HashMap<Option<usize>, Vec<usize>>,
 }
 
 /// Whether a cursor on the closer of a pair is inside that pair
@@ -193,6 +228,7 @@ pub(crate) struct PairIndex {
     comments: Vec<Comment>,
     /// Markdown blocks in document order
     blocks: Vec<Block>,
+    inline: Inline,
     syntax: PairSyntax,
 }
 
@@ -207,6 +243,7 @@ impl PairIndex {
             partners: HashMap::new(),
             comments: Vec::new(),
             blocks: Vec::new(),
+            inline: Inline::default(),
             syntax: language.pair_syntax,
         };
         match (language.pair_syntax, &language.newline) {
@@ -226,7 +263,38 @@ impl PairIndex {
             .iter()
             .flat_map(|pair| [(pair.open, pair.close), (pair.close, pair.open)])
             .collect();
+        if !index.blocks.is_empty() {
+            index.inline = index.read_inline();
+        }
         index
+    }
+
+    fn read_inline(&self) -> Inline {
+        let region = match self.syntax {
+            PairSyntax::Markdown => Region::Code,
+            _ => Region::Doc,
+        };
+        let pairs = || self.pairs.iter().filter(|pair| pair.region == region);
+        let nodes = || pairs().filter(|pair| self.is_inline_node(pair.open, pair.close));
+        let all = 0..self.chars.len();
+        let around = nodes().map(|pair| (pair.open + 1..pair.close, (pair.open, pair.close)));
+        let level = innermost(
+            all.clone(),
+            nodes().map(|pair| (pair.open..pair.close + 1, pair.open)),
+        );
+        let mut siblings: HashMap<_, Vec<usize>> = HashMap::new();
+        for pair in pairs() {
+            let ends = siblings.entry(level[pair.open]).or_default();
+            ends.extend([pair.open, pair.close]);
+        }
+        for ends in siblings.values_mut() {
+            ends.sort_unstable();
+        }
+        Inline {
+            around: innermost(all, around),
+            level,
+            siblings,
+        }
     }
 
     /// The `count`th pair around `range`, innermost first, opener first
@@ -270,16 +338,25 @@ impl PairIndex {
         range: Range,
         count: NonZeroUsize,
     ) -> Option<(usize, usize)> {
+        let region = Region::Comment(index);
+        let text = self.comments[index].text.clone();
+        let first = self.pairs.partition_point(|pair| pair.open < text.start);
+        let own = self.pairs[first..]
+            .iter()
+            .take_while(|pair| pair.open < text.end)
+            .filter(|pair| pair.region == region)
+            .map(|pair| (pair.open..pair.close + 1, (pair.open, pair.close)));
+        let around = innermost(text.clone(), own);
         let step = |at| {
             if self.is_blank(at) {
                 // `hx` can hang behind that pair, where it never gets past it.
                 self.pair_ending_comment(index)
                     .filter(|&(_, close)| close >= at)
             } else {
-                self.around_or_ahead(Region::Comment(index), at)
+                around[at - text.start].or_else(|| self.pair_after(region, at))
             }
         };
-        match walk(range, count, self.comments[index].text.clone(), step) {
+        match walk(range, count, text.clone(), step) {
             Walk::Found(pair) => Some(pair),
             Walk::Lost => None,
             Walk::Past(wanted) => self.enclosing_in(Region::Code, range, wanted),
@@ -297,7 +374,7 @@ impl PairIndex {
             return self.enclosing_in(region, range, count);
         };
         match walk(range, count, self.block_text(block), |at| {
-            self.pair_in_block(block, region, at)
+            self.pair_in_block(block, at)
         }) {
             Walk::Found(pair) => Some(pair),
             Walk::Lost | Walk::Past(_) => None,
@@ -312,7 +389,7 @@ impl PairIndex {
         };
         self.block_text(block)
             .contains(&pos)
-            .then(|| self.pair_in_block(block, region, pos))?
+            .then(|| self.pair_in_block(block, pos))?
     }
 
     /// The span of `block` without its final line break: past its last
@@ -327,8 +404,8 @@ impl PairIndex {
 
     /// The pair `hx` finds from `pos` of a Markdown block: punctuation matches
     /// its siblings, a word or a blank the ends of the inline node around it
-    fn pair_in_block(&self, block: &Block, region: Region, pos: usize) -> Option<(usize, usize)> {
-        let node = self.inline_node_around(region, pos);
+    fn pair_in_block(&self, block: &Block, pos: usize) -> Option<(usize, usize)> {
+        let node = self.inline.around[pos];
         // The content of a code span or a tag is opaque, a link label is not.
         if let Some((open, close)) = node
             && self.chars[open] != '['
@@ -336,13 +413,11 @@ impl PairIndex {
             return Some((open, close));
         }
         if self.is_punctuation(pos) {
-            return self.sibling_pair(region, pos);
+            return self.sibling_pair(pos);
         }
         match node {
-            Some((open, close)) => self
-                .pair_of_ends(region, open + 1..close)
-                .or(Some((open, close))),
-            None => self.pair_of_ends(region, block.positions()),
+            Some((open, close)) => self.pair_of_ends(open + 1..close).or(Some((open, close))),
+            None => self.pair_of_ends(block.positions()),
         }
     }
 
@@ -362,95 +437,52 @@ impl PairIndex {
 
     /// Whether `hx` parses the pair as an inline node of its own: a code span,
     /// an HTML tag, a link label or a link destination
-    fn is_inline_node(&self, pair: &Pair) -> bool {
-        match self.chars[pair.open] {
+    fn is_inline_node(&self, open: usize, close: usize) -> bool {
+        match self.chars[open] {
             '`' => true,
-            '<' => self.chars[pair.open + 1].is_ascii_alphabetic(),
-            '[' => pair.close > pair.open + 1,
-            '(' => pair.open > 0 && self.chars[pair.open - 1] == ']',
+            '<' => self.chars[open + 1].is_ascii_alphabetic(),
+            '[' => close > open + 1,
+            '(' => open > 0 && self.chars[open - 1] == ']',
             _ => false,
         }
     }
 
     /// The pair of the first bracket or quote at or after `pos` within the
     /// same inline node, inner nodes skipped
-    fn sibling_pair(&self, region: Region, pos: usize) -> Option<(usize, usize)> {
-        let level = |at: usize| {
-            self.pairs
-                .iter()
-                .take_while(|pair| pair.open <= at)
-                .filter(|pair| {
-                    pair.region == region && at <= pair.close && self.is_inline_node(pair)
-                })
-                .last()
-                .map(|pair| pair.open)
-        };
-        let here = level(pos);
-        let mut best: Option<(usize, &Pair)> = None;
-        // Pairs are ordered by opener, so the scan stops early: a walk calls
-        // this once per sibling.
-        for pair in &self.pairs {
-            if best.is_some_and(|(key, _)| key <= pair.open) {
-                break;
-            }
-            let key = if pair.open >= pos {
-                pair.open
-            } else {
-                pair.close
-            };
-            if pair.region == region
-                && pair.close >= pos
-                && best.is_none_or(|(least, _)| key < least)
-                && level(pair.open) == here
-            {
-                best = Some((key, pair));
-            }
-        }
-        best.map(|(_, pair)| (pair.open, pair.close))
-    }
-
-    /// The ends of the innermost inline node `pos` is strictly inside
-    fn inline_node_around(&self, region: Region, pos: usize) -> Option<(usize, usize)> {
-        self.pairs
-            .iter()
-            .take_while(|pair| pair.open < pos)
-            .filter(|pair| pair.region == region && pos < pair.close && self.is_inline_node(pair))
-            .last()
-            .map(|pair| (pair.open, pair.close))
+    fn sibling_pair(&self, pos: usize) -> Option<(usize, usize)> {
+        let ends = self.inline.siblings.get(&self.inline.level[pos])?;
+        let at = *ends.get(ends.partition_point(|&end| end < pos))?;
+        let other = *self.partners.get(&at)?;
+        Some((at.min(other), at.max(other)))
     }
 
     /// The pair made of the first and last punctuation among `text`, unless an
     /// inline node hides either
-    fn pair_of_ends(
-        &self,
-        region: Region,
-        text: impl DoubleEndedIterator<Item = usize>,
-    ) -> Option<(usize, usize)> {
+    fn pair_of_ends(&self, text: impl DoubleEndedIterator<Item = usize>) -> Option<(usize, usize)> {
         let mut punctuation = text.filter(|&at| self.is_punctuation(at));
         let first = punctuation.next()?;
         let last = punctuation.next_back()?;
-        let hidden = self.pairs.iter().any(|pair| {
-            pair.region == region
-                && (pair.open == first || pair.close == last)
-                && self.is_inline_node(pair)
-        });
-        if hidden {
+        let opens_node = self
+            .partners
+            .get(&first)
+            .is_some_and(|&close| close > first && self.is_inline_node(first, close));
+        let closes_node = self
+            .partners
+            .get(&last)
+            .is_some_and(|&open| open < last && self.is_inline_node(open, last));
+        if opens_node || closes_node {
             return None;
         }
         self.ending_pair(first, last)
     }
 
-    /// The pair of `region` around `pos`, else the next one that opens after it
-    fn around_or_ahead(&self, region: Region, pos: usize) -> Option<(usize, usize)> {
-        let here = Range::new(pos, pos + 1);
-        self.enclosing_in(region, here, NonZeroUsize::MIN)
-            .or_else(|| {
-                let ahead = self.pairs.partition_point(|pair| pair.open <= pos);
-                self.pairs[ahead..]
-                    .iter()
-                    .find(|pair| pair.region == region)
-                    .map(|pair| (pair.open, pair.close))
-            })
+    /// The first pair of `region` that opens after `pos`
+    fn pair_after(&self, region: Region, pos: usize) -> Option<(usize, usize)> {
+        let after = self.pairs.partition_point(|pair| pair.open <= pos);
+        self.pairs[after..]
+            .iter()
+            .find(|pair| pair.region == region)
+            .map(|pair| (pair.open, pair.close))
     }
 
     fn is_blank(&self, pos: usize) -> bool {

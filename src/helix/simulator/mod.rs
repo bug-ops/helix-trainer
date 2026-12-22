@@ -254,6 +254,13 @@ impl<M: EditorMode> HelixSimulator<M> {
         self.indent_unit = IndentUnit::detect(&self.doc).unwrap_or(language.indent_unit);
     }
 
+    /// Store `selection` as Helix holds it: ranges widened to whole graphemes
+    /// and merged where they then overlap. A point cursor stays a point.
+    pub(super) fn set_aligned_selection(&mut self, selection: Selection) {
+        let text = self.doc.slice(..);
+        self.selection = selection.transform(|range| range.grapheme_aligned(text));
+    }
+
     /// Apply a transaction, save history and update the selection
     ///
     /// The selection afterwards is the one the transaction carries

@@ -270,3 +270,21 @@ fn test_bare_keep_selections_is_an_error_not_a_silent_noop() {
         Err(SimulatorError::PatternRequired)
     );
 }
+
+// ============================================================================
+// Grapheme alignment of regex-made selections (#779)
+// ============================================================================
+
+#[test]
+fn split_widens_split_graphemes_and_merges_them_with_points() {
+    let mut sim = AnyModeSimulator::new("e\u{301}x\n".to_string());
+    sim.execute_command("%").unwrap();
+    // The delimiter is half of the first grapheme: the point before it and
+    // the range after it both widen to that grapheme.
+    sim.execute_command("S e").unwrap();
+
+    let selections = sim.to_snapshot().selections().to_vec();
+
+    assert_eq!(selections.len(), 1);
+    assert_eq!((selections[0].anchor, selections[0].head), (0, 4));
+}

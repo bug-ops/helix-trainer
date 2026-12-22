@@ -3337,3 +3337,43 @@ language = "rs"
 keys = ["j", "fa", ";", "mim"]
 probe = "delete"
 expected = "fn f() {\n    // (() cd)\n}\n"
+
+[[case]]
+id = "grapheme_select_base_of_a_cluster"
+text = "e\u0301x\n"
+language = "rs"
+keys = ["%", "s e"]
+probe = "delete"
+expected = "x\n"
+
+[[case]]
+id = "grapheme_select_mark_of_a_cluster"
+text = "ae\u0301x\n"
+language = "rs"
+keys = ["%", "s \u0301"]
+probe = "selection"
+expected = "a@x\n"
+
+[[case]]
+id = "grapheme_select_half_of_crlf"
+text = "a\r\nb\r\n"
+language = "rs"
+keys = ["%", "s \\r"]
+probe = "selection"
+expected = "a@b@"
+
+[[case]]
+id = "grapheme_split_on_base_of_a_cluster"
+text = "ae\u0301x\n"
+language = "rs"
+keys = ["%", "S e"]
+probe = "selection"
+expected = "@"
+
+[[case]]
+id = "grapheme_split_on_half_of_crlf"
+text = "a\r\nb\r\n"
+language = "rs"
+keys = ["%", "S \\n", "r@"]
+probe = "none"
+expected = "@@@@"

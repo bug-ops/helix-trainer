@@ -397,7 +397,7 @@ pub(crate) fn select_regex<M: EditorMode>(
     let regex = compile_smart_case(pattern)?;
     let slice = sim.doc.slice(..);
     if let Some(new_selection) = select_on_matches(slice, &sim.selection, &regex) {
-        sim.selection = truncate_matches(new_selection, MAX_REGEX_SELECTION_MATCHES);
+        sim.set_aligned_selection(truncate_matches(new_selection, MAX_REGEX_SELECTION_MATCHES));
     }
     Ok(())
 }
@@ -417,7 +417,7 @@ pub(crate) fn split_selection<M: EditorMode>(
     let regex = compile_smart_case(pattern)?;
     let slice = sim.doc.slice(..);
     let new_selection = split_on_matches(slice, &sim.selection, &regex);
-    sim.selection = truncate_matches(new_selection, MAX_REGEX_SELECTION_MATCHES);
+    sim.set_aligned_selection(truncate_matches(new_selection, MAX_REGEX_SELECTION_MATCHES));
     Ok(())
 }
 
@@ -481,7 +481,7 @@ fn filter_selections_by_regex<M: EditorMode>(
     let slice = sim.doc.slice(..);
     let kept = keep_or_remove_matches(slice, &sim.selection, &regex, remove)
         .ok_or(SimulatorError::NoSelections)?;
-    sim.selection = kept;
+    sim.set_aligned_selection(kept);
     Ok(())
 }
 

@@ -73,7 +73,7 @@ type = "command_practice"
 difficulty = "easy"
 
 [quests.params]
-command = "0"
+command = "gh"
 target = 3
 
 [[quests]]
@@ -91,7 +91,7 @@ type = "command_practice"
 difficulty = "easy"
 
 [quests.params]
-command = "G"
+command = "ge"
 target = 2
 
 # --- Editing Commands ---
@@ -120,7 +120,7 @@ type = "command_practice"
 difficulty = "easy"
 
 [quests.params]
-command = "yy"
+command = "y"
 target = 3
 
 # --- Scenario Quests ---
@@ -180,7 +180,7 @@ type = "command_practice"
 difficulty = "medium"
 
 [quests.params]
-command = "0"
+command = "gh"
 target = 10
 
 [[quests]]
@@ -189,7 +189,7 @@ type = "command_practice"
 difficulty = "medium"
 
 [quests.params]
-command = "$"
+command = "gl"
 target = 10
 
 # --- Editing Commands ---

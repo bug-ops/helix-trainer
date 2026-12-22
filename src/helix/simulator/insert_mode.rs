@@ -3,7 +3,10 @@
 use super::commands::{
     self,
     clipboard::yank_to_register,
-    editing::{change_selection_linewise, delete_active_selection, is_selection_linewise},
+    editing::{
+        change_selection_linewise, check_change_cursors, delete_active_selection,
+        is_selection_linewise,
+    },
 };
 use super::composed_changes::ComposedChanges;
 use super::insert_session::{
@@ -42,11 +45,11 @@ enum IndentFallbackPos {
 
 /// Which side of a range `o` or `O` opens lines on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OpenSide {
+pub(super) enum OpenSide {
     /// Below the last line of the range (`o`).
     Below,
-    /// Above the first line of the range (`O`).
-    Above,
+    /// Above the first line of the range (`O`, and a change of whole lines).
+    Above(CommentContinuation),
 }
 
 /// An Insert-mode editing key beyond typed characters and the arrow keys.
@@ -123,14 +126,6 @@ impl InsertCommand {
 /// start; a point stays a point.
 fn flipped(range: Range) -> Range {
     Range::new(range.to(), range.from())
-}
-
-/// A line opened by [`HelixSimulator::open_above_at`]
-pub(super) struct OpenedLine {
-    /// Where the cursor sits on the new line
-    pub(super) cursor: usize,
-    /// Characters inserted, line break included
-    pub(super) inserted: usize,
 }
 
 /// One edit of an Insert-mode keystroke that applies at every cursor, and
@@ -230,37 +225,6 @@ impl<M: super::EditorMode> HelixSimulator<M> {
             .as_str()
     }
 
-    /// Open a line above the line holding char `at`, indented by the
-    /// language rule, and put the cursor on it
-    pub(super) fn open_above_at(
-        &mut self,
-        at: usize,
-        comments: CommentContinuation,
-    ) -> Result<OpenedLine, SimulatorError> {
-        let line = self.doc.char_to_line(at.min(self.doc.len_chars()));
-        let line_start = self.doc.line_to_char(line);
-        let start = self.newline_rule().above(line, comments);
-        let text = start.text();
-
-        let indent_len = text.chars().count();
-        let cursor = line_start + indent_len;
-        let transaction = Transaction::change(
-            &self.doc,
-            [(
-                line_start,
-                line_start,
-                Some(format!("{text}{}", self.line_ending()).into()),
-            )]
-            .into_iter(),
-        )
-        .with_selection(Selection::point(cursor));
-        self.apply_transaction(&transaction)?;
-        Ok(OpenedLine {
-            cursor,
-            inserted: indent_len + 1,
-        })
-    }
-
     /// Whether the cursor at `head` sits between the two halves of one of
     /// the language's auto-pairs on its own line
     fn between_auto_pair(&self, head: usize, line_start: usize) -> bool {
@@ -285,6 +249,20 @@ impl<M: super::EditorMode> HelixSimulator<M> {
     fn start_after(&self, line: usize, text_end: usize) -> NewLineStart {
         self.newline_rule().below(line, text_end)
     }
+}
+
+/// Refuse to open `count` lines for each of `ranges` ranges when that makes
+/// more cursors than [`MAX_REGEX_SELECTION_MATCHES`].
+pub(super) fn check_opened_cursors(
+    ranges: usize,
+    count: NonZeroUsize,
+) -> Result<(), SimulatorError> {
+    if ranges.saturating_mul(count.get()) > MAX_REGEX_SELECTION_MATCHES {
+        return Err(SimulatorError::TooManyCursors {
+            max: MAX_REGEX_SELECTION_MATCHES,
+        });
+    }
+    Ok(())
 }
 
 /// Collect one edit per cursor, refusing as soon as their text alone is over
@@ -415,11 +393,11 @@ impl HelixSimulator<NormalMode> {
             InsertEntryCommand::InsertLineStart => self.insert_at_line_start(),
             InsertEntryCommand::AppendLineEnd => self.append_at_line_end(),
             InsertEntryCommand::OpenBelow { count } => self.open_lines(OpenSide::Below, count),
-            InsertEntryCommand::OpenAbove { count } => self.open_lines(OpenSide::Above, count),
-            InsertEntryCommand::Change { register } => {
-                self.change_selection_from_register(register)
+            InsertEntryCommand::OpenAbove { count } => {
+                self.open_lines(OpenSide::Above(CommentContinuation::Continue), count)
             }
-            InsertEntryCommand::ChangeNoYank => self.change_selection_noyank(),
+            InsertEntryCommand::Change { register, count } => self.change_yanking(register, count),
+            InsertEntryCommand::ChangeNoYank { count } => self.change_selection_impl(None, count),
         }
     }
 
@@ -547,7 +525,10 @@ impl HelixSimulator<NormalMode> {
     /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
     /// size cap.
     pub fn open_above(&mut self) -> Result<(), SimulatorError> {
-        self.open_lines(OpenSide::Above, NonZeroUsize::MIN)
+        self.open_lines(
+            OpenSide::Above(CommentContinuation::Continue),
+            NonZeroUsize::MIN,
+        )
     }
 
     /// Open `count` lines on `side` of every range and put one cursor on each
@@ -558,12 +539,12 @@ impl HelixSimulator<NormalMode> {
     ///
     /// [`SimulatorError::TooManyCursors`] when the cursors opened would exceed
     /// [`MAX_REGEX_SELECTION_MATCHES`]; nothing is changed then.
-    fn open_lines(&mut self, side: OpenSide, count: NonZeroUsize) -> Result<(), SimulatorError> {
-        if self.selection.len().saturating_mul(count.get()) > MAX_REGEX_SELECTION_MATCHES {
-            return Err(SimulatorError::TooManyCursors {
-                max: MAX_REGEX_SELECTION_MATCHES,
-            });
-        }
+    pub(super) fn open_lines(
+        &mut self,
+        side: OpenSide,
+        count: NonZeroUsize,
+    ) -> Result<(), SimulatorError> {
+        check_opened_cursors(self.selection.len(), count)?;
         let slice = self.doc.slice(..);
         let mut inserts: Vec<(usize, String)> = Vec::new();
         let mut cursors = Vec::new();
@@ -586,14 +567,11 @@ impl HelixSimulator<NormalMode> {
                     let end = unit.chars().count();
                     (line_end, unit, end)
                 }
-                OpenSide::Above => {
+                OpenSide::Above(comments) => {
                     let line = self
                         .doc
                         .char_to_line(range.from().min(self.doc.len_chars()));
-                    let text = self
-                        .newline_rule()
-                        .above(line, CommentContinuation::Continue)
-                        .text();
+                    let text = self.newline_rule().above(line, comments).text();
                     // Helix breaks the line before it (the shape `Escape` inspects); line 0 has none.
                     if line == 0 {
                         let indent_len = text.chars().count();
@@ -686,9 +664,16 @@ impl HelixSimulator<NormalMode> {
         &mut self,
         register: Register,
     ) -> Result<(), SimulatorError> {
-        yank_to_register(self, register)?;
-        self.change_selection_impl()?;
-        Ok(())
+        self.change_yanking(register, NonZeroUsize::MIN)
+    }
+
+    /// `{count}"<reg>c`; the count matters for a change of whole lines only.
+    pub(super) fn change_yanking(
+        &mut self,
+        register: Register,
+        count: NonZeroUsize,
+    ) -> Result<(), SimulatorError> {
+        self.change_selection_impl(Some(register), count)
     }
 
     /// Change selection without yanking: delete the full selection, leaving
@@ -699,37 +684,49 @@ impl HelixSimulator<NormalMode> {
     /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
     /// size cap.
     pub fn change_selection_noyank(&mut self) -> Result<(), SimulatorError> {
-        self.change_selection_impl()?;
-        Ok(())
+        self.change_selection_impl(None, NonZeroUsize::MIN)
     }
 
-    /// Delete the full active selection (respecting multi-range selections,
-    /// each mapped to its own correct post-deletion position) and leave the
-    /// mapped selection for `begin_insert` to collapse to one point cursor per
-    /// range, as for every other insert-entry command (`a`, `i`, `o`, `O`, ...).
+    /// Yank the selection into `yank_into`, if given, then delete it
+    /// (respecting multi-range selections, each mapped to its own correct
+    /// post-deletion position) and leave the mapped selection for
+    /// `begin_insert` to collapse to one point cursor per range, as for every
+    /// other insert-entry command (`a`, `i`, `o`, `O`, ...).
     ///
     /// A linewise selection (every range spans whole lines including their
     /// trailing newline, as produced by `x`) is handled differently,
     /// matching upstream Helix: instead of leaving a mid-line insertion
-    /// point where the deleted text used to start, each range is replaced
-    /// with a blank line and the cursor lands on it (`Open::Above`), so
-    /// `xc` behaves like `O` rather than a plain insert at the deletion
-    /// point. A point cursor on an empty line covers that line's break, so
-    /// it is linewise too.
-    fn change_selection_impl(&mut self) -> Result<(), SimulatorError> {
+    /// point where the deleted text used to start, `count` blank lines are
+    /// opened where each range was and the cursors land on them
+    /// (`Open::Above`), so `xc` behaves like `O` rather than a plain insert at
+    /// the deletion point. Ranges the deletion brings together open their
+    /// lines once. Any other change ignores `count`. A point cursor on an
+    /// empty line covers that line's break, so it is linewise too.
+    pub(super) fn change_selection_impl(
+        &mut self,
+        yank_into: Option<Register>,
+        count: NonZeroUsize,
+    ) -> Result<(), SimulatorError> {
         let slice = self.doc.slice(..);
         let widened = self
             .selection
             .clone()
             .transform(|range| range.min_width_1(slice));
-        let original = std::mem::replace(&mut self.selection, widened);
-        if !is_selection_linewise(self) {
-            self.selection = original;
+        let linewise = is_selection_linewise(&self.doc, &widened);
+        // A refused change must not leave a written register behind.
+        if linewise {
+            check_change_cursors(&self.doc, &widened, count)?;
+        }
+        if let Some(register) = yank_into {
+            yank_to_register(self, register)?;
+        }
+        if !linewise {
             delete_active_selection(self);
             return Ok(());
         }
+        let original = std::mem::replace(&mut self.selection, widened);
         let history_len = self.history.len();
-        change_selection_linewise(self)?;
+        change_selection_linewise(self, count)?;
         // Undo must restore the point cursor, not its widened form.
         if let Some(before) = self.history.get_mut(history_len) {
             before.selection = original;

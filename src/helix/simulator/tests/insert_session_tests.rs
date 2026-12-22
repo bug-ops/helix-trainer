@@ -108,6 +108,7 @@ fn change_with_typed_text_is_one_history_entry() {
     let mut sim = HelixSimulator::<NormalMode>::new(SCENARIO_14.to_string())
         .begin_insert(InsertEntryCommand::Change {
             register: Register::Unnamed,
+            count: ONCE,
         })
         .map_err(|failed| failed.1)
         .unwrap();
@@ -267,14 +268,26 @@ fn insert_entry_commands_round_trip_through_parse() {
         InsertEntryCommand::OpenAbove { count: THRICE },
         InsertEntryCommand::Change {
             register: Register::Unnamed,
+            count: ONCE,
         },
         InsertEntryCommand::Change {
             register: Register::from('a'),
+            count: ONCE,
         },
         InsertEntryCommand::Change {
             register: Register::from('_'),
+            count: ONCE,
         },
-        InsertEntryCommand::ChangeNoYank,
+        InsertEntryCommand::Change {
+            register: Register::Unnamed,
+            count: THRICE,
+        },
+        InsertEntryCommand::Change {
+            register: Register::from('a'),
+            count: THRICE,
+        },
+        InsertEntryCommand::ChangeNoYank { count: ONCE },
+        InsertEntryCommand::ChangeNoYank { count: THRICE },
     ];
     for entry in all {
         assert_eq!(InsertEntryCommand::parse(&entry.command()), Some(entry));
@@ -325,8 +338,9 @@ fn registry_insert_entries_equal_what_parse_accepts() {
         InsertEntryCommand::OpenAbove { count: ONCE },
         InsertEntryCommand::Change {
             register: Register::Unnamed,
+            count: ONCE,
         },
-        InsertEntryCommand::ChangeNoYank,
+        InsertEntryCommand::ChangeNoYank { count: ONCE },
     ]
     .map(InsertEntryCommand::command)
     .to_vec();

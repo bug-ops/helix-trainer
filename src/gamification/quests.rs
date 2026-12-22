@@ -12,6 +12,7 @@ use crate::config::ConfigError;
 use crate::config::quests::{
     QuestDifficulty as TemplateDifficulty, QuestLoader, QuestSpec, QuestTemplate,
 };
+use crate::grammar::commands::practised_skill;
 use crate::ids::{NormalizedCommand, QuestId, ScenarioId};
 use crate::time::PlayerDay;
 
@@ -918,6 +919,9 @@ pub struct QuestTracker;
 
 impl QuestTracker {
     /// Update quest progress based on command execution
+    ///
+    /// A practice quest counts its command with any character argument (`md` counts
+    /// `md(`); exploration quests count each full form.
     #[must_use]
     pub fn update_command_progress(
         quests: &mut [Quest],
@@ -927,7 +931,7 @@ impl QuestTracker {
             QuestType::CommandPractice {
                 command: cmd,
                 progress,
-            } if cmd == command => {
+            } if cmd == command || cmd.as_str() == practised_skill(command.as_str()) => {
                 progress.advance(1);
                 progress.is_complete()
             }

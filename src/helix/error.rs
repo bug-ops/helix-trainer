@@ -108,6 +108,10 @@ pub enum SimulatorError {
     #[error("surround pair not found around the cursor")]
     SurroundPairNotFound,
 
+    /// `md` or `mr` with several ranges named one pair twice.
+    #[error("cursors overlap for a single surround pair")]
+    SurroundCursorOverlap,
+
     /// `md` or `mr` named a quote with the cursor on it, so its side is unknown.
     #[error("cursor on ambiguous surround pair")]
     SurroundAmbiguousCursor,

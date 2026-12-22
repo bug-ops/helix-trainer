@@ -24,6 +24,7 @@ mod insert_session_tests;
 mod language_tests;
 mod live_cap_tests;
 mod macro_tests;
+mod match_mode_tests;
 mod mode_tests;
 mod movement_tests;
 mod multi_cursor_insert_tests;

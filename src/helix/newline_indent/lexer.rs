@@ -10,7 +10,7 @@ use helix_core::Rope;
 
 /// What a document character is part of
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
+pub(crate) enum Kind {
     /// Code, including the whitespace between tokens
     Code,
     /// A string or character literal, delimiters included
@@ -19,8 +19,18 @@ pub(super) enum Kind {
     Comment,
 }
 
+/// One string, character literal or comment, as a char range
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Span {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) kind: Kind,
+}
+
 /// A document split into code, strings and comments
-pub(super) struct Lexed {
+pub(crate) struct Lexed {
+    /// Every literal and comment, in document order; the rest is code
+    spans: Vec<Span>,
     /// Brackets that are code, in document order
     pub(super) brackets: Vec<Bracket>,
     chars: Vec<char>,
@@ -30,7 +40,7 @@ pub(super) struct Lexed {
 
 impl Lexed {
     /// Lex `doc` with the comment tokens of `language` and the literal syntax of `rules`
-    pub(super) fn new(doc: &Rope, language: &LanguageRules, rules: &NewlineRules) -> Self {
+    pub(crate) fn new(doc: &Rope, language: &LanguageRules, rules: &NewlineRules) -> Self {
         let chars: Vec<char> = doc.chars().collect();
         let line_starts: Vec<usize> = (0..doc.len_lines())
             .map(|line| doc.line_to_char(line))
@@ -41,6 +51,7 @@ impl Lexed {
             rules,
             kinds: vec![Kind::Code; chars.len()],
             brackets: Vec::new(),
+            spans: Vec::new(),
         };
         let mut at = 0;
         while at < chars.len() {
@@ -49,6 +60,7 @@ impl Lexed {
         let Lexer {
             kinds,
             brackets: found,
+            spans,
             ..
         } = lexer;
         let brackets = found
@@ -64,11 +76,17 @@ impl Lexed {
             })
             .collect();
         Self {
+            spans,
             brackets,
             chars,
             kinds,
             line_starts,
         }
+    }
+
+    /// The literals and comments of the document
+    pub(crate) fn spans(&self) -> &[Span] {
+        &self.spans
     }
 
     /// Char range of `line`, line break included
@@ -87,14 +105,69 @@ impl Lexed {
     pub(super) fn last_code_char(&self, line: usize, cut: usize) -> Option<(usize, char, Kind)> {
         let range = self.line_range(line);
         let end = range.start.saturating_add(cut).min(range.end);
-        (range.start..end).rev().find_map(|index| {
-            let ch = self.chars[index];
-            (!ch.is_whitespace() && self.kinds[index] != Kind::Comment).then_some((
-                index - range.start,
-                ch,
-                self.kinds[index],
-            ))
-        })
+        (range.start..end)
+            .rev()
+            .find(|&index| self.is_code_text(index))
+            .map(|index| (index - range.start, self.chars[index], self.kinds[index]))
+    }
+
+    /// Whether the character at column `col` of `line` is the `.` of a field
+    /// access or method call, not part of a range, a float or a literal
+    pub(super) fn is_field_dot(&self, line: usize, col: usize) -> bool {
+        self.is_field_dot_at(self.line_starts[line] + col)
+    }
+
+    /// Whether `line` carries on a method chain: it starts with a `.`, or the
+    /// code before it ends in one
+    pub(super) fn continues_chain(&self, line: usize) -> bool {
+        let start = self.line_starts[line];
+        let leading = self
+            .line_range(line)
+            .find(|&index| self.is_code_text(index));
+        let preceding = (0..start).rev().find(|&index| self.is_code_text(index));
+        [leading, preceding]
+            .into_iter()
+            .flatten()
+            .any(|index| self.is_field_dot_at(index))
+    }
+
+    /// The document from the first character at or after column `cut` of
+    /// `line`, on any line, that is neither blank nor inside a comment; empty
+    /// when there is none
+    pub(super) fn code_text_from(&self, line: usize, cut: usize) -> &[char] {
+        let from = self.line_starts[line].saturating_add(cut);
+        let start = (from..self.chars.len())
+            .find(|&index| self.is_code_text(index))
+            .unwrap_or(self.chars.len());
+        &self.chars[start..]
+    }
+
+    /// Whether `index` holds a non-blank character outside comments
+    fn is_code_text(&self, index: usize) -> bool {
+        !self.chars[index].is_whitespace() && self.kinds[index] != Kind::Comment
+    }
+
+    fn is_field_dot_at(&self, index: usize) -> bool {
+        if self.chars.get(index) != Some(&'.')
+            || self.kinds[index] != Kind::Code
+            || self.chars.get(index + 1) == Some(&'.')
+        {
+            return false;
+        }
+        let before = &self.chars[..index];
+        if before.last() == Some(&'.') {
+            return false;
+        }
+        let word_len = before
+            .iter()
+            .rev()
+            .take_while(|ch| ch.is_alphanumeric() || **ch == '_')
+            .count();
+        let (head, word) = before.split_at(before.len() - word_len);
+        // `1.` is a float, `t.0.` a tuple field.
+        let is_integer = word.first().is_some_and(char::is_ascii_digit)
+            && word.iter().all(|ch| ch.is_ascii_digit() || *ch == '_');
+        !is_integer || (head.ends_with(&['.']) && !head.ends_with(&['.', '.']))
     }
 
     /// Whether any comment text sits on `line`
@@ -109,6 +182,7 @@ struct Lexer<'a> {
     rules: &'a NewlineRules,
     kinds: Vec<Kind>,
     brackets: Vec<(usize, super::Shape, super::Side)>,
+    spans: Vec<Span>,
 }
 
 impl Lexer<'_> {
@@ -154,6 +228,7 @@ impl Lexer<'_> {
     fn mark(&mut self, start: usize, end: usize, kind: Kind) -> usize {
         let end = end.min(self.chars.len());
         self.kinds[start..end].fill(kind);
+        self.spans.push(Span { start, end, kind });
         end
     }
 

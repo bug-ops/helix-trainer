@@ -68,6 +68,9 @@ pub fn simulator_error(error: &SimulatorError) -> String {
         SimulatorError::SurroundAmbiguousCursor => {
             t!("errors.simulator.surround_ambiguous_cursor")
         }
+        SimulatorError::SurroundCursorOverlap => {
+            t!("errors.simulator.surround_cursor_overlap")
+        }
         SimulatorError::AlignSpansLines => t!("errors.simulator.align_spans_lines"),
         SimulatorError::TooManyCursors { max } => {
             t!("errors.simulator.too_many_cursors", max = max)
@@ -182,6 +185,7 @@ mod tests {
             SimulatorError::PatternRequired,
             SimulatorError::SurroundPairNotFound,
             SimulatorError::SurroundAmbiguousCursor,
+            SimulatorError::SurroundCursorOverlap,
             SimulatorError::AlignSpansLines,
             SimulatorError::TooManyCursors { max: 3 },
             SimulatorError::NoSelections,

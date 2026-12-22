@@ -150,6 +150,10 @@ pub(crate) const CMD_COMMAND_LINE: &str = ":";
 // Match mode surround commands (ms{char}, mr{from}{to}, md{char})
 /// Match-mode prefix that surrounds the selection with a character pair. Key: `ms`.
 pub const CMD_SURROUND_ADD_PREFIX: &str = "ms";
+/// Match-mode prefix that deletes a surrounding pair. Key: `md`.
+pub(crate) const CMD_SURROUND_DELETE_PREFIX: &str = "md";
+/// Match-mode prefix that replaces a surrounding pair. Key: `mr`.
+pub(crate) const CMD_SURROUND_REPLACE_PREFIX: &str = "mr";
 
 // Goto mode (prefix for goto commands)
 /// Jump to the start of the line. Key: `gh`.
@@ -341,6 +345,26 @@ pub fn normalize_command_id(cmd: &str) -> std::borrow::Cow<'_, str> {
     }
 
     Cow::Borrowed(cmd)
+}
+
+/// The bare skill an uncounted command practises: surround and replace without their
+/// character arguments, so one practice quest covers every pair and character.
+///
+/// Unlike [`normalize_command_id`], this is not a card id: cards keep the argument.
+pub(crate) fn practised_skill(command: &str) -> &str {
+    [
+        (CMD_REPLACE, 1),
+        (CMD_SURROUND_ADD_PREFIX, 1),
+        (CMD_SURROUND_DELETE_PREFIX, 1),
+        (CMD_SURROUND_REPLACE_PREFIX, 2),
+    ]
+    .into_iter()
+    .find(|(prefix, arguments)| {
+        command
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.chars().count() == *arguments)
+    })
+    .map_or(command, |(skill, _)| skill)
 }
 
 #[cfg(test)]

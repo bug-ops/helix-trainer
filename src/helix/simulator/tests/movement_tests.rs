@@ -338,6 +338,10 @@ fn test_count_behavior_metadata() {
         count_behavior_of(CMD_GOTO_FILE_START),
         CountBehavior::Native
     );
+    // A change of whole lines opens that many lines
+    for cmd in [CMD_CHANGE, CMD_CHANGE_SELECTION_NOYANK] {
+        assert_eq!(count_behavior_of(cmd), CountBehavior::Native, "{cmd}");
+    }
     // `G`, `f<c>` and `"<r>d` take their count as typed `NormalCommand` fields
     for cmd in ["3G", "3gg", "3fa", "2Tz"] {
         assert!(
@@ -552,8 +556,6 @@ fn test_count_behavior_ignore_set() {
     for cmd in [
         CMD_DELETE_SELECTION,
         CMD_DELETE_SELECTION_NOYANK,
-        CMD_CHANGE,
-        CMD_CHANGE_SELECTION_NOYANK,
         CMD_INSERT,
         CMD_APPEND,
         CMD_INSERT_LINE_START,

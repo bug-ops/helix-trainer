@@ -554,10 +554,10 @@ fn test_validate_all_quest_templates() {
     // 8. Validate referenced commands are valid Helix commands
     let valid_commands: HashSet<&str> = [
         // Movement
-        "h", "j", "k", "l", "w", "b", "e", "0", "$", "gg", "G", // Paragraph movement
+        "h", "j", "k", "l", "w", "b", "e", "gh", "gl", "gg", "ge", // Paragraph movement
         "[p", "]p", // Editing
         "x", "i", "a", "I", "A", "o", "O", "c", "J", ">", "<", "~", // Clipboard
-        "y", "yy", "p", "P", // Undo/Redo
+        "y", "p", "P", // Undo/Redo
         "u", "U", // Repeat
         ".", // Replace (r + char is handled specially)
         "r", // Selection

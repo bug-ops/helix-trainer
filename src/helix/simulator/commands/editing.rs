@@ -4,16 +4,19 @@ use super::clipboard::{read_register, repeated, select_pasted, values_by_range, 
 use crate::helix::error::SimulatorError;
 use crate::helix::newline_indent::CommentContinuation;
 use crate::helix::register::Register;
+use crate::helix::simulator::insert_mode::{OpenSide, check_opened_cursors};
+use crate::helix::simulator::pairs::PairIndex;
 use crate::helix::simulator::{EditorMode, HelixSimulator};
 use helix_core::graphemes::next_grapheme_boundary;
 use helix_core::line_ending::line_end_char_index;
+use helix_core::movement::Direction;
 use helix_core::movement::skip_while;
 use helix_core::surround::{self, find_nth_pairs_pos};
 use helix_core::textobject::{
-    TextObject, textobject_pair_surround, textobject_pair_surround_closest, textobject_paragraph,
-    textobject_word,
+    TextObject, textobject_pair_surround, textobject_paragraph, textobject_word,
 };
-use helix_core::{Range, Selection, Tendril, Transaction};
+use helix_core::{Range, Rope, RopeSlice, Selection, Tendril, Transaction};
+use std::collections::HashSet;
 use std::num::NonZeroUsize;
 
 /// Changes that join the lines of every range, as upstream Helix's
@@ -244,63 +247,51 @@ fn delete_selection_impl<M: EditorMode>(sim: &mut HelixSimulator<M>) {
 /// which `change_selection` opens a blank line (`Open::Above`) instead of
 /// leaving a plain mid-line insertion point. `x` (`select_line`) produces
 /// exactly this shape of selection.
-pub(crate) fn is_selection_linewise<M: EditorMode>(sim: &HelixSimulator<M>) -> bool {
-    let slice = sim.doc.slice(..);
-    sim.selection.ranges().iter().all(|range| {
+pub(crate) fn is_selection_linewise(doc: &Rope, selection: &Selection) -> bool {
+    let slice = doc.slice(..);
+    selection.ranges().iter().all(|range| {
         if range.slice(slice).len_lines() < 2 {
             return false;
         }
         let (start_line, end_line) = range.line_range(slice);
-        let start = sim.doc.line_to_char(start_line);
-        let end = sim
-            .doc
-            .line_to_char((end_line + 1).min(sim.doc.len_lines()));
+        let start = doc.line_to_char(start_line);
+        let end = doc.line_to_char((end_line + 1).min(doc.len_lines()));
         start == range.from() && end == range.to()
     })
 }
 
-/// Replace every range of a linewise selection with a new line and leave
-/// each cursor on it, indented as `O` would indent a line opened there
+/// The removal of every range of `selection`
+fn removal(doc: &Rope, selection: &Selection) -> Transaction {
+    Transaction::change_by_selection(doc, selection, |range| (range.from(), range.to(), None))
+}
+
+/// Refuse a change of the whole lines `selection` whose `count` lines per place
+/// would make too many cursors
+pub(crate) fn check_change_cursors(
+    doc: &Rope,
+    selection: &Selection,
+    count: NonZeroUsize,
+) -> Result<(), SimulatorError> {
+    // Ranges the deletion brings together open their lines once.
+    let merged = selection.clone().map(removal(doc, selection).changes());
+    check_opened_cursors(merged.len(), count)
+}
+
+/// Delete every range of a linewise selection, then open `count` blank lines
+/// where each was and leave a cursor on every one, indented as `O` would
+/// indent a line opened there
 ///
 /// Mirrors upstream Helix's `change_selection` falling back to
-/// `open(Open::Above)` for a whole-line selection (Helix `xc`): the lines are
-/// deleted, then a line is opened above what followed them, with the indent
-/// of the language rule but without continuing a comment. The cursor
-/// positions are computed here rather than via [`helix_core::Selection::map`]:
-/// adjacent deleted ranges would map to the same point and merge.
-pub(crate) fn change_selection_linewise<M: EditorMode>(
-    sim: &mut HelixSimulator<M>,
+/// `open(Open::Above)` for a whole-line selection (Helix `xc`), with the indent
+/// of the language rule but without continuing a comment. The selection is
+/// mapped through the deletion first, so ranges it brings together merge and
+/// open their lines once.
+pub(crate) fn change_selection_linewise(
+    sim: &mut HelixSimulator,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    let primary = sim.selection.primary_index();
-    let mut removed = 0;
-    let starts: Vec<usize> = sim
-        .selection
-        .ranges()
-        .iter()
-        .map(|range| {
-            let start = range.from() - removed;
-            removed += range.to() - range.from();
-            start
-        })
-        .collect();
-
-    let deletion = Transaction::change_by_selection(&sim.doc, &sim.selection, |range| {
-        (range.from(), range.to(), None)
-    })
-    .with_selection(Selection::point(starts[primary]));
-    sim.apply_deletion(&deletion);
-
-    let mut shift = 0;
-    let cursors = starts
-        .into_iter()
-        .map(|start| {
-            let opened = sim.open_above_at(start + shift, CommentContinuation::Skip)?;
-            shift += opened.inserted;
-            Ok(Range::point(opened.cursor))
-        })
-        .collect::<Result<Vec<Range>, SimulatorError>>()?;
-    sim.selection = Selection::new(cursors.into(), primary);
-    Ok(())
+    sim.apply_deletion(&removal(&sim.doc, &sim.selection));
+    sim.open_lines(OpenSide::Above(CommentContinuation::Skip), count)
 }
 
 /// Apply `transaction` and keep the selection: non-empty ranges are mapped
@@ -612,47 +603,44 @@ pub fn surround_selection<M: EditorMode>(
     Ok(())
 }
 
-/// Delete surrounding pair (Helix `{count}md{char}` command)
+/// Delete surrounding pairs (Helix `{count}md{char}` command)
 ///
-/// The primary range loses the `count`th pair enclosing it. One transaction (one
-/// undo step); the selection is mapped over the edit.
+/// Every range loses the `count`th pair enclosing it; `m` names the closest
+/// pair. One transaction (one undo step); the selection is mapped over the edit.
 ///
 /// # Errors
 ///
-/// [`SimulatorError::SurroundPairNotFound`] when there is no such pair and
-/// [`SimulatorError::SurroundAmbiguousCursor`] when the cursor is on the quote
-/// that names the pair. The text is unchanged in both cases.
+/// [`SimulatorError::SurroundPairNotFound`] when a range has no such pair,
+/// [`SimulatorError::SurroundCursorOverlap`] when two ranges name the same one
+/// and [`SimulatorError::SurroundAmbiguousCursor`] when a cursor is on the
+/// quote that names the pair. Nothing changes in any of these cases.
 pub fn delete_surround<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     surround_char: char,
     count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    let (open, _) = get_surround_pair(surround_char);
-    let (open_pos, close_pos) = find_ordered_surrounding_pair(sim, open, count)?;
+    let mut positions: Vec<usize> = surround_pairs(sim, surround_char, count)?
+        .into_iter()
+        .flat_map(|(open, close)| [open, close])
+        .collect();
+    positions.sort_unstable();
 
-    let transaction = Transaction::change(
-        &sim.doc,
-        [
-            (open_pos, open_pos + 1, None),
-            (close_pos, close_pos + 1, None),
-        ]
-        .into_iter(),
-    );
+    let transaction =
+        Transaction::change(&sim.doc, positions.into_iter().map(|at| (at, at + 1, None)));
     sim.apply_transaction(&transaction)?;
 
     Ok(())
 }
 
-/// Replace surrounding pair (Helix `{count}mr{from}{to}` command)
+/// Replace surrounding pairs (Helix `{count}mr{from}{to}` command)
 ///
-/// The `count`th pair enclosing the primary range is replaced. One transaction
-/// (one undo step); the selection is unchanged because the replacement characters
-/// have the same width.
+/// The `count`th pair enclosing every range is replaced; `m` as `from` names
+/// the closest pair. One transaction (one undo step); the selection is
+/// unchanged because the replacement characters have the same width.
 ///
 /// # Errors
 ///
-/// [`SimulatorError::SurroundPairNotFound`] and
-/// [`SimulatorError::SurroundAmbiguousCursor`] as [`delete_surround`];
+/// The errors of [`delete_surround`], and
 /// [`SimulatorError::DocumentTooLarge`] when the result would exceed the document
 /// size cap.
 pub fn replace_surround<M: EditorMode>(
@@ -661,27 +649,21 @@ pub fn replace_surround<M: EditorMode>(
     to_char: char,
     count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    let (from_open, _) = get_surround_pair(from_char);
     let (to_open, to_close) = get_surround_pair(to_char);
+    let mut replacements: Vec<(usize, char)> = surround_pairs(sim, from_char, count)?
+        .into_iter()
+        .flat_map(|(open, close)| [(open, to_open), (close, to_close)])
+        .collect();
+    replacements.sort_unstable();
 
-    let (open_pos, close_pos) = find_ordered_surrounding_pair(sim, from_open, count)?;
-
+    let selection = sim.selection.clone();
     let transaction = Transaction::change(
         &sim.doc,
-        [
-            (
-                open_pos,
-                open_pos + 1,
-                Some(Tendril::from(to_open.to_string())),
-            ),
-            (
-                close_pos,
-                close_pos + 1,
-                Some(Tendril::from(to_close.to_string())),
-            ),
-        ]
-        .into_iter(),
-    );
+        replacements
+            .into_iter()
+            .map(|(at, ch)| (at, at + 1, Some(Tendril::from(ch.to_string())))),
+    )
+    .with_selection(selection);
     sim.apply_transaction(&transaction)?;
 
     Ok(())
@@ -689,25 +671,53 @@ pub fn replace_surround<M: EditorMode>(
 
 use crate::helix::get_bracket_pair as get_surround_pair;
 
-/// Positions of the `count`th pair around the primary range, opener first.
-///
-/// helix-core returns them in the range's direction, so a backward range
-/// yields `(close, open)`, which would make overlapping, unsorted changes.
-fn find_ordered_surrounding_pair<M: EditorMode>(
+/// The `count`th `ch` pair around every range, opener first, as hx
+/// `get_surround_pos`: no two ranges may name the same pair.
+fn surround_pairs<M: EditorMode>(
     sim: &HelixSimulator<M>,
-    open: char,
+    ch: char,
+    count: NonZeroUsize,
+) -> Result<Vec<(usize, usize)>, SimulatorError> {
+    let slice = sim.doc.slice(..);
+    let closest = (ch == CLOSEST_PAIR).then(|| PairIndex::new(&sim.doc, sim.language));
+    let mut taken = HashSet::new();
+    sim.selection
+        .ranges()
+        .iter()
+        .map(|&range| {
+            let (open, close) = match &closest {
+                Some(index) => index
+                    .enclosing(range.min_width_1(slice), count)
+                    .ok_or(SimulatorError::SurroundPairNotFound)?,
+                None => explicit_pair(slice, ch, range, count)?,
+            };
+            if !taken.insert(open) || !taken.insert(close) {
+                return Err(SimulatorError::SurroundCursorOverlap);
+            }
+            Ok((open, close))
+        })
+        .collect()
+}
+
+/// The plaintext `count`th `ch` pair around `range`, opener first.
+///
+/// helix-core returns it in the range's direction, so a backward range yields
+/// `(close, open)`.
+fn explicit_pair(
+    text: RopeSlice,
+    ch: char,
+    range: Range,
     count: NonZeroUsize,
 ) -> Result<(usize, usize), SimulatorError> {
-    let range = sim.selection.primary();
-    let (first, second) = find_nth_pairs_pos(sim.doc.slice(..), open, range, count.get()).map_err(
-        |error| match error {
+    let (open, _) = get_surround_pair(ch);
+    let (first, second) =
+        find_nth_pairs_pos(text, open, range, count.get()).map_err(|error| match error {
             surround::Error::CursorOnAmbiguousPair => SimulatorError::SurroundAmbiguousCursor,
-            // `CursorOverlap` needs several ranges, and only one is looked up.
-            surround::Error::PairNotFound
-            | surround::Error::RangeExceedsText
-            | surround::Error::CursorOverlap => SimulatorError::SurroundPairNotFound,
-        },
-    )?;
+            surround::Error::CursorOverlap => SimulatorError::SurroundCursorOverlap,
+            surround::Error::PairNotFound | surround::Error::RangeExceedsText => {
+                SimulatorError::SurroundPairNotFound
+            }
+        })?;
     Ok((first.min(second), first.max(second)))
 }
 
@@ -741,8 +751,12 @@ pub fn select_inside_textobject<M: EditorMode>(
     Ok(())
 }
 
-/// Select `obj` around the primary range as hx `select_textobject`; without the
-/// object the selection stays. `w` and `W` ignore the count.
+/// The object key that names the closest surrounding pair
+const CLOSEST_PAIR: char = 'm';
+
+/// Select `obj` around every range as hx `select_textobject`; a range without
+/// the object stays, and ranges that then overlap merge. `w` and `W` ignore the
+/// count.
 fn select_textobject<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     kind: TextObject,
@@ -754,21 +768,39 @@ fn select_textobject<M: EditorMode>(
     }
 
     let slice = sim.doc.slice(..);
-    let range = sim.selection.primary();
-    let count = count.get();
-    let selected = match obj {
-        'w' => textobject_word(slice, range, kind, count, false),
-        'W' => textobject_word(slice, range, kind, count, true),
-        'p' => textobject_paragraph(slice, range, kind, count),
-        'm' => textobject_pair_surround_closest(None, slice, range, kind, count),
+    let closest = (obj == CLOSEST_PAIR).then(|| PairIndex::new(&sim.doc, sim.language));
+    let count_value = count.get();
+    let selection = sim.selection.clone().transform(|range| match obj {
+        'w' => textobject_word(slice, range, kind, count_value, false),
+        'W' => textobject_word(slice, range, kind, count_value, true),
+        'p' => textobject_paragraph(slice, range, kind, count_value),
+        CLOSEST_PAIR => closest
+            .as_ref()
+            .and_then(|index| index.enclosing(range.min_width_1(slice), count))
+            .map_or(range, |pair| {
+                pair_object(slice, pair, kind, range.direction())
+            }),
         '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`' => {
-            textobject_pair_surround(None, slice, range, kind, obj, count)
+            textobject_pair_surround(None, slice, range, kind, obj, count_value)
         }
-        _ => return,
+        _ => range,
+    });
+    sim.selection = selection;
+}
+
+/// The range covering `pair` (around) or what is between its two characters
+/// (inside), in `direction`
+fn pair_object(
+    text: RopeSlice,
+    (open, close): (usize, usize),
+    kind: TextObject,
+    direction: Direction,
+) -> Range {
+    let (from, to) = match kind {
+        TextObject::Around => (open, next_grapheme_boundary(text, close)),
+        TextObject::Inside | TextObject::Movement => (next_grapheme_boundary(text, open), close),
     };
-    if selected != range {
-        sim.selection = Selection::single(selected.anchor, selected.head);
-    }
+    Range::new(from, to).with_direction(direction)
 }
 
 /// Join lines like [`join_lines`] and select every inserted space
@@ -1671,7 +1703,7 @@ mod tests {
         // matching what `x` (select_line) produces.
         sim.selection = Selection::single(4, 0);
 
-        assert!(is_selection_linewise(&sim));
+        assert!(is_selection_linewise(&sim.doc, &sim.selection));
     }
 
     #[test]
@@ -1679,7 +1711,7 @@ mod tests {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("one\ntwo".to_string());
         sim.selection = Selection::single(0, 2); // "on", not a whole line
 
-        assert!(!is_selection_linewise(&sim));
+        assert!(!is_selection_linewise(&sim.doc, &sim.selection));
     }
 
     #[test]
@@ -1688,7 +1720,7 @@ mod tests {
         // Selects "two" (no trailing newline in the document to include)
         sim.selection = Selection::single(7, 4);
 
-        assert!(!is_selection_linewise(&sim));
+        assert!(!is_selection_linewise(&sim.doc, &sim.selection));
     }
 
     #[test]
@@ -1697,7 +1729,7 @@ mod tests {
             HelixSimulator::new("one\ntwo\nthree".to_string());
         sim.selection = Selection::single(4, 0); // whole first line, as `x` produces
 
-        change_selection_linewise(&mut sim).unwrap();
+        change_selection_linewise(&mut sim, ONCE).unwrap();
         let mapped = sim.selection.clone();
 
         assert_eq!(sim.doc.to_string(), "\ntwo\nthree");
@@ -1711,29 +1743,38 @@ mod tests {
 
     #[test]
     fn test_change_selection_linewise_multi_range_maps_each_cursor() {
-        // Exercises `change_selection_linewise`'s internal transaction/offset
-        // math directly, not real multi-cursor UX: a live `xc` never reaches
-        // Insert mode with more than one cursor, since `enter_insert_mode`
-        // collapses to the primary range immediately after this returns (see
-        // its doc comment). This only proves the mapped positions for every
-        // range are correct if/when that limitation is ever lifted.
+        // The ranges are set by hand to check the positions mapped through the
+        // deletion and the opened lines.
         let mut sim: HelixSimulator<NormalMode> =
-            HelixSimulator::new("one\ntwo\nthree".to_string());
-        // Two whole-line ranges: "one\n" and "two\n"
-        let ranges = vec![Range::new(0, 4), Range::new(4, 8)];
+            HelixSimulator::new("one\ntwo\nthree\nfour".to_string());
+        // Two whole-line ranges with a line between: "one\n" and "three\n"
+        let ranges = vec![Range::new(0, 4), Range::new(8, 14)];
         sim.selection = Selection::new(ranges.into(), 0);
 
-        assert!(is_selection_linewise(&sim));
-        change_selection_linewise(&mut sim).unwrap();
+        assert!(is_selection_linewise(&sim.doc, &sim.selection));
+        change_selection_linewise(&mut sim, ONCE).unwrap();
         let mapped = sim.selection.clone();
 
-        assert_eq!(sim.doc.to_string(), "\n\nthree");
+        assert_eq!(sim.doc.to_string(), "\ntwo\n\nfour");
         assert_eq!(mapped.ranges().len(), 2);
         assert_eq!(mapped.ranges()[0].head, 0, "first cursor on its blank line");
         assert_eq!(
             mapped.ranges()[1].head,
-            1,
+            5,
             "second cursor mapped past the first range's replacement"
         );
+    }
+
+    #[test]
+    fn test_change_selection_linewise_merges_adjacent_lines() {
+        let mut sim: HelixSimulator<NormalMode> =
+            HelixSimulator::new("one\ntwo\nthree".to_string());
+        let ranges = vec![Range::new(0, 4), Range::new(4, 8)];
+        sim.selection = Selection::new(ranges.into(), 0);
+
+        change_selection_linewise(&mut sim, ONCE).unwrap();
+
+        assert_eq!(sim.doc.to_string(), "\nthree");
+        assert_eq!(sim.selection.ranges().len(), 1, "the deletions met");
     }
 }

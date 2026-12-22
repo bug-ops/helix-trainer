@@ -1,11 +1,11 @@
 //! View commands (z, zt, zb, zm, zj, zk) and the paging keys (Ctrl-b, Ctrl-f,
 //! Ctrl-u, Ctrl-d), which share one scroll of a fixed logical view
 
-use super::movement::move_vertically_all;
+use super::movement::{move_vertically_all, vertical_movement};
 use crate::helix::error::SimulatorError;
 use crate::helix::simulator::{EditorMode, HelixSimulator};
 use helix_core::Range;
-use helix_core::movement::{Direction, Movement};
+use helix_core::movement::Direction;
 
 /// Whether a scroll takes the cursor along (`hx` `sync_cursor`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,11 +36,7 @@ fn scroll<M: EditorMode>(
     }
 
     if sync == CursorSync::Follow {
-        let movement = if sim.select_mode {
-            Movement::Extend
-        } else {
-            Movement::Move
-        };
+        let movement = vertical_movement(sim);
         move_vertically_all(sim, direction, offset, movement);
         return;
     }

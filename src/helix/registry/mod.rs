@@ -174,10 +174,11 @@ mod tests {
         assert_eq!(count_behavior_of("C"), CountBehavior::Repeat);
     }
 
-    /// #596: `o` and `O` take their count natively (N lines, N cursors)
+    /// #596, #762: `o`, `O`, `c` and `Alt-c` take their count natively (N
+    /// lines, N cursors)
     #[test]
     fn counted_open_line_entries_take_the_count_natively() {
-        for key in ["o", "O"] {
+        for key in ["o", "O", "c", "Alt-c"] {
             assert_eq!(count_behavior_of(key), CountBehavior::Native, "{key}");
         }
     }

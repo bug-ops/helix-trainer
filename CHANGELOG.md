@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking**: `PairSyntax` and `LanguageRules::pair_syntax` are added, `NewlineRules::dot_chains` is added, `SimulatorError` gains `SurroundCursorOverlap`, and `InsertEntryCommand::{Change, ChangeNoYank}` carry a count (#776)
 - **Breaking**: the streak gap is counted from the last streak day, so launches alone no longer keep a streak; an already stale streak breaks or uses a freeze on the first launch after upgrade (#768)
 - **Breaking**: `SurroundOp`, `NormalCommand::TextObject`, `InputState` match-mode variants and the text object and surround functions carry a count; `LanguageRules` gains `block_comment_tokens` and `SimulatorError` two variants; `MiniGameSession::unfinished_scenario` is `None` after a timeout or the last life (#768)
 - An arcade scenario that times out with lives left counts as a failed review (#768)
@@ -135,6 +136,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Practice quests for surround, replace, `y`, `gh`, `gl` and `ge` (formerly `G`) commands progress (#776)
+- `mi`, `ma`, `md` and `mr` act on every selection (#776)
+- `mm` and closest-pair text objects skip strings and comments and match angle brackets (#776)
+- `mi`, `ma`, `md` and `mr` with `m` no longer pair typographic brackets, matching Helix (#776)
+- A count before `c` on whole lines opens that many lines, and adjacent lines merge (#776)
+- Entering select mode, vertical select motions and word motions stop at the final line break as Helix does (#776)
+- A Rust line ending in an unfinished `.` indents the next line when the expression continues (#776)
+- The scheduled Miri run is split into shards to stay within its timeout (#776)
 - A count before `mi`, `ma`, `md` and `mr` is honored, and `md`/`mr` report a missing pair (#768)
 - `mm` inside a pair jumps to its closing bracket (#768)
 - `_` trims every selection, line breaks included, like Helix (#768)

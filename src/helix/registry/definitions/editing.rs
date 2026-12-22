@@ -60,7 +60,7 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         .with_help("Delete the selection and enter insert mode.")
         .with_repeat(Repeat::Repeatable)
         .with_mode_change(ModeTransition::ToInsert)
-        .with_count_behavior(CountBehavior::Ignore),
+        .with_count_behavior(CountBehavior::Native),
         HelixSimulator::change_selection,
     ));
 
@@ -74,7 +74,7 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         .with_help("Delete the selection and enter insert mode, without writing to a register.")
         .with_repeat(Repeat::Repeatable)
         .with_mode_change(ModeTransition::ToInsert)
-        .with_count_behavior(CountBehavior::Ignore),
+        .with_count_behavior(CountBehavior::Native),
         HelixSimulator::change_selection_noyank,
     ));
 

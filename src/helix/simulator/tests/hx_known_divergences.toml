@@ -6,8 +6,3 @@
 # id = "scenario_id"
 # reason = "what differs and why it is accepted"
 # issue = "#123"
-
-[[divergence]]
-id = "text_object_map_001"
-reason = "the scenario solution agrees; the probe c changes whole lines, and the syntax tree of hx indents the opened line after the line ending in a dot, which the bracket-based indent rule does not"
-issue = "#759"

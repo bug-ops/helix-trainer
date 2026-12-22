@@ -6,7 +6,7 @@
 //! per-language line patterns; see the helix-core readiness spec (3.8.4) for
 //! the cases it still does not match.
 
-mod lexer;
+pub(crate) mod lexer;
 
 use super::indent::IndentUnit;
 use super::language::{LanguageRules, NewlineRules};
@@ -79,6 +79,17 @@ fn classify(ch: char) -> Option<(Shape, Side)> {
         '[' => Some((Shape::Square, Side::Open)),
         ']' => Some((Shape::Square, Side::Close)),
         _ => None,
+    }
+}
+
+/// Whether `next` starts with a token that carries on the expression after a
+/// `.`, as the syntax tree of `hx` reads it; a plain string or char literal
+/// does not
+fn continues_expression(next: &[char]) -> bool {
+    match next {
+        ['(' | '&' | '*' | '!' | '-' | '|' | '<' | '.', ..] | [':', ':', ..] => true,
+        [first, ..] => first.is_alphanumeric() || *first == '_',
+        [] => false,
     }
 }
 
@@ -173,8 +184,13 @@ impl NewlineIndent<'_> {
                 .and_then(classify)
                 .is_some_and(|(_, side)| side == Side::Close);
 
+        let opens_chain = rules.dot_chains
+            && last_code.is_some_and(|(col, _, _)| lexed.is_field_dot(line, col))
+            && continues_expression(lexed.code_text_from(line, cut))
+            && !lexed.continues_chain(base_line);
+
         let base = self.leading_whitespace(base_line);
-        if opens_bracket || opens_by_ending || before_closer {
+        if opens_bracket || opens_by_ending || before_closer || opens_chain {
             return format!("{base}{}", self.unit);
         }
         let base_text = self.line_text(base_line);
@@ -420,7 +436,7 @@ mod tests {
     proptest::proptest! {
         #[test]
         fn rule_never_panics_on_arbitrary_text(
-            text in "[ \\t\\r\\n(){}\\[\\]\"'a/#:\\\\]{0,60}",
+            text in "[ \\t\\r\\n(){}\\[\\]\"'a1./#:\\\\]{0,60}",
             line in 0usize..8,
             language in proptest::sample::select(vec![Language::Rs, Language::Py, Language::Md]),
         ) {
@@ -437,6 +453,8 @@ mod tests {
                 let _ = NewlineIndent::bracket_state(&lexed, line, 0);
                 let _ = NewlineIndent::bracket_state(&lexed, line, usize::MAX / 2);
                 let _ = lexed.last_code_char(line, usize::MAX);
+                let _ = lexed.continues_chain(line);
+                let _ = lexed.code_text_from(line, usize::MAX);
             }
         }
     }

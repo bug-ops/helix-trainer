@@ -1060,8 +1060,9 @@ mod tests {
             for opening in ["", "2"] {
                 let state = task_state_after(&plain(opening));
                 let message = handle_key_event(ctrl_c(), &state);
-                assert!(
-                    matches!(&message, Some(Message::ExecuteCommand { keys, .. }) if keys.as_str() == CMD_TOGGLE_COMMENTS),
+                assert_matches!(
+                    &message,
+                    Some(Message::ExecuteCommand { keys, .. }) if keys.as_str() == CMD_TOGGLE_COMMENTS,
                     "after {opening:?}: {message:?}"
                 );
             }
@@ -1174,8 +1175,9 @@ mod tests {
         fn test_register_op_pending_forwards_ctrl_c_and_drops_the_register() {
             let state = task_state_after(&plain("\"a"));
             let message = handle_key_event(ctrl_c(), &state);
-            assert!(
-                matches!(&message, Some(Message::ExecuteCommand { keys, .. }) if keys.as_str() == CMD_TOGGLE_COMMENTS),
+            assert_matches!(
+                &message,
+                Some(Message::ExecuteCommand { keys, .. }) if keys.as_str() == CMD_TOGGLE_COMMENTS,
                 "{message:?}"
             );
 
@@ -1254,8 +1256,9 @@ mod tests {
                 state.screen = TypedScreen::MiniGame(MiniGameData::new(session));
                 let message = handle_key_event(ctrl_c(), &state);
                 if forwarded {
-                    assert!(
-                        matches!(&message, Some(Message::MiniGameCommand { keys, .. }) if keys.as_str() == CMD_TOGGLE_COMMENTS),
+                    assert_matches!(
+                        &message,
+                        Some(Message::MiniGameCommand { keys, .. }) if keys.as_str() == CMD_TOGGLE_COMMENTS,
                         "{name}: {message:?}"
                     );
                 } else {

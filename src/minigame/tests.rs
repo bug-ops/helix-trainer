@@ -270,8 +270,12 @@ fn test_difficulty_controller_adjust_up() {
 
     // Record multiple quick successes at different efficiency levels
     for _ in 0..15 {
-        let point =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.3, Difficulty::Beginner, 1.0);
+        let point = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.3),
+            Difficulty::Beginner,
+            Efficiency::new(1.0),
+        );
         controller.update_after_scenario(point);
     }
 
@@ -285,8 +289,12 @@ fn test_difficulty_controller_adjust_down() {
 
     // First increase level
     for _ in 0..20 {
-        let point =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.3, Difficulty::Beginner, 1.0);
+        let point = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.3),
+            Difficulty::Beginner,
+            Efficiency::new(1.0),
+        );
         controller.update_after_scenario(point);
     }
 
@@ -294,7 +302,12 @@ fn test_difficulty_controller_adjust_down() {
 
     // Now record failures
     for _ in 0..15 {
-        let point = PerformancePoint::new(AttemptOutcome::Failed, 1.0, Difficulty::Beginner, 0.2);
+        let point = PerformancePoint::new(
+            AttemptOutcome::Failed,
+            Ratio::new(1.0),
+            Difficulty::Beginner,
+            Efficiency::new(0.2),
+        );
         controller.update_after_scenario(point);
     }
 

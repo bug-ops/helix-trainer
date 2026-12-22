@@ -52,7 +52,7 @@ pub use difficulty::{DifficultyController, DifficultyLevel, LevelChange, Perform
 pub use modes::{ArcadeConfig, ChallengeConfig, MiniGameMode, SurvivalConfig, TimeDecreaseMode};
 pub use pool::ScenarioPool;
 pub use prioritizer::ScenarioPrioritizer;
-pub use ratio::Ratio;
+pub use ratio::{Efficiency, Ratio};
 pub use scoring::{PerformanceTier, ScoreBreakdown, ScoreCalculator};
 pub use session::{ActiveMiniScenario, MiniGameSession};
 pub use state::{MiniGameState, RunEnd};

@@ -9,8 +9,8 @@ use crate::game::GameError;
 use crate::game::{LiveScenario, UserAction};
 use crate::learning::{AttemptOutcome, PerformanceTracker};
 use crate::minigame::{
-    DifficultyController, DifficultyLevel, LevelChange, MiniGameMode, MiniGameState, MiniGameStats,
-    MultiplierChange, PerformancePoint, Ratio, RunEnd, ScenarioPool, ScoreBreakdown,
+    DifficultyController, DifficultyLevel, Efficiency, LevelChange, MiniGameMode, MiniGameState,
+    MiniGameStats, MultiplierChange, PerformancePoint, Ratio, RunEnd, ScenarioPool, ScoreBreakdown,
     ScoreCalculator, select_challenge_scenarios,
 };
 use crate::time::{MonotonicClock, SystemMonotonicClock};
@@ -622,10 +622,10 @@ impl<R: Rng> MiniGameSession<R> {
     pub fn advance_to_next(&mut self) {
         if let Some(ref scenario) = self.current {
             // Calculate metrics for scoring
-            let time_ratio = scenario.time_used().get();
+            let time_ratio = scenario.time_used();
             let optimal_count = scenario.scenario().scoring.optimal_count.get();
             let actual_count = scenario.action_count().max(1);
-            let efficiency = (optimal_count as f64 / actual_count as f64).min(1.0);
+            let efficiency = Efficiency::new(optimal_count as f64 / actual_count as f64);
             let scenario_difficulty = scenario
                 .scenario()
                 .metadata
@@ -765,9 +765,9 @@ impl<R: Rng> MiniGameSession<R> {
 
         let performance_point = PerformancePoint::new(
             AttemptOutcome::Failed,
-            1.0, // timeout = 100% time used
+            Ratio::ONE, // timeout = all of the time used
             scenario_difficulty,
-            0.0, // no efficiency on failure
+            Efficiency::ZERO,
         );
 
         // Update difficulty with comprehensive performance data

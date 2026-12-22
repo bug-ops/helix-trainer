@@ -25,7 +25,7 @@ use crate::constants::{
     RECENT_TREND_WINDOW,
 };
 use crate::learning::{AttemptOutcome, PerformanceTracker};
-use crate::minigame::{ScenarioPool, ScenarioPrioritizer};
+use crate::minigame::{Efficiency, Ratio, ScenarioPool, ScenarioPrioritizer};
 use rand::RngExt;
 use rand::distr::weighted::WeightedIndex;
 use rand::prelude::Distribution;
@@ -73,35 +73,35 @@ impl PerformancePoint {
     /// # Arguments
     ///
     /// * `outcome` - Whether the scenario was completed successfully
-    /// * `time_ratio` - Time taken as fraction of limit (0.0 to 1.0+)
+    /// * `time_ratio` - Time taken as fraction of limit
     /// * `scenario_difficulty` - Difficulty level of the scenario
-    /// * `efficiency` - Action efficiency (optimal / actual, capped at 1.0)
+    /// * `efficiency` - Action efficiency (optimal / actual)
     ///
     /// # Examples
     ///
     /// ```
-    /// use helix_trainer::minigame::PerformancePoint;
+    /// use helix_trainer::minigame::{Efficiency, PerformancePoint, Ratio};
     /// use helix_trainer::config::Difficulty;
     /// use helix_trainer::learning::AttemptOutcome;
     ///
     /// let point = PerformancePoint::new(
     ///     AttemptOutcome::Succeeded,
-    ///     0.6, // 60% of time used
+    ///     Ratio::new(0.6), // 60% of time used
     ///     Difficulty::Beginner,
-    ///     0.8, // 80% efficiency
+    ///     Efficiency::new(0.8), // 80% efficiency
     /// );
     /// ```
     pub fn new(
         outcome: AttemptOutcome,
-        time_ratio: f64,
+        time_ratio: Ratio,
         scenario_difficulty: Difficulty,
-        efficiency: f64,
+        efficiency: Efficiency,
     ) -> Self {
         Self {
             outcome,
-            time_ratio: time_ratio.clamp(0.0, 1.0),
+            time_ratio: time_ratio.get(),
             scenario_difficulty,
-            efficiency: efficiency.clamp(0.0, 1.0),
+            efficiency: efficiency.get(),
         }
     }
 
@@ -296,7 +296,7 @@ impl LevelChange {
 /// # Examples
 ///
 /// ```
-/// use helix_trainer::minigame::{DifficultyController, PerformancePoint};
+/// use helix_trainer::minigame::{DifficultyController, Efficiency, PerformancePoint, Ratio};
 /// use helix_trainer::config::Difficulty;
 /// use helix_trainer::learning::AttemptOutcome;
 ///
@@ -305,9 +305,9 @@ impl LevelChange {
 /// // Record some performance
 /// controller.update_after_scenario(PerformancePoint::new(
 ///     AttemptOutcome::Succeeded,
-///     0.4,
+///     Ratio::new(0.4),
 ///     Difficulty::Beginner,
-///     1.0,
+///     Efficiency::OPTIMAL,
 /// ));
 ///
 /// // Check if level changed
@@ -577,7 +577,7 @@ impl DifficultyController {
     /// # Examples
     ///
     /// ```
-    /// use helix_trainer::minigame::{DifficultyController, PerformancePoint};
+    /// use helix_trainer::minigame::{DifficultyController, Efficiency, PerformancePoint, Ratio};
     /// use helix_trainer::config::Difficulty;
     /// use helix_trainer::learning::AttemptOutcome;
     ///
@@ -586,9 +586,9 @@ impl DifficultyController {
     /// // Record a successful, fast, efficient completion
     /// controller.update_after_scenario(PerformancePoint::new(
     ///     AttemptOutcome::Succeeded,
-    ///     0.3,  // 30% of time used
+    ///     Ratio::new(0.3), // 30% of time used
     ///     Difficulty::Beginner,
-    ///     1.0,  // optimal actions
+    ///     Efficiency::OPTIMAL,
     /// ));
     /// ```
     pub fn update_after_scenario(&mut self, point: PerformancePoint) {
@@ -901,13 +901,23 @@ impl DifficultyController {
     /// # Examples
     ///
     /// ```
-    /// use helix_trainer::minigame::{DifficultyController, PerformancePoint};
+    /// use helix_trainer::minigame::{DifficultyController, Efficiency, PerformancePoint, Ratio};
     /// use helix_trainer::config::Difficulty;
     /// use helix_trainer::learning::AttemptOutcome;
     ///
     /// let mut controller = DifficultyController::new();
-    /// controller.update_after_scenario(PerformancePoint::new(AttemptOutcome::Succeeded, 0.5, Difficulty::Beginner, 0.8));
-    /// controller.update_after_scenario(PerformancePoint::new(AttemptOutcome::Failed, 1.0, Difficulty::Beginner, 0.0));
+    /// controller.update_after_scenario(PerformancePoint::new(
+    ///     AttemptOutcome::Succeeded,
+    ///     Ratio::new(0.5),
+    ///     Difficulty::Beginner,
+    ///     Efficiency::new(0.8),
+    /// ));
+    /// controller.update_after_scenario(PerformancePoint::new(
+    ///     AttemptOutcome::Failed,
+    ///     Ratio::ONE,
+    ///     Difficulty::Beginner,
+    ///     Efficiency::ZERO,
+    /// ));
     /// let rate = controller.success_rate();
     /// assert_eq!(rate, Some(0.5));
     /// ```
@@ -989,7 +999,12 @@ mod tests {
         difficulty: Difficulty,
         efficiency: f64,
     ) -> PerformancePoint {
-        PerformancePoint::new(outcome, time_ratio, difficulty, efficiency)
+        PerformancePoint::new(
+            outcome,
+            Ratio::new(time_ratio),
+            difficulty,
+            Efficiency::new(efficiency),
+        )
     }
 
     // ========================================
@@ -998,8 +1013,12 @@ mod tests {
 
     #[test]
     fn test_performance_point_creation() {
-        let point =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.5, Difficulty::Beginner, 0.8);
+        let point = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.5),
+            Difficulty::Beginner,
+            Efficiency::new(0.8),
+        );
         assert!(point.outcome.is_succeeded());
         assert!((point.time_ratio - 0.5).abs() < 0.001);
         assert_eq!(point.scenario_difficulty, Difficulty::Beginner);
@@ -1007,40 +1026,45 @@ mod tests {
     }
 
     #[test]
-    fn test_performance_point_clamps_values() {
-        // Time ratio should be clamped to [0, 1]
-        let point_high =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 1.5, Difficulty::Beginner, 0.5);
-        assert!((point_high.time_ratio - 1.0).abs() < 0.001);
-
-        let point_low =
-            PerformancePoint::new(AttemptOutcome::Succeeded, -0.5, Difficulty::Beginner, 0.5);
-        assert!((point_low.time_ratio - 0.0).abs() < 0.001);
-
-        // Efficiency should also be clamped
-        let point_eff =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.5, Difficulty::Beginner, 1.5);
-        assert!((point_eff.efficiency - 1.0).abs() < 0.001);
+    fn metric_types_clamp_out_of_range_values() {
+        assert_eq!(Ratio::new(1.5), Ratio::ONE);
+        assert_eq!(Ratio::new(-0.5), Ratio::ZERO);
+        assert_eq!(Efficiency::new(1.5), Efficiency::OPTIMAL);
+        assert_eq!(Efficiency::new(-0.5), Efficiency::ZERO);
+        assert_eq!(Efficiency::new(f64::NAN), Efficiency::ZERO);
     }
 
     #[test]
     fn test_performance_point_score_calculation() {
         // Perfect performance: success=true, fast (0.0 time), 100% efficiency
-        let perfect =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.0, Difficulty::Beginner, 1.0);
+        let perfect = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.0),
+            Difficulty::Beginner,
+            Efficiency::new(1.0),
+        );
         let perfect_score = perfect.calculate_score();
         // Expected: 1.0 * 0.6 + 1.0 * 0.25 + 1.0 * 0.15 = 1.0
         assert!((perfect_score - 1.0).abs() < 0.001);
 
         // Total failure: success=false, timeout (1.0 time), 0% efficiency
-        let failure = PerformancePoint::new(AttemptOutcome::Failed, 1.0, Difficulty::Beginner, 0.0);
+        let failure = PerformancePoint::new(
+            AttemptOutcome::Failed,
+            Ratio::new(1.0),
+            Difficulty::Beginner,
+            Efficiency::new(0.0),
+        );
         let failure_score = failure.calculate_score();
         // Expected: 0.0 * 0.6 + 0.0 * 0.25 + 0.0 * 0.15 = 0.0
         assert!((failure_score - 0.0).abs() < 0.001);
 
         // Moderate performance: success=true, 50% time, 80% efficiency
-        let moderate =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.5, Difficulty::Beginner, 0.8);
+        let moderate = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.5),
+            Difficulty::Beginner,
+            Efficiency::new(0.8),
+        );
         let moderate_score = moderate.calculate_score();
         // Expected: 1.0 * 0.6 + 0.5 * 0.25 + 0.8 * 0.15 = 0.6 + 0.125 + 0.12 = 0.845
         assert!((moderate_score - 0.845).abs() < 0.01);
@@ -1048,20 +1072,28 @@ mod tests {
 
     #[test]
     fn test_performance_point_difficulty_weight() {
-        let beginner =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.5, Difficulty::Beginner, 0.8);
+        let beginner = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.5),
+            Difficulty::Beginner,
+            Efficiency::new(0.8),
+        );
         assert!((beginner.difficulty_weight() - BEGINNER_DIFFICULTY_WEIGHT).abs() < 0.001);
 
         let intermediate = PerformancePoint::new(
             AttemptOutcome::Succeeded,
-            0.5,
+            Ratio::new(0.5),
             Difficulty::Intermediate,
-            0.8,
+            Efficiency::new(0.8),
         );
         assert!((intermediate.difficulty_weight() - INTERMEDIATE_DIFFICULTY_WEIGHT).abs() < 0.001);
 
-        let advanced =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.5, Difficulty::Advanced, 0.8);
+        let advanced = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.5),
+            Difficulty::Advanced,
+            Efficiency::new(0.8),
+        );
         assert!((advanced.difficulty_weight() - ADVANCED_DIFFICULTY_WEIGHT).abs() < 0.001);
     }
 

@@ -3737,3 +3737,43 @@ language = "rs"
 keys = ["ge", "v", "b", "b", "b"]
 probe = "selection"
 expected = "@ ef.g\r\n"
+
+[[case]]
+id = "unterminated_paste_after_the_last_line"
+text = "ab\ncd"
+language = "rs"
+keys = ["x", "y", "j", "p"]
+probe = "none"
+expected = "ab\ncdab\n"
+
+[[case]]
+id = "unterminated_paste_after_the_last_line_selects_it"
+text = "ab\ncd"
+language = "rs"
+keys = ["x", "y", "j", "p"]
+probe = "selection"
+expected = "ab\ncd@"
+
+[[case]]
+id = "unterminated_paste_after_counted"
+text = "ab\ncd"
+language = "rs"
+keys = ["x", "y", "j", "2p"]
+probe = "none"
+expected = "ab\ncdab\nab\n"
+
+[[case]]
+id = "unterminated_paste_after_two_cursors"
+text = "ab\ncd"
+language = "rs"
+keys = ["x", "y", ";", "C", "p"]
+probe = "none"
+expected = "ab\nab\ncdab\n"
+
+[[case]]
+id = "unterminated_paste_after_the_changed_closer"
+text = "}\n"
+language = "rs"
+keys = ["j", "h", "c", "@", "Escape", "p"]
+probe = "none"
+expected = "}@\n"

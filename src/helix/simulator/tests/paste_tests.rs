@@ -44,12 +44,12 @@ fn linewise_paste_before_goes_above_current_line() {
 }
 
 #[test]
-fn linewise_paste_after_last_unterminated_line_adds_separator() {
+fn linewise_paste_after_last_unterminated_line_adds_no_separator() {
     let sim = run(
         "ab\ncd",
         &[CMD_SELECT_LINE, CMD_YANK, CMD_MOVE_DOWN, CMD_PASTE_AFTER],
     );
-    assert_eq!(content(&sim), "ab\ncd\nab\n");
+    assert_eq!(content(&sim), "ab\ncdab\n");
 }
 
 #[test]

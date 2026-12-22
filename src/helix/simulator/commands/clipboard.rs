@@ -146,9 +146,9 @@ pub(crate) fn paste_after<M: EditorMode>(
 /// Value `i` is pasted at
 /// range `i` (the last value is reused when there are more ranges than
 /// values). If any value ends with a line ending the paste is linewise: it
-/// goes at the start of the line after each range's last line, and a
-/// separator is added when that line is an unterminated final line.
-/// Otherwise the value goes right after the range (one past a point
+/// goes at the start of the line after each range's last line. After an
+/// unterminated final line that is the document end, and no separator is
+/// added, as in Helix. Otherwise the value goes right after the range (one past a point
 /// cursor). Every range then selects its pasted text, so a following
 /// `d`/`c`/`y` acts on exactly that text.
 ///
@@ -244,23 +244,11 @@ fn paste_from_register<M: EditorMode>(
         };
 
         let value = value_iter.next().map_or("", String::as_str);
-        let needs_separator = linewise && pos == len_chars && pos > 0 && doc.char(pos - 1) != '\n';
-        let separator_len = usize::from(needs_separator);
         let value_len = value.chars().count();
 
-        pasted.push(select_pasted(
-            offset + pos + separator_len,
-            value_len,
-            range,
-        ));
-        offset += separator_len + value_len;
-
-        let text = if needs_separator {
-            format!("\n{value}")
-        } else {
-            value.to_owned()
-        };
-        (pos, pos, Some(text.into()))
+        pasted.push(select_pasted(offset + pos, value_len, range));
+        offset += value_len;
+        (pos, pos, Some(value.into()))
     });
 
     let transaction =

@@ -7,8 +7,12 @@
 //! screens interpret keys identically; each screen keeps its own key-history
 //! and last-command bookkeeping around it.
 
+use std::num::NonZeroUsize;
+
 use super::keymap::GameplayKey;
-use super::typestate::{HandlerResult, InputStateMachine};
+use super::typestate::{HandlerResult, InputState, InputStateMachine};
+use crate::game::LiveScenario;
+use crate::helix::error::SimulatorError;
 use crate::helix::normal_command::NormalCommand;
 use crate::helix::{InsertInput, ModeKind};
 
@@ -97,6 +101,26 @@ pub(crate) fn resolve_keys(
     Resolution::Discarded
 }
 
+/// Report an `mr<from>` that names no surrounding pair and leave the pending
+/// state, as hx does, so the next key starts a new command.
+///
+/// Call after [`Resolution::Pending`]; every other pending state is left alone.
+///
+/// # Errors
+///
+/// The error `mr<from><to>` would fail with.
+pub(crate) fn check_pending_surround(
+    input: &mut InputStateMachine,
+    scenario: &LiveScenario,
+) -> Result<(), SimulatorError> {
+    let &InputState::SurroundReplaceToPending { from_char, count } = input.state() else {
+        return Ok(());
+    };
+    scenario
+        .check_surround_pairs(from_char, count.unwrap_or(NonZeroUsize::MIN))
+        .inspect_err(|_| input.reset())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,6 +190,31 @@ mod tests {
             Resolution::Discarded
         );
         assert!(input.state().is_base());
+    }
+
+    #[test]
+    fn a_missing_surround_pair_ends_the_pending_replace() {
+        let scenario = LiveScenario::new(std::sync::Arc::new(
+            crate::testing::ScenarioBuilder::new()
+                .setup_content("(a) [b]")
+                .setup_cursor(0, 1)
+                .build(),
+        ));
+        for (keys, found) in [
+            (&["m", "r", "("][..], true),
+            (&["m", "r", "["], false),
+            (&["2", "m", "r", "("], false),
+        ] {
+            let mut input = InputStateMachine::new();
+            let mut checked = Ok(());
+            for key in keys {
+                let resolution = resolve(&mut input, ModeKind::Normal, key);
+                assert_eq!(resolution, Resolution::Pending, "{keys:?}");
+                checked = check_pending_surround(&mut input, &scenario);
+            }
+            assert_eq!(checked.is_ok(), found, "{keys:?}");
+            assert_eq!(input.state().is_base(), !found, "{keys:?}");
+        }
     }
 
     #[test]

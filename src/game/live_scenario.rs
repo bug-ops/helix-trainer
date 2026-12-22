@@ -104,6 +104,15 @@ impl LiveScenario {
         self.apply_action(action, at)
     }
 
+    /// Whether `{count}mr{from}<to>` would find its pairs now; not an action.
+    pub(crate) fn check_surround_pairs(
+        &self,
+        from: char,
+        count: std::num::NonZeroUsize,
+    ) -> Result<(), crate::helix::error::SimulatorError> {
+        self.simulator.check_surround_pairs(from, count)
+    }
+
     /// Run one typed Insert-mode input and record it as one action at `at`.
     ///
     /// # Errors

@@ -683,7 +683,7 @@ use crate::helix::get_bracket_pair as get_surround_pair;
 
 /// The `count`th `ch` pair around every range, opener first, as hx
 /// `get_surround_pos`: no two ranges may name the same pair.
-fn surround_pairs<M: EditorMode>(
+pub(in crate::helix::simulator) fn surround_pairs<M: EditorMode>(
     sim: &HelixSimulator<M>,
     ch: char,
     count: NonZeroUsize,

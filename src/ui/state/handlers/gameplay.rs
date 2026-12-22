@@ -9,7 +9,7 @@ use crate::error::UserError;
 use crate::grammar::commands::CMD_ESCAPE;
 use crate::helix::InsertInput;
 use crate::ids::NormalizedCommand;
-use crate::input::resolve::{Resolution, resolve_keys};
+use crate::input::resolve::{Resolution, check_pending_surround, resolve_keys};
 use crate::ui::state::{
     AppState, HandlerOutcome, HintPanel, InputStateAccess, Message, QuestEvent, TypedScreen,
     dispatch,
@@ -141,7 +141,14 @@ fn execute_on_task(
 
             Ok(quest_command(&command).map(|command| ExecutedCommand { command }))
         }
-        Resolution::Pending | Resolution::Discarded => Ok(None),
+        Resolution::Pending => {
+            check_pending_surround(
+                &mut task_data.input_state,
+                task_data.session.playable().live(),
+            )?;
+            Ok(None)
+        }
+        Resolution::Discarded => Ok(None),
     }
 }
 

@@ -640,6 +640,22 @@ impl AnyModeSimulator {
         self.atomically(|sim| commands::execute_insert_any_mode(sim, input))
     }
 
+    /// Whether `{count}mr{from}<to>` would find its pairs now; changes nothing
+    ///
+    /// # Errors
+    ///
+    /// The error the replace itself would return for those pairs.
+    pub(crate) fn check_surround_pairs(
+        &self,
+        from: char,
+        count: std::num::NonZeroUsize,
+    ) -> Result<(), SimulatorError> {
+        match self {
+            Self::Normal(sim) => commands::editing::surround_pairs(sim, from, count).map(drop),
+            Self::Insert(sim) => commands::editing::surround_pairs(sim, from, count).map(drop),
+        }
+    }
+
     /// Execute a parsed Normal-mode command, handling mode transitions.
     ///
     /// The typed counterpart of [`AnyModeSimulator::execute_command`]: a

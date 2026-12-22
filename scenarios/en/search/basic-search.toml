@@ -277,3 +277,4 @@ category = "search"
 difficulty = "intermediate"
 tags = ["search", "selection", "substring"]
 commands_taught = ["Alt-*", "n"]
+completion = "after_taught_commands"

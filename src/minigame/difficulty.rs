@@ -41,30 +41,44 @@ use std::time::Duration;
 /// # Examples
 ///
 /// ```
-/// use helix_trainer::minigame::PerformancePoint;
 /// use helix_trainer::config::Difficulty;
 /// use helix_trainer::learning::AttemptOutcome;
+/// use helix_trainer::minigame::{Efficiency, PerformancePoint, Ratio};
 ///
 /// let point = PerformancePoint {
 ///     outcome: AttemptOutcome::Succeeded,
-///     time_ratio: 0.5, // completed in half the time limit
+///     time_ratio: Ratio::new(0.5), // completed in half the time limit
 ///     scenario_difficulty: Difficulty::Intermediate,
-///     efficiency: 1.0, // used optimal number of actions
+///     efficiency: Efficiency::OPTIMAL, // used optimal number of actions
 /// };
+/// ```
+///
+/// The two fractions cannot change places:
+///
+/// ```compile_fail,E0308
+/// use helix_trainer::minigame::PerformancePoint;
+///
+/// fn swap(point: PerformancePoint) -> PerformancePoint {
+///     PerformancePoint {
+///         time_ratio: point.efficiency,
+///         efficiency: point.time_ratio,
+///         ..point
+///     }
+/// }
 /// ```
 #[derive(Debug, Clone)]
 pub struct PerformancePoint {
     /// Whether scenario was completed successfully
     pub outcome: AttemptOutcome,
 
-    /// Time taken relative to time limit (0.0 = instant, 1.0 = timeout)
-    pub time_ratio: f64,
+    /// Time taken relative to time limit (zero = instant, one = timeout)
+    pub time_ratio: Ratio,
 
     /// Difficulty of the scenario completed
     pub scenario_difficulty: Difficulty,
 
-    /// Action efficiency (`optimal_count` / `actual_count`, capped at 1.0)
-    pub efficiency: f64,
+    /// Action efficiency (`optimal_count` / `actual_count`, capped at optimal)
+    pub efficiency: Efficiency,
 }
 
 impl PerformancePoint {
@@ -99,9 +113,9 @@ impl PerformancePoint {
     ) -> Self {
         Self {
             outcome,
-            time_ratio: time_ratio.get(),
+            time_ratio,
             scenario_difficulty,
-            efficiency: efficiency.get(),
+            efficiency,
         }
     }
 
@@ -122,8 +136,8 @@ impl PerformancePoint {
         } else {
             0.0
         };
-        let speed_score = 1.0 - self.time_ratio;
-        let efficiency_score = self.efficiency;
+        let speed_score = 1.0 - self.time_ratio.get();
+        let efficiency_score = self.efficiency.get();
 
         success_score * PERFORMANCE_SUCCESS_WEIGHT
             + speed_score * PERFORMANCE_SPEED_WEIGHT
@@ -1020,9 +1034,9 @@ mod tests {
             Efficiency::new(0.8),
         );
         assert!(point.outcome.is_succeeded());
-        assert!((point.time_ratio - 0.5).abs() < 0.001);
+        assert_eq!(point.time_ratio, Ratio::new(0.5));
         assert_eq!(point.scenario_difficulty, Difficulty::Beginner);
-        assert!((point.efficiency - 0.8).abs() < 0.001);
+        assert_eq!(point.efficiency, Efficiency::new(0.8));
     }
 
     #[test]

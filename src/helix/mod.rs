@@ -31,6 +31,7 @@ pub mod register;
 pub mod registry;
 pub mod repeat;
 pub mod simulator;
+mod typed_keys;
 
 pub use indent::{IndentUnit, TabWidth};
 pub use insert_input::InsertInput;

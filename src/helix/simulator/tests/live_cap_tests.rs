@@ -1,6 +1,5 @@
 //! The live document cap: a refused command leaves no trace
 
-use crate::helix::RecordedAction;
 use crate::helix::register::Register;
 use crate::helix::simulator::{AnyModeSimulator, SimulatorError};
 use crate::limits::MAX_LIVE_DOCUMENT_CHARS;
@@ -15,7 +14,7 @@ struct State {
     history: usize,
     redo: usize,
     register: Option<Vec<String>>,
-    recorded: Option<Vec<RecordedAction>>,
+    recorded: Option<Vec<String>>,
 }
 
 fn state(sim: &AnyModeSimulator) -> State {
@@ -33,8 +32,8 @@ fn state(sim: &AnyModeSimulator) -> State {
             .map(<[String]>::to_vec),
         recorded: sim
             .registers
-            .get_macro(Register::MACRO)
-            .map(<[RecordedAction]>::to_vec),
+            .get_values(Register::MACRO)
+            .map(<[String]>::to_vec),
     }
 }
 
@@ -48,15 +47,36 @@ fn one_long_line() -> AnyModeSimulator {
     AnyModeSimulator::new(format!("{}\n", "a".repeat(LINE_CHARS - 1)))
 }
 
-fn assert_refused(sim: &mut AnyModeSimulator, command: &str) {
+#[track_caller]
+fn assert_refused_with(sim: &mut AnyModeSimulator, command: &str, error: SimulatorError) {
     let before = state(sim);
-    assert_eq!(
-        sim.execute_command(command),
-        Err(SimulatorError::DocumentTooLarge {
-            max: MAX_LIVE_DOCUMENT_CHARS
-        })
-    );
+    assert_eq!(sim.execute_command(command), Err(error));
     assert_eq!(state(sim), before);
+}
+
+#[track_caller]
+fn assert_refused(sim: &mut AnyModeSimulator, command: &str) {
+    let error = SimulatorError::DocumentTooLarge {
+        max: MAX_LIVE_DOCUMENT_CHARS,
+    };
+    assert_refused_with(sim, command, error);
+}
+
+#[test]
+fn a_replay_that_runs_out_of_steps_is_undone_whole() {
+    let mut sim = AnyModeSimulator::new("abc\n".to_string());
+    // The macro is the three keys of `99.`, which run 297 steps.
+    run(&mut sim, &["i", "x", "Escape", "Q", "99.", "Q"]);
+
+    assert_refused_with(
+        &mut sim,
+        "34q",
+        SimulatorError::ReplayBudgetExceeded { max: 10_000 },
+    );
+
+    let chars = sim.display().content().chars().count();
+    run(&mut sim, &["q"]);
+    assert_eq!(sim.display().content().chars().count(), chars + 99);
 }
 
 #[test]

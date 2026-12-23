@@ -579,7 +579,7 @@ mod tests {
         for c in ['Ç', '¬', '∆', 'é', ' '] {
             assert_eq!(
                 literal(c, KeyModifiers::NONE),
-                Some(keys(c.to_string().leak()))
+                Some(CanonicalKeys::parse(c.to_string()).unwrap())
             );
         }
         assert_eq!(literal('/', KeyModifiers::SHIFT), Some(keys("?")));

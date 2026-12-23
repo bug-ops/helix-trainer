@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking**: The key state machine moved from `input::typestate` to `helix::keys`, together with `KeyContext` (#PR)
 - **Breaking**: Macros are stored as key text and replayed key by key; `NormalCommand::keys` returns the keys of every command (#PR)
+- **Breaking**: `NormalCommand::parse` rejects a bare `f`, `F`, `t`, `T`, `r`, `/`, `?`, `K` or `Alt-K` and reads `^` as `gs` (#PR)
 - **Breaking**: The editor panel follows the simulator view and pages by its own height; `ScenarioMetadata` gains `view` and `ScenarioValidationError` two variants (#PR)
 - **Breaking**: `CompletionRule::is_satisfied` takes the command ids used; new `AfterAllTaughtCommands` rule (#PR)
 - **Breaking**: `PerformancePoint::time_ratio` and `efficiency` are typed `Ratio` and `Efficiency` (#PR)

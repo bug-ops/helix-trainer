@@ -494,8 +494,8 @@ fn filter_selections_by_regex<M: EditorMode>(
     remove: bool,
 ) -> Result<(), SimulatorError> {
     let regex = remember_and_compile(sim, pattern)?;
-    let slice = sim.doc.slice(..);
-    let kept = keep_or_remove_matches(slice, &sim.selection, &regex, remove)
+    let covered = sim.covered_selection();
+    let kept = keep_or_remove_matches(sim.doc.slice(..), &covered, &regex, remove)
         .ok_or(SimulatorError::NoSelections)?;
     sim.set_aligned_selection(kept);
     Ok(())

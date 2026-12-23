@@ -477,17 +477,16 @@ fn map_selected_text<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     map: fn(&str) -> String,
 ) -> Result<(), SimulatorError> {
-    let transaction = Transaction::change_by_selection(&sim.doc, &sim.selection, |range| {
-        let start = range.from();
-        let end = range.to();
+    let transaction =
+        Transaction::change_by_selection(&sim.doc, &sim.covered_selection(), |range| {
+            let (start, end) = (range.from(), range.to());
+            if start == end {
+                return (start, end, None);
+            }
 
-        if start >= end || start >= sim.doc.len_chars() {
-            return (start, end, None);
-        }
-
-        let mapped = map(&sim.doc.slice(start..end).to_string());
-        (start, end, Some(mapped.into()))
-    });
+            let mapped = map(&sim.doc.slice(start..end).to_string());
+            (start, end, Some(mapped.into()))
+        });
 
     apply_keeping_selection(sim, transaction)
 }
@@ -883,14 +882,14 @@ mod tests {
     }
 
     #[test]
-    fn test_switch_to_uppercase_empty_selection() {
+    fn test_switch_to_uppercase_takes_the_grapheme_under_a_point_cursor() {
         let mut sim: HelixSimulator<NormalMode> = HelixSimulator::new("hello".to_string());
         sim.selection = Selection::point(2);
 
         switch_to_uppercase(&mut sim).unwrap();
 
-        // Empty selection, no change
-        assert_eq!(sim.doc.to_string(), "hello");
+        assert_eq!(sim.doc.to_string(), "heLlo");
+        assert_eq!(sim.selection, Selection::point(2));
     }
 
     #[test]

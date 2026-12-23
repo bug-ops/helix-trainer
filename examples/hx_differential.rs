@@ -12,8 +12,9 @@
 //! `hx_known_divergences.toml` does not list fails the run, and so does a
 //! listed scenario that no longer differs.
 //!
-//! Needs `hx` and `tmux` on `PATH`. CI runs both modes against a pinned `hx`
-//! (`.github/workflows/hx-differential.yml`).
+//! Needs `hx` and `tmux` on `PATH`. The sessions run on a private tmux server
+//! with no configuration, so the user's own server does not affect a run. CI
+//! runs both modes against a pinned `hx` (`.github/workflows/hx-differential.yml`).
 //!
 //! Run with: `cargo run --example hx_differential [-- [--scenarios | --write] [--filter TEXT]]`
 //!
@@ -106,23 +107,61 @@ fn sends(key: &str) -> Vec<Send> {
     }
 }
 
-fn tmux(args: &[&str]) -> Result<(), String> {
-    let status = Command::new("tmux")
-        .args(args)
-        .status()
-        .map_err(|error| format!("tmux: {error}"))?;
-    status
-        .success()
-        .ok_or_else(|| format!("tmux {args:?} failed"))
+/// A tmux server of this process alone, killed on drop.
+struct TmuxServer {
+    socket: String,
 }
 
-fn send(session: &str, what: &Send) -> Result<(), String> {
-    match what {
-        Send::Literal(text) => tmux(&["send-keys", "-t", session, "-l", "--", &argument(text)]),
-        Send::Named(name) => tmux(&["send-keys", "-t", session, &argument(name)]),
-    }?;
-    sleep(SETTLE);
-    Ok(())
+impl TmuxServer {
+    const SESSION: &str = "hx";
+
+    fn new() -> Self {
+        Self {
+            socket: format!("hxdiff{}", std::process::id()),
+        }
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new("tmux");
+        command.args(["-L", &self.socket, "-f", "/dev/null"]);
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> Result<(), String> {
+        let status = self
+            .command()
+            .args(args)
+            .status()
+            .map_err(|error| format!("tmux: {error}"))?;
+        status
+            .success()
+            .ok_or_else(|| format!("tmux {args:?} failed"))
+    }
+
+    fn send(&self, what: &Send) -> Result<(), String> {
+        match what {
+            Send::Literal(text) => self.run(&[
+                "send-keys",
+                "-t",
+                Self::SESSION,
+                "-l",
+                "--",
+                &argument(text),
+            ]),
+            Send::Named(name) => self.run(&["send-keys", "-t", Self::SESSION, &argument(name)]),
+        }?;
+        sleep(SETTLE);
+        Ok(())
+    }
+}
+
+impl Drop for TmuxServer {
+    fn drop(&mut self) {
+        // A server whose last session has ended is already gone, and `output` hides that
+        if let Err(error) = self.command().arg("kill-server").output() {
+            eprintln!("tmux: {error}");
+        }
+    }
 }
 
 /// `key` as one tmux argument: an unescaped trailing `;` ends a tmux command.
@@ -146,23 +185,35 @@ fn extension(language: Language) -> &'static str {
     }
 }
 
+/// Where cases are typed: the server running `hx` and the directory of its files.
+struct Rig {
+    tmux: TmuxServer,
+    scratch: tempfile::TempDir,
+}
+
 /// Type the case into `hx` and return the file it saved.
-fn run_in_hx(case: &GoldenCase, scratch: &Path) -> Result<String, String> {
+fn run_in_hx(case: &GoldenCase, rig: &Rig) -> Result<String, String> {
+    let scratch = rig.scratch.path();
+    let tmux = &rig.tmux;
     let file = scratch.join(format!("case.{}", extension(case.language)));
     let config = scratch.join("empty.toml");
     std::fs::write(&file, &case.text).map_err(|error| error.to_string())?;
     std::fs::write(&config, "").map_err(|error| error.to_string())?;
-    let session = format!("hxdiff{}", std::process::id());
+    let directory = scratch
+        .to_str()
+        .ok_or_else(|| format!("{} is not UTF-8", scratch.display()))?;
     let command = format!(
         "hx -c {} {} 2>/dev/null",
         shell_quote(&config),
         shell_quote(&file)
     );
-    tmux(&[
+    tmux.run(&[
         "new-session",
         "-d",
         "-s",
-        &session,
+        TmuxServer::SESSION,
+        "-c",
+        directory,
         "-x",
         "80",
         "-y",
@@ -175,32 +226,36 @@ fn run_in_hx(case: &GoldenCase, scratch: &Path) -> Result<String, String> {
             ":set-option auto-format false",
             ":set-option insert-final-newline false",
         ] {
-            send(&session, &Send::Literal(setup.to_string()))?;
-            send(&session, &Send::Named("Enter".to_string()))?;
+            tmux.send(&Send::Literal(setup.to_string()))?;
+            tmux.send(&Send::Named("Enter".to_string()))?;
         }
         for key in &case.keys {
             for what in sends(key) {
-                send(&session, &what)?;
+                tmux.send(&what)?;
             }
         }
         sleep(Duration::from_millis(400));
         for key in case.probe.keys() {
             for what in sends(key) {
-                send(&session, &what)?;
+                tmux.send(&what)?;
             }
         }
         sleep(Duration::from_millis(300));
         for command in [":w!", ":q!"] {
-            send(&session, &Send::Literal(command.to_string()))?;
-            send(&session, &Send::Named("Enter".to_string()))?;
+            tmux.send(&Send::Literal(command.to_string()))?;
+            tmux.send(&Send::Named("Enter".to_string()))?;
             sleep(Duration::from_millis(300));
         }
         std::fs::read_to_string(&file).map_err(|error| error.to_string())
     })();
     // The session is usually gone with `:q!`; `output` keeps tmux quiet about it.
-    let _ = Command::new("tmux")
-        .args(["kill-session", "-t", &session])
-        .output();
+    if let Err(error) = tmux
+        .command()
+        .args(["kill-session", "-t", TmuxServer::SESSION])
+        .output()
+    {
+        eprintln!("tmux: {error}");
+    }
     result
 }
 
@@ -255,14 +310,14 @@ fn check_setup(case: &GoldenCase, cursor: Pos) -> Result<(), String> {
 }
 
 /// The simulator's and `hx`'s text for `case`, `Ok` when both ran.
-fn replay_both(case: &GoldenCase, scratch: &Path) -> Result<(String, String), String> {
+fn replay_both(case: &GoldenCase, rig: &Rig) -> Result<(String, String), String> {
     let simulated = case
         .simulate()
         .map_err(|error| format!("simulator: {error}"))?;
-    Ok((simulated, run_in_hx(case, scratch)?))
+    Ok((simulated, run_in_hx(case, rig)?))
 }
 
-fn run_scenarios(filter: Option<&str>, scratch: &Path) -> Result<(), String> {
+fn run_scenarios(filter: Option<&str>, rig: &Rig) -> Result<(), String> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(ALLOWLIST);
     let source = std::fs::read_to_string(&path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
@@ -285,7 +340,7 @@ fn run_scenarios(filter: Option<&str>, scratch: &Path) -> Result<(), String> {
             continue;
         };
         replayed.push(scenario.id.clone());
-        let (simulated, actual) = match case.and_then(|case| replay_both(&case, scratch)) {
+        let (simulated, actual) = match case.and_then(|case| replay_both(&case, rig)) {
             Ok(texts) => texts,
             Err(error) => {
                 failures += 1;
@@ -317,7 +372,7 @@ fn run_scenarios(filter: Option<&str>, scratch: &Path) -> Result<(), String> {
     (failures == 0).ok_or_else(|| format!("{failures} scenario(s) failed"))
 }
 
-fn run_table(filter: Option<&str>, write: bool, scratch: &Path) -> Result<(), String> {
+fn run_table(filter: Option<&str>, write: bool, rig: &Rig) -> Result<(), String> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(TABLE);
     let source = std::fs::read_to_string(&path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
@@ -329,7 +384,7 @@ fn run_table(filter: Option<&str>, write: bool, scratch: &Path) -> Result<(), St
         if filter.is_some_and(|text| !case.id.contains(text)) {
             continue;
         }
-        match run_in_hx(case, scratch) {
+        match run_in_hx(case, rig) {
             Ok(actual) if actual == case.expected => println!("ok     {}", case.id),
             Ok(actual) => {
                 drift += 1;
@@ -384,16 +439,19 @@ fn main() -> ExitCode {
         .position(|arg| arg == "--filter")
         .and_then(|at| args.get(at + 1))
         .map(String::as_str);
-    let scratch = match tempfile::tempdir() {
-        Ok(dir) => dir,
+    let rig = match tempfile::tempdir() {
+        Ok(scratch) => Rig {
+            tmux: TmuxServer::new(),
+            scratch,
+        },
         Err(error) => {
             eprintln!("cannot create a temporary directory: {error}");
             return ExitCode::FAILURE;
         }
     };
     let result = match mode {
-        Mode::Table { write } => run_table(filter, write, scratch.path()),
-        Mode::Scenarios => run_scenarios(filter, scratch.path()),
+        Mode::Table { write } => run_table(filter, write, &rig),
+        Mode::Scenarios => run_scenarios(filter, &rig),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -7,6 +7,7 @@
 use super::normal_command::NormalCommand;
 use super::repeat::InsertAction;
 use crate::grammar::commands::CMD_ESCAPE;
+use crossterm::event::KeyEvent;
 
 /// One unit of input to an Insert-mode simulator.
 ///
@@ -67,6 +68,13 @@ impl InsertInput {
             } => Self::parse(command.key()),
             other => Self::Text(other.to_string()),
         }
+    }
+
+    /// The key events that type this input, for a macro to record.
+    // TODO(#795): placeholder, returns no keys until macros record key text.
+    #[must_use]
+    pub fn keys(&self) -> Vec<KeyEvent> {
+        Vec::new()
     }
 
     /// The canonical command string that replays this input.

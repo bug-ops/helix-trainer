@@ -88,6 +88,7 @@ pub fn simulator_error(error: &SimulatorError) -> String {
         SimulatorError::ReplayBudgetExceeded { max } => {
             t!("errors.simulator.replay_budget_exceeded", max = max)
         }
+        SimulatorError::InvalidMacro => t!("errors.simulator.invalid_macro"),
         SimulatorError::CommandLineInInsertMode => {
             t!("errors.simulator.command_line_in_insert_mode")
         }
@@ -198,6 +199,7 @@ mod tests {
             },
             SimulatorError::DocumentTooLarge { max: 9 },
             SimulatorError::ReplayBudgetExceeded { max: 9 },
+            SimulatorError::InvalidMacro,
             SimulatorError::CommandLineInInsertMode,
             CommandLineError::NotACommand {
                 input: "x".to_string(),

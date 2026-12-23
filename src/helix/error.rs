@@ -159,6 +159,10 @@ pub enum SimulatorError {
         max: usize,
     },
 
+    /// The register replayed by `q` does not hold readable key text; nothing ran.
+    #[error("invalid key text in the macro")]
+    InvalidMacro,
+
     /// A `:` command line reached Insert mode, where it would be typed as text.
     #[error("command-line is not available in insert mode")]
     CommandLineInInsertMode,

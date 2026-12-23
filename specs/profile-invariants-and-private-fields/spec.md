@@ -8,9 +8,9 @@ tags:
   - spec
   - gamification
   - persistence
-  - status/proposed
+  - status/implemented
 created: 2026-11-13
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[profile-screen-xp-progress-label/spec]]"
@@ -23,7 +23,7 @@ related:
 
 > [!info] Metadata
 > **Issue**: #647 (labels `architecture`, `gamification`)
-> **Status**: Proposed
+> **Status**: Implemented (#647, PR #678).
 > **Depth**: Lightweight spec.
 > **Decision (2026-11-13, user)**: this change stays in the same PR as the other typed-model issues; it is the last step of the series.
 

@@ -70,7 +70,7 @@ research spec had targeted as the minimum command-line capability.
   additive parallel structure.
 - New input-typestate states: `RegisterPending` (after `"`),
   `RegisterOpPending { register: char }` (after `"<reg>`), dispatching to a
-  new `src/input/typestate/handlers/register.rs`.
+  new `src/helix/keys/handlers/register.rs`.
 - Scope: `y` (yank), `p`/`P` (paste after/before), and — beyond the original
   draft — `R` (replace-with-yanked) all honor an active register selection.
   Any other key cancels the pending register state (resolves the draft's
@@ -81,7 +81,7 @@ research spec had targeted as the minimum command-line capability.
 ### Command-Line Mode
 
 - New input-typestate state `CommandLinePending { buffer: String }`
-  (`:` entry), dispatching to `src/input/typestate/handlers/command_line.rs`.
+  (`:` entry), dispatching to `src/helix/keys/handlers/command_line.rs`.
 - New `CommandLine` type with a single variant, `Goto(usize)`
   (`src/helix/simulator/command_line.rs`).
 - Accepted input: `:` followed by digits (goto line N), or `:g N` /

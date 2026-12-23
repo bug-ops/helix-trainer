@@ -34,7 +34,7 @@ actually shipped.
 ### 1.2 Scope
 
 Covers `src/helix/simulator/` register/command-line additions and
-`src/input/typestate/` state additions. Does not cover macro
+`src/helix/keys/` state additions. Does not cover macro
 recording/playback, scroll commands, or selection-regex (tracked separately
 under issue #198).
 
@@ -43,7 +43,7 @@ under issue #198).
 | Term | Definition |
 |------|-----------|
 | `RegisterFile` | `HashMap<char, String>` register storage, `src/helix/simulator/register_file.rs:35` |
-| `RegisterPending` / `RegisterOpPending` | Typestate marker states for `"` and `"<reg>` respectively, `src/input/typestate/state_types.rs` |
+| `RegisterPending` / `RegisterOpPending` | Typestate marker states for `"` and `"<reg>` respectively, `src/helix/keys/state_types.rs` |
 | `CommandLinePending` | Typestate marker state for an open `:` prompt |
 | `CommandLine::Goto(usize)` | The sole implemented command-line command |
 | `normalize_command_id` | Canonicalizes raw command strings before FSRS/quest tracking, `src/grammar/commands.rs` (originally `src/helix/commands.rs:153-175`; moved by #558) |
@@ -66,7 +66,7 @@ tests.
 ### 2.1 Product Perspective
 
 Extends `HelixSimulator` (`src/helix/`) and the typestate input dispatcher
-(`src/input/typestate/`), subsystems of the single-binary helix-trainer TUI.
+(`src/helix/keys/`), subsystems of the single-binary helix-trainer TUI.
 
 ### 2.2 Product Functions
 
@@ -104,9 +104,9 @@ pending state.
 - *Priority*: must
 - *Verdict*: **Implemented as-is.** `"` in `BaseState` transitions to
   `InputState::RegisterPending`
-  (`src/input/typestate/handlers/base.rs:243-244`); any subsequent
+  (`src/helix/keys/handlers/base.rs:243-244`); any subsequent
   character transitions to `RegisterOpPending { register }`
-  (`src/input/typestate/handlers/register.rs:538-551`).
+  (`src/helix/keys/handlers/register.rs:538-551`).
 
 **FR-002** — WHEN a register has been selected via `"<reg>` and the user
 presses `y` THE SYSTEM SHALL yank the current selection into that named
@@ -167,7 +167,7 @@ modifying the document.
 - *Priority*: must
 - *Verdict*: **Implemented as-is.** Esc while `CommandLinePending` →
   `HandlerResult::Cancel`, no document mutation
-  (`src/input/typestate/handlers/command_line.rs:295`).
+  (`src/helix/keys/handlers/command_line.rs:295`).
 
 **FR-008** — WHEN in command-line mode and the user types an unrecognized
 or malformed command THE SYSTEM SHALL surface a `UserError` rather than

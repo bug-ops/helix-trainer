@@ -8,9 +8,9 @@ tags:
   - research
   - helix-core
   - dependencies
-  - status/proposed
+  - status/implemented
 created: 2026-11-10
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[custom-helix-keymap-support/spec]]"
@@ -21,8 +21,8 @@ related:
 
 > [!info] Metadata
 > **Source**: research CI cycle finding (priority P4, parity with upstream)
-> **Status**: Proposed for the upgrade checklist (sections 3.1-3.7, not yet built). Section 3.8 (simulator fidelity at the pinned core) is specified for implementation in the P1-P3 bug batch (#487 and related issues).
-> **Depth**: Lightweight spec per this project's SDD scaling guidance. It is a readiness checklist and decision record, not a feature. The upgrade itself is a non-goal. Section 3.8 is the exception: it specifies simulator fixes at the current pin.
+> **Status**: Section 3.8 and sections 9-13 (simulator fidelity at the pinned core) are implemented. The upgrade checklist (sections 3.1-3.7) is not executed: the pin is still `25.07.1`; upstream fixes after it are tracked in #694.
+> **Depth**: Lightweight spec per this project's SDD scaling guidance. It is a readiness checklist and decision record, not a feature. The upgrade itself is a non-goal. Section 3.8 and sections 9-13 are the exception: they specify simulator fixes at the current pin.
 
 > [!abstract]
 > helix-trainer pins `helix-core` and `helix-stdx` to upstream tag `25.07.1` (released 2025-07-18). As of 2026-11-10 upstream `master` is 991 commits ahead with no newer tag. This spec records the known breaking and behavioral drift, and the criteria that must hold before the pin moves, so the future bump is mechanical rather than exploratory.
@@ -1026,7 +1026,11 @@ Of nested links the outermost one wins, as `hx` reads no autolink or tag in a li
 
 **Residual**: cases 3, 8 and 9 of #792 and differences on unbalanced brackets and quotes need a syntax tree (#810); brackets in comments inside a Markdown Rust fence still pair (#811); a label nested in a link destination (#812). The number of differences in a random `mm`/`mim` differential against `hx` does not grow.
 
-## 14. See Also
+## 14. Known Divergences (open)
+
+Open issues for simulator behavior that still differs from `hx` 25.07.1 (as of 0.7.0): #694, #809, #810, #811, #812, #813, #814 and #820. Input limitations: #808 (Windows paste), #816 (replayed macOS composed characters), #817 (AltGr on Windows).
+
+## 15. See Also
 
 - [[constitution]] - project principles, including the pinned-core invariant
 - [[custom-helix-keymap-support/spec]] - command-name resolution keys affected by renames

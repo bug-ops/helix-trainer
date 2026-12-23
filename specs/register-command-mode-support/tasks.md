@@ -87,7 +87,7 @@ the existing `GotoPending`/`ViewPending`/`MatchPending` pattern.
 - [x] Invalid register-name characters route to `UserError` and return to
       `BaseState`
 **Dependencies**: T001
-**Files**: `src/input/typestate/input_state.rs`, `state_types.rs`, `handlers/register.rs`
+**Files**: `src/helix/keys/input_state.rs`, `state_types.rs`, `handlers/register.rs`
 **Complexity**: medium
 
 ---
@@ -125,7 +125,7 @@ scenario completion model.
       not a propagated panic-risking error
 - [x] `limits::MAX_COMMAND_LINE_LEN = 256` (`src/limits.rs`, originally `security::limits`; moved by #558) bounds buffer growth
 **Dependencies**: none (parallel to T001-T003)
-**Files**: `src/helix/simulator/command_line.rs`, `src/input/typestate/handlers/command_line.rs`, `src/security.rs`
+**Files**: `src/helix/simulator/command_line.rs`, `src/helix/keys/handlers/command_line.rs`, `src/security.rs`
 **Complexity**: medium
 **Note**: `EditorMode` was deliberately not extended — see [[plan#Key Design Decisions]]. `:s` substitute (FR-006) was **not** implemented — see T008.
 
@@ -145,7 +145,7 @@ input-robustness defects, fixed in the same commit rather than deferred.
       instead of unconditionally pausing; input state resets between
       arcade scenarios
 **Dependencies**: T002, T004
-**Files**: `src/input/typestate/handlers/base.rs`, `keytrie.rs`, `handlers.rs`
+**Files**: `src/helix/keys/handlers/base.rs`, `keytrie.rs`, `handlers.rs`
 **Complexity**: medium
 
 ---
@@ -202,7 +202,7 @@ navigation shipped.
       was dropped from the original scope)
 - [ ] Malformed regex surfaces `UserError`, does not modify the document
 **Dependencies**: T004 (extends the existing `CommandLine` type)
-**Files**: `src/helix/simulator/command_line.rs`, `src/input/typestate/handlers/command_line.rs`
+**Files**: `src/helix/simulator/command_line.rs`, `src/helix/keys/handlers/command_line.rs`
 **Complexity**: high
 
 ---

@@ -32,7 +32,9 @@ This guide explains how to create training scenarios and daily quests for Helix 
 
 ## Scenario format
 
-Scenarios are defined in TOML files under `scenarios/<locale>/`. Each file contains an array of `[[scenarios]]` entries.
+Scenarios are defined in TOML files under `scenarios/<locale>/`. Each file contains an array of `[[scenarios]]` entries. The files are compiled into the binary: list a new file in `src/config/scenarios/embedded.rs` (a test fails when an English file is missing there) and rebuild.
+
+The format is strict: an unknown key in a scenario or in its metadata is a load error that names the key.
 
 ### Required fields
 
@@ -45,6 +47,8 @@ Scenarios are defined in TOML files under `scenarios/<locale>/`. Each file conta
 | `target` | table | Expected final state |
 | `solution` | table | Optimal command sequence |
 | `scoring` | table | Scoring configuration |
+
+`[scenarios.solution]` needs both `commands` and `description`.
 
 #### Setup table
 
@@ -66,6 +70,8 @@ language = "rs"                   # Optional: "rs", "md" or "py" (syntax highlig
 file_content = "hello world"      # Expected final content
 cursor_position = [0, 5]          # Expected block cursor; same exactly-one rule as the setup table
 ```
+
+Use `cursors` and `selections` for multi-cursor scenarios (up to 100 entries each).
 
 `cursor_position` in a target names the block cursor, the highlighted character that Helix draws. The scenario completes only when the content matches, the block cursor is on that character, and the selection covers at most one grapheme. `cursors` follows the same rule for every cursor; a single target position checks the primary selection only.
 
@@ -91,7 +97,7 @@ description = "Press 'w' to move to next word"
 
 ```toml
 [scenarios.scoring]
-optimal_count = 1                 # Number of commands in optimal solution
+optimal_count = 1                 # Must equal the number of entries in solution.commands
 max_points = 100                  # Maximum score achievable
 tolerance = 0                     # Extra commands allowed before penalty
 ```
@@ -107,14 +113,46 @@ tolerance = 0                     # Extra commands allowed before penalty
 
 ```toml
 [scenarios.metadata]
-category = "movement"              # movement, editing, clipboard, search, selection, textobjects, advanced, registers, writing
+category = "movement"              # movement, editing, clipboard, search, selection, textobjects,
+                                   # advanced, registers, writing, multi, other
 difficulty = "beginner"            # beginner, intermediate, advanced
 tags = ["word", "motion"]          # Flexible filtering tags
 commands_taught = ["w"]            # Commands this scenario teaches
 prerequisites = ["move_right_001"] # Scenarios to complete first
 ```
 
-Unknown keys in `[scenarios.metadata]` (for example the removed `estimated_time_seconds` or `locale`) make the scenario file fail to load with an error naming the key.
+The keys removed in 0.7.0 (`alternatives`, `estimated_time_seconds`, `locale`) make the file fail to load. Category and difficulty values are lowercase.
+
+### Completion rule
+
+By default a scenario completes as soon as the editor matches the target. When a shortcut could reach the target without the command you are teaching, set `completion` in the metadata:
+
+```toml
+[scenarios.metadata]
+commands_taught = ["zj"]
+completion = "after_taught_commands"
+```
+
+| Value | Completes when the target matches and... |
+|-------|------------------------------------------|
+| `target_state` (default) | nothing else is required |
+| `after_taught_commands` | the last action is one of `commands_taught` and it caused the match |
+| `after_all_taught_commands` | as above, and every command in `commands_taught` was used |
+
+The last two need a non-empty `commands_taught`. A count does not matter: `2u` counts as `u`.
+
+### View
+
+The editor view follows the panel on screen. A scenario whose solution depends on the view size pins it, so it plays the same on every terminal:
+
+```toml
+[scenarios.metadata.view]
+rows = 24                          # pinned number of lines
+cols = 40                          # pinned number of display columns
+target = "center"                  # optional: top, center, bottom or middle
+```
+
+`target` adds the view alignment to the goal (`zt`, `zz`, `zb`, `zm`). `top`, `center` and `bottom` need `rows`; `middle` needs `cols`.
 
 ---
 
@@ -266,7 +304,7 @@ commands = ["miw"]
 description = "Press 'miw' to select 'beautiful'"
 
 [scenarios.scoring]
-optimal_count = 3
+optimal_count = 1
 max_points = 100
 tolerance = 0
 
@@ -305,7 +343,7 @@ commands = ["md("]
 description = "Press 'md(' to delete the parentheses"
 
 [scenarios.scoring]
-optimal_count = 3
+optimal_count = 1
 max_points = 100
 tolerance = 0
 
@@ -501,6 +539,8 @@ target_commands = 10
 | `MAX_FILE_CONTENT_LENGTH` | 100,000 | Maximum characters in `file_content` |
 | `MAX_COMMAND_SEQUENCE_LENGTH` | 100 | Maximum commands in solution |
 | `MAX_HINTS` | 10 | Maximum hints per scenario |
+| `MAX_CURSORS_PER_SCENARIO` | 100 | Maximum entries in `cursors` |
+| `MAX_SELECTIONS_PER_SCENARIO` | 100 | Maximum entries in `selections` |
 | ID max length | 64 | Characters in `id` field |
 | ID format | alphanumeric + `_` | Valid characters for `id` |
 
@@ -509,7 +549,8 @@ target_commands = 10
 | Limit | Value | Description |
 |-------|-------|-------------|
 | `MAX_QUEST_TEMPLATES_PER_FILE` | 100 | Maximum quests in one file |
-| `MAX_QUEST_TARGET` | 100 | Maximum target value for practice quests |
+| `MAX_QUEST_TARGET` | 100 | Maximum `target` and `target_minutes` |
+| `MAX_QUEST_COMMAND_NAME_LENGTH` | 10 | Maximum length of `command` |
 | `MAX_SPEED_RUN_TIME_SECONDS` | 3600 | Maximum speed run time (1 hour) |
 | `MAX_CUSTOM_XP_REWARD` | 1000 | Maximum custom XP reward |
 | `MAX_REQUIRED_CONDITIONS` | 20 | Maximum conditions per quest |
@@ -542,7 +583,7 @@ target_commands = 10
 
 - Keep `file_content` small (under 500 characters for basic scenarios)
 - Use `\n` for newlines in content strings
-- For multi-key commands like `miw`, set `optimal_count` to the keystroke count (3)
+- A multi-key command such as `miw` is one entry in `commands`, so it counts once in `optimal_count`
 - Set appropriate difficulty based on command complexity
 
 ### Quest balance
@@ -563,8 +604,8 @@ target_commands = 10
 # Validate all scenarios load and execute correctly
 cargo nextest run test_all_scenarios_execute
 
-# Run all scenario validation tests
-cargo nextest run scenario_validation
+# Run all scenario tests
+cargo nextest run scenario
 ```
 
 ### Compare with Helix
@@ -617,22 +658,16 @@ cargo nextest run test_validate_all_quest_templates
 ```
 scenarios/
 └── en/
-    ├── basic/
-    │   ├── delete.toml
-    │   ├── insert.toml
-    │   └── replace.toml
-    ├── movement/
-    │   ├── basic-movement.toml
-    │   ├── word.toml
-    │   └── find-till.toml
-    ├── editing/
-    │   ├── surround.toml
-    │   └── advanced-editing.toml
-    ├── selection/
-    │   ├── text-objects.toml
-    │   └── advanced-selection.toml
-    └── search/
-        └── basic-search.toml
+    ├── basic/        # delete, insert, replace
+    ├── clipboard/    # yank, paste, undo and redo
+    ├── editing/      # surround, join, comments, indentation, Insert-mode keys
+    ├── macros/
+    ├── movement/     # motions, find and till, goto, view commands
+    ├── registers/
+    ├── repeat/
+    ├── search/
+    ├── selection/    # text objects, Select mode, multiple cursors
+    └── writing/      # Markdown editing
 
 quests/
 └── en/

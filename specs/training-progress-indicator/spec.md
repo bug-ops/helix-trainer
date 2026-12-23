@@ -8,9 +8,9 @@ tags:
   - ui
   - game
   - bug-fix
-  - status/proposed
+  - status/implemented
 created: 2026-11-10
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[optimal-count-action-counter-unit/spec]]"
@@ -21,7 +21,7 @@ related:
 
 > [!info] Metadata
 > **Issue**: #451
-> **Status**: Proposed
+> **Status**: Implemented (#451, PR #508).
 > **Depth**: Lightweight bug-fix spec.
 
 ## 1. Overview

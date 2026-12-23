@@ -9,9 +9,9 @@ tags:
   - persistence
   - robustness
   - bug-fix
-  - status/proposed
+  - status/implemented
 created: 2026-11-10
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[sound-setting-persistence/spec]]"
@@ -23,7 +23,7 @@ related:
 
 > [!info] Metadata
 > **Issues**: #440 (P1), #441, #444, #442, #443; extended 2026-11-11 with #467, #484, #515, #518; extended again 2026-11-11 with #460, #457, #456, #531, #454, #523, #463 (section 7); extended 2026-11-11 with #543 and #539 (section 8)
-> **Status**: Proposed
+> **Status**: Implemented (all batches merged; deltas archived under `changes/archive/`).
 > **Depth**: Lightweight spec covering five related findings of the CI-011 security audit. Constitution V (security) and the recoverable-error rule in [[constitution#V. Security]] apply.
 
 ## 1. Overview

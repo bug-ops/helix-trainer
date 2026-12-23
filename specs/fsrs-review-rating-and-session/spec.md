@@ -8,9 +8,9 @@ tags:
   - learning
   - fsrs
   - bug-fix
-  - status/proposed
+  - status/implemented
 created: 2026-11-11
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[fsrs-7-model-adoption/spec]]"
@@ -23,7 +23,7 @@ related:
 
 > [!info] Metadata
 > **Issues**: #550 (review rating mapping and per-command timing), #551 (review session state owned by the UI instead of the learning module)
-> **Status**: Proposed
+> **Status**: Implemented (#550, #551, PR #591).
 > **Depth**: Lightweight bug-fix spec.
 
 ## 1. Overview

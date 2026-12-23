@@ -8,9 +8,9 @@ tags:
   - research
   - testing
   - ci-cd
-  - status/proposed
+  - status/implemented
 created: 2026-11-11
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[fsrs-proptest-coverage-gap/README]]"
@@ -21,7 +21,7 @@ related:
 
 > [!info] Metadata
 > **Source**: research CI cycle finding (priority P4, research)
-> **Status**: Setup built (#549): configuration and workflow committed. baseline RECORDED 2026-11-12 (section 11: 76.0% on 233 viable mutants, gaps tracked by #633); the gaps are now covered by new tests (#633, about 20 tests in `performance.rs` and a `mutant_gaps` module in `quests.rs`), but no re-run has measured the new score yet, so the PR gating threshold stays pending until a re-run records it.
+> **Status**: Implemented (#549, #633, PR #634): configuration, weekly workflow and the baseline of 2026-11-12 (section 11: 76.0% on 233 viable mutants). No re-run has recorded the score after the #633 tests, so no pull-request gating threshold is set.
 > **Depth**: Lightweight research spec, per this project's SDD scaling guidance. It specifies WHAT is missing and WHY it matters, plus the decisions that must be made. It does not prescribe workflow YAML or tool flags beyond what is needed to state a requirement.
 
 > [!abstract]

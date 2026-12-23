@@ -19,6 +19,10 @@ related:
 
 # FSRS Scheduler Property-Based Test Coverage Gap: Software Requirements Specification
 
+> [!success] Closed by PR #508
+> #433 and #434 are fixed and no scheduler property in `src/learning/scheduler.rs` is `#[ignore]`d. Mentions of "ignored" properties below describe the state after #428.
+
+
 > [!abstract]
 > Functional requirements as originally drafted for issue #263, each marked
 > against the actual implementation in commit `33bdaa1`. Traceable to

@@ -19,6 +19,10 @@ related:
 
 # FSRS Scheduler Property-Based Test Coverage Gap: Non-Functional Requirements Specification
 
+> [!success] Closed by PR #508
+> #433 and #434 are fixed and no scheduler property in `src/learning/scheduler.rs` is `#[ignore]`d. Mentions of "ignored" properties below describe the state after #428.
+
+
 > [!abstract]
 > Verifies NFR-001..004 from the draft spec against the property tests
 > actually shipped in commit `33bdaa1`.

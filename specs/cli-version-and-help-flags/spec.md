@@ -7,9 +7,9 @@ tags:
   - spec
   - cli
   - bug-fix
-  - status/proposed
+  - status/implemented
 created: 2026-11-10
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[data-and-runtime-hardening/spec]]"
@@ -20,7 +20,7 @@ related:
 
 > [!info] Metadata
 > **Issue**: #452
-> **Status**: Proposed
+> **Status**: Implemented (#452, PR #508; `src/cli.rs`).
 > **Depth**: Lightweight bug-fix spec, per this project's SDD scaling guidance.
 
 ## 1. Overview

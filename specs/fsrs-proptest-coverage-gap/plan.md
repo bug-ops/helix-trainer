@@ -17,6 +17,10 @@ related:
 
 # Technical Plan: FSRS Scheduler Property-Based Test Coverage Gap (As-Built)
 
+> [!success] Closed by PR #508
+> #433 and #434 are fixed and no scheduler property in `src/learning/scheduler.rs` is `#[ignore]`d. Mentions of "ignored" properties below describe the state after #428.
+
+
 > [!info] References
 > **Spec**: [[spec]]
 > This document is retroactive — it describes the architecture and testing

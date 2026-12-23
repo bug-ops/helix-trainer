@@ -8,9 +8,9 @@ tags:
   - helix
   - undo
   - bug-fix
-  - status/proposed
+  - status/implemented
 created: 2026-11-11
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[helix-core-post-25-07-1-upgrade-readiness/spec]]"
@@ -22,7 +22,7 @@ related:
 > [!info] Metadata
 > **Issues**: #571 (P2; labels `bug`, `helix-core`; found by live testing); #589 (selection after `a`, typing and Escape; see [[helix-core-post-25-07-1-upgrade-readiness/spec]] FR-048)
 > **Related**: #501 (selection restore on undo, already specified as FR-022 in [[helix-core-post-25-07-1-upgrade-readiness/spec]]); #596 (multi-cursor Insert mode and counted `o`/`O`, 2026-11-11: FR-013 and FR-014 below; behavior in [[helix-core-post-25-07-1-upgrade-readiness/spec]] FR-053 and FR-054)
-> **Status**: Proposed
+> **Status**: Implemented (#571, #589, PR #591; multi-cursor FR-013 and FR-014, PR #618).
 > **Depth**: Lightweight bug-fix spec.
 
 ## 1. Overview

@@ -55,7 +55,7 @@ Investigation confirmed this is cheaper to deliver than the issue title
    resolution in `src/helix/registry/keytrie.rs`, `surround_selection` /
    `delete_surround` / `replace_surround` in
    `src/helix/simulator/commands/editing.rs`, and full typestate coverage
-   in `src/input/typestate/`. However,
+   in `src/helix/keys/`. However,
    `scenarios/en/editing/surround.toml` carries a **stale** header comment
    ("Note: ms (add surround) is not yet implemented") — the file currently
    contains only `md`/`mr` scenarios; no `ms` scenarios exist yet, but
@@ -193,7 +193,7 @@ Use EARS notation. Prefix with FR-NNN.
 | FR-004 | WHEN authoring scenarios for issue #152's "convert a list to a numbered list" use case THE SYSTEM SHALL treat it as out of scope, since no direct Helix command performs this transformation — **Decision: exclusion confirmed.** No worthwhile approximate drill was identified; not implemented in this pilot. | should |
 | FR-005 | WHEN authoring Writing-track scenarios THE SYSTEM SHALL cover, at minimum, the following concrete use cases from issue #152: (a) bold/italic emphasis via `ms`, (b) Markdown link construction (select word, wrap `[ ]`, append `(url)`), (c) list item indent/outdent (`>`/`<`), (d) heading level change (e.g., `##` ↔ `###`), (e) blockquote prefixing (`> `), (f) code-fence wrapping (triple backtick) | must |
 | FR-006 | WHEN this feature is implemented THE SYSTEM SHALL correct the stale header comment in `scenarios/en/editing/surround.toml` ("Note: ms (add surround) is not yet implemented") as a drive-by fix, since `ms` has been fully implemented since the surround feature landed | must |
-| FR-007 | WHEN Writing-track scenarios are authored with Markdown or Typst content THE SYSTEM SHALL render them with correct language-specific syntax highlighting, which depends on [[../language-aware-syntax-highlighting/spec|Language-Aware Syntax Highlighting]] landing first — **Decision: Markdown-only for v1.** All six Writing-track scenarios set `setup.language = "md"`; Typst is deferred until a dedicated need arises. | must |
+| FR-007 | WHEN Writing-track scenarios are authored with Markdown or Typst content THE SYSTEM SHALL render them with correct language-specific syntax highlighting, which depends on [[../language-aware-syntax-highlighting/spec\|Language-Aware Syntax Highlighting]] landing first — **Decision: Markdown-only for v1.** All six Writing-track scenarios set `setup.language = "md"`; Typst is deferred until a dedicated need arises. | must |
 | FR-008 | WHEN a Writing-track scenario TOML file is added to the repository THE SYSTEM SHALL pass `cargo nextest run scenario` schema validation, identical to every other scenario category | must |
 
 ## 4. Non-Functional Requirements

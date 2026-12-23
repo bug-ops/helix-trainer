@@ -46,7 +46,7 @@ security hardening finding).
 | Term | Definition |
 |------|-----------|
 | Sealed trait | Rust pattern restricting trait implementation to the defining crate, used for `EditorMode` typestate enforcement |
-| `keytrie` | Multi-key input matching structure in `src/input/typestate/` |
+| `keytrie` | Multi-key input matching structure in `src/helix/keys/` |
 
 ### 1.4 References
 
@@ -69,7 +69,7 @@ that a sealed-trait `CommandMode` variant would have provided.
 
 | ID | Requirement | Target | Status |
 |----|------------|--------|--------|
-| NFR-001 | New register-selection and command-line states MUST use the existing typestate pattern in `src/input/typestate/` (zero-sized marker structs + `InputStateMachine::process_key` dispatch), no parallel/ad-hoc mechanism | Full typestate compliance | **Met.** `RegisterPending`, `RegisterOpPending`, `CommandLinePending` all follow the established marker-struct + `HandlerState`/`Sealed` pattern in `src/input/typestate/state_types.rs`. |
+| NFR-001 | New register-selection and command-line states MUST use the existing typestate pattern in `src/helix/keys/` (zero-sized marker structs + `InputStateMachine::process_key` dispatch), no parallel/ad-hoc mechanism | Full typestate compliance | **Met.** `RegisterPending`, `RegisterOpPending`, `CommandLinePending` all follow the established marker-struct + `HandlerState`/`Sealed` pattern in `src/helix/keys/state_types.rs`. |
 | NFR-002 | Command-line/prompt mode MUST be added to `EditorMode` (`src/helix/simulator/mode.rs`) following the sealed-trait typestate pattern used for `NormalMode`/`InsertMode` | New `EditorMode` variant with compile-time enforcement | **Not met.** `EditorMode` was not extended — verified unchanged, still only `NormalMode`/`InsertMode`. Command-line state exists solely in the input-typestate layer, one level removed from the simulator's own mode type. The user-observable behavior (a distinct, reachable prompt mode) is present; the specific architectural mechanism requested is not. |
 
 ## 3. Security

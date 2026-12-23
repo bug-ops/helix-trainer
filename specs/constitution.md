@@ -49,13 +49,8 @@ status: permanent
   may depend (`use crate::...`, in code or macro bodies; `#[cfg(test)]`
   items, doc comments and `src/testing/` excepted) only on a STRICTLY lower
   rank. A cycle is fixed by moving code, never by a back edge or a forwarding
-  re-export shim. The ONLY exception is a fixed allow-list of four edges,
-  `security -> {config, gamification, helix, learning}`, which exist because
-  `UserError` (the public error type of about 32 files) lives in
-  `src/security.rs` until #606; the layering test fails when an allow-listed
-  edge disappears, so the list can only shrink. #606 removes the exception:
-  `UserError` moves to the rank-8 hub `src/error.rs` and the allow-list is
-  empty.
+  re-export shim. There are no exceptions: the allow-list in the layering test
+  is empty since `UserError` moved to the rank-8 hub `src/error.rs` (#606).
 
   | Rank | Modules |
   |------|---------|
@@ -116,7 +111,7 @@ status: permanent
   declared, it must be exercised somewhere with a traceable invariant, or
   removed together with any documentation claiming otherwise.
 - Property tests must be deterministic and reproducible: never read live
-  wall-clock time (`Utc::now()`) as a generator input or baseline inside a
+  wall-clock time (`Timestamp::now()`) as a generator input or baseline inside a
   proptest body — inject a fixed/fake clock so shrunk failures reproduce.
 - Colocate unit tests (including property tests) in `#[cfg(test)]` modules
   within the module under test, unless the module grows large enough to
@@ -163,13 +158,12 @@ status: permanent
 
 - Input validation and `SecurityError` live in `src/security.rs` (rank 1);
   the user-facing `UserError` and its conversions live in the error hub
-  `src/error.rs` (rank 8, #606; `src/security.rs` until that issue lands),
-  and domain modules return their own typed errors (`GameError`,
-  `GamificationError`, `LearningError`, config loader errors) that the upper
+  `src/error.rs` (rank 8, #606), and domain modules return their own typed
+  errors (`GameError`, `LearningError`, config loader errors) that the upper
   layers convert with `?`. All user-facing input validation and error types
-  route through these two modules — never panic on
-  malformed user input (invalid register names, malformed command-line
-  expressions, oversized input) and never silently no-op it either.
+  route through these two modules — never panic on malformed user input
+  (invalid register names, malformed command-line expressions, oversized
+  input) and never silently no-op it either.
 - A recoverable `UserError` (including a message that arrives for a screen other than the current one, a failed background save, or a rejected simulator command) MUST NOT terminate the TUI session. The event loop reports it (user-visible notification where the user can act on it, `tracing` otherwise; a stale-screen message is a silent debug-level no-op) and keeps running. Only unrecoverable terminal I/O failure ends the session: an input-stream error is reported and the loop exits only after 5 consecutive errors, never by spinning. A `WrongScreen` error is ignored silently; every other `UserError` is shown as a notification. A single `apply_update` boundary in `src/event_loop.rs` owns this policy; `?` on `update()`/`handle_data_message()` inside the loop is forbidden.
 - Never commit secrets, API keys, or credentials. This project has no
   external services/API keys in scope today; if any are ever introduced,

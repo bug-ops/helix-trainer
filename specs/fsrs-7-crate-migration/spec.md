@@ -7,9 +7,9 @@ tags:
   - spec
   - dependency
   - learning-scheduler
-  - status/proposed
+  - status/implemented
 created: 2026-11-10
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[fsrs-7-model-adoption/spec]]"
@@ -22,7 +22,7 @@ related:
 > [!info] Metadata
 > **Source**: continuous-improvement research finding (dependency, major bump)
 > **Priority**: P3
-> **Status**: Proposed
+> **Status**: Implemented (PR #545): `fsrs = "7"`, model initialized from `FSRS6_DEFAULT_PARAMETERS`.
 > **Depth**: Lightweight spec, per this project's SDD scaling guidance for a small, mechanical, single-module change (one source file). No plan/tasks packages.
 
 ## 1. Overview

@@ -8,9 +8,9 @@ tags:
   - spec
   - gamification
   - time
-  - status/proposed
+  - status/implemented
 created: 2026-11-13
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[arcade-gamification-session-fixes/spec]]"
@@ -22,7 +22,7 @@ related:
 
 > [!info] Metadata
 > **Issue**: #660 (P3; labels `bug`, `gamification`)
-> **Status**: Proposed
+> **Status**: Implemented (#660, PR #678).
 > **Depth**: Lightweight spec with a recorded decision.
 > **Decision (2026-11-13, user)**: the day boundary is the player's LOCAL midnight, for quests, streaks, the daily challenge and scenario history alike.
 

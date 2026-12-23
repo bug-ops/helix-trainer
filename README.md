@@ -54,12 +54,12 @@ All modes feature:
 
 <img src="assets/training-mode.png" width="600" alt="Training Mode scenario list with daily quests">
 
-- **Smart Scenario Discovery** — Filter by category, difficulty, commands, or completion status with 6 sort modes
+- **Category Filters** — Press <kbd>f</kbd> on the scenario list to choose categories; the list is ordered by difficulty, then category
 - **Rich Metadata** — Every scenario tagged with category, difficulty, taught commands, and practice focus
 - **Syntax Highlighting** — Realistic Rust code snippets with proper highlighting
 - **Real Helix Accuracy** — Uses official `helix-core` library (v25.07.1)
 - **95+ Commands** — Movement, editing, clipboard, undo/redo, repeat, surround, text objects, multi-cursor, registers, macros
-- **191 Training Scenarios** — From basics to intermediate workflows with difficulty indicators
+- **195 Training Scenarios** — From basics to intermediate workflows with difficulty indicators
 - **70 Daily Quests** — Easy, medium, and hard challenges across all commands
 - **100% Offline** — No cloud, no tracking, all data stays local (OS config directory, `helix-trainer/` subfolder)
 - **Arrow Key Navigation** — Optional `enable_arrow_keys_in_normal_mode` configuration for cursor movement
@@ -97,7 +97,7 @@ Both one-liners resolve and pin to the latest release tag before fetching the sc
 Pin a specific version or install directory:
 
 ```bash
-./scripts/install.sh --version 0.6.2 --dir /usr/local/bin
+./scripts/install.sh --version 0.7.0 --dir /usr/local/bin
 ./scripts/install.sh --static   # Linux: static musl build, no audio feature
 ```
 
@@ -153,6 +153,8 @@ helix-trainer
 
 On Linux and macOS, `SIGTERM` and `SIGHUP` (for example, from closing the terminal window) quit the trainer cleanly: the terminal is restored and your progress is saved.
 
+During a scenario, <kbd>F1</kbd> shows a hint and <kbd>Ctrl</kbd>+<kbd>Q</kbd> abandons it. <kbd>?</kbd> is Helix's backward search, and <kbd>Ctrl</kbd>+<kbd>c</kbd> toggles comments; outside gameplay it quits.
+
 Type keys one by one. On Linux and macOS, the trainer ignores pasted text and shows a notice. On Windows, pasted text still runs as key presses, so avoid pasting while the trainer has focus.
 
 > [!TIP]
@@ -175,7 +177,7 @@ Mode Selection
 │  │  ├─ ✅ Practice: Complete 3 scenarios
 │  │  ├─ ⏳ Learning: Try 2 new scenarios
 │  │  └─ 🔄 Review: 5 cards due
-│  ├─ Scenario List (191 available)
+│  ├─ Scenario List (195 available)
 │  │  ├─ Basic Movement (Mastered - 20% XP)
 │  │  ├─ Word Navigation (Proficient - 50% XP)
 │  │  └─ Delete Line (Learning - 100% XP)
@@ -190,12 +192,41 @@ Mode Selection
 
 Besides your profile, the trainer keeps `review_log.jsonl` next to `profile.json` in its config directory. Each practice attempt adds one line with the command id, the time (to the second) and the rating. Surround and text object ids include the character you named (the `(` in `mi(`), but text you type in Insert mode or at a prompt is not stored. The file stays on your machine and is never sent anywhere. It stops growing at 4 MiB, and you can delete it at any time.
 
+## Data and files
+
+Everything the trainer writes lives in the `helix-trainer` folder of your OS config directory:
+
+| File | Contents |
+|------|----------|
+| `profile.json` | XP, streak, quests, scenario mastery and review schedule |
+| `profile.json.prev` | Previous copy of the profile |
+| `profile.json.lock` | Lets the trainer warn when a second instance shares the profile (the last save wins) |
+| `profile.json.corrupt-<timestamp>` | Backup of a profile that failed to load |
+| `config.json` | Settings |
+| `review_log.jsonl` | Local practice log |
+
+If `profile.json` cannot be read, the trainer backs it up and shows a banner. Press <kbd>Ctrl</kbd>+<kbd>R</kbd> (outside gameplay) to restore the previous copy when one is available, or <kbd>Ctrl</kbd>+<kbd>N</kbd> to start a fresh profile.
+
+> [!IMPORTANT]
+> Versions up to 0.6.2 cannot read a profile written by 0.7.0. Copy `profile.json` before upgrading if you may go back.
+
+The trainer needs an absolute config directory and exits with code 1 without one (for example, when `HOME` is unset).
+
+### Command-line options
+
+```bash
+helix-trainer --version   # or -V
+helix-trainer --help      # or -h
+```
+
+Any other argument exits with code 2.
+
 ## Commands supported
 
 | Category | Commands |
 |----------|----------|
-| **Movement** | <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> <kbd>w</kbd> <kbd>b</kbd> <kbd>e</kbd> <kbd>W</kbd> <kbd>B</kbd> <kbd>E</kbd> <kbd>0</kbd> <kbd>$</kbd> <kbd>^</kbd> <kbd>gg</kbd> <kbd>ge</kbd> <kbd>gh</kbd> <kbd>gl</kbd> <kbd>gs</kbd> <kbd>g.</kbd> <kbd>[p</kbd> <kbd>]p</kbd> <kbd>Ctrl</kbd>+<kbd>b</kbd>/<kbd>f</kbd>/<kbd>u</kbd>/<kbd>d</kbd> |
-| **Find/Till** | <kbd>f</kbd> <kbd>F</kbd> <kbd>t</kbd> <kbd>T</kbd> <kbd>Alt</kbd>+<kbd>.</kbd> |
+| **Movement** | <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> <kbd>w</kbd> <kbd>b</kbd> <kbd>e</kbd> <kbd>W</kbd> <kbd>B</kbd> <kbd>E</kbd> <kbd>gg</kbd> <kbd>ge</kbd> <kbd>gh</kbd> <kbd>gl</kbd> <kbd>gs</kbd> <kbd>g.</kbd> <kbd>G</kbd> (with a count, e.g. <kbd>3G</kbd>) <kbd>[p</kbd> <kbd>]p</kbd> <kbd>Ctrl</kbd>+<kbd>b</kbd>/<kbd>f</kbd>/<kbd>u</kbd>/<kbd>d</kbd> |
+| **Find/Till** | <kbd>f</kbd> <kbd>F</kbd> <kbd>t</kbd> <kbd>T</kbd> (also with <kbd>Tab</kbd> or <kbd>Enter</kbd> as the target) <kbd>Alt</kbd>+<kbd>.</kbd> |
 | **Match Mode** | <kbd>mm</kbd> (brackets) <kbd>ms</kbd> (surround) <kbd>md</kbd> (delete surround) <kbd>mr</kbd> (replace surround) |
 | **Text Objects** | <kbd>ma</kbd>/<kbd>mi</kbd> + <kbd>w</kbd> <kbd>W</kbd> <kbd>(</kbd> <kbd>[</kbd> <kbd>{</kbd> <kbd><</kbd> <kbd>"</kbd> <kbd>'</kbd> <kbd>`</kbd> <kbd>p</kbd> <kbd>m</kbd> (closest pair), or any other character except ASCII letters and digits |
 | **Selection** | <kbd>x</kbd> <kbd>X</kbd> <kbd>v</kbd> <kbd>;</kbd> <kbd>,</kbd> <kbd>Alt</kbd>+<kbd>,</kbd> <kbd>(</kbd> <kbd>)</kbd> <kbd>%</kbd> <kbd>s</kbd> <kbd>S</kbd> <kbd>Alt</kbd>+<kbd>s</kbd> <kbd>Alt</kbd>+<kbd>;</kbd> <kbd>&</kbd> <kbd>_</kbd> <kbd>Alt</kbd>+<kbd>-</kbd> <kbd>Alt</kbd>+<kbd>_</kbd> <kbd>C</kbd> <kbd>Alt</kbd>+<kbd>C</kbd> <kbd>K</kbd> <kbd>Alt</kbd>+<kbd>K</kbd> |
@@ -209,7 +240,7 @@ Besides your profile, the trainer keeps `review_log.jsonl` next to `profile.json
 | **Undo/Redo** | <kbd>u</kbd> <kbd>U</kbd> <kbd>Ctrl</kbd>+<kbd>r</kbd> |
 | **Repeat** | <kbd>.</kbd> (repeat last action) |
 | **Count Prefix** | <kbd>3h</kbd> <kbd>5j</kbd> <kbd>2w</kbd> (execute N times) |
-| **Insert Mode** | Text input, <kbd>Backspace</kbd>, arrow keys, <kbd>Esc</kbd> |
+| **Insert Mode** | Text input, <kbd>Enter</kbd>, <kbd>Tab</kbd>, <kbd>Backspace</kbd>, <kbd>Delete</kbd>, <kbd>Ctrl</kbd>+<kbd>w</kbd>/<kbd>u</kbd>/<kbd>k</kbd>/<kbd>d</kbd>, <kbd>Alt</kbd>+<kbd>d</kbd>, <kbd>Alt</kbd>+<kbd>Backspace</kbd>, arrow keys, <kbd>Esc</kbd>; works on multiple cursors |
 | **Arrow Keys** *(optional)* | <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> for cursor movement in Normal mode via `enable_arrow_keys_in_normal_mode` |
 
 All commands powered by `helix-core` v25.07.1 for 100% accuracy.
@@ -230,7 +261,7 @@ When enabled, the trainer reads `$XDG_CONFIG_HOME/helix/config.toml` or `~/.conf
 
 This is **gameplay-only**: menus, results, filter screens, and scenario hint prose always use the stock keymap (`j`/`k`/`gg`), even with a custom keymap active, since remapping trainer UI chrome would break the canonical command identity FSRS review history depends on. A malformed config, a missing file, or an oversized/excessive config falls back to the stock keymap without blocking startup.
 
-A handful of keys are reserved by the trainer's own UI and intercepted before gameplay dispatch, so remapping onto them has no effect: <kbd>F1</kbd> (the only hint key; <kbd>?</kbd> is Helix's backward search) and <kbd>Ctrl</kbd>+<kbd>Q</kbd> everywhere, plus <kbd>Ctrl</kbd>+<kbd>N</kbd> while a corrupt profile is quarantined; in Arcade mode, also <kbd>Esc</kbd>, <kbd>q</kbd>, <kbd>m</kbd>, <kbd>p</kbd>, <kbd>s</kbd>, <kbd>a</kbd>, and <kbd>M</kbd> while paused or on the game-over screen.
+A handful of keys are reserved by the trainer's own UI and intercepted before gameplay dispatch, so remapping onto them has no effect: <kbd>F1</kbd> (the only hint key; <kbd>?</kbd> is Helix's backward search) and <kbd>Ctrl</kbd>+<kbd>Q</kbd> everywhere, plus <kbd>Ctrl</kbd>+<kbd>N</kbd> (and, outside gameplay, <kbd>Ctrl</kbd>+<kbd>R</kbd>) while a corrupt profile is quarantined; in Arcade mode, also <kbd>Esc</kbd>, <kbd>q</kbd>, <kbd>m</kbd>, <kbd>p</kbd>, <kbd>s</kbd>, <kbd>a</kbd>, and <kbd>M</kbd> while paused or on the game-over screen.
 
 #### macOS Terminal.app and other non-kitty terminals
 

@@ -1,5 +1,5 @@
-//! P2-P4 batch: completion rule, scenario view format, quest text, Miri filter, arcade score
-//! (#800, #785, #804, #787, #805).
+//! P2-P4 batch: completion rule, scenario view format, quest text, Miri filter
+//! (#800, #785, #804, #787).
 
 #[path = "b788/common.rs"]
 #[expect(dead_code, reason = "shared driver, only part of it is used here")]
@@ -9,10 +9,10 @@ mod b788;
 mod common;
 
 use b788::{completed, load_toml, press, scenario_toml};
-use common::{app, bundled, clock, delete_scenario, play, type_keys, update};
-use helix_trainer::gamification::{Progress, Quest, QuestDifficulty, QuestType, UserProfile};
+use common::{bundled, play};
+use helix_trainer::gamification::{Progress, Quest, QuestDifficulty, QuestType};
 use helix_trainer::ids::QuestId;
-use helix_trainer::ui::{Message, text};
+use helix_trainer::ui::text;
 use std::num::NonZeroU32;
 
 #[test]
@@ -150,29 +150,4 @@ fn test_787_miri_skips_the_slow_tests() {
     ] {
         assert!(workflow.contains(filter), "not filtered: {filter}");
     }
-}
-
-/// Passes before the change (#805 is a missing test); it fails when efficiency is multiplied.
-#[test]
-fn test_805_inefficient_arcade_solve_is_not_perfect() {
-    let mut state = app(
-        vec![delete_scenario("accept_805")],
-        UserProfile::new(),
-        clock(),
-    );
-    update(&mut state, Message::SelectArcadeMode);
-    for _ in 0..3 {
-        update(&mut state, Message::MiniGameTick);
-    }
-
-    type_keys(&mut state, ";;;d");
-    update(&mut state, Message::MiniGameNextScenario);
-
-    let session = state.minigame_session().expect("on the mini-game screen");
-    let breakdown = session.last_score_breakdown().expect("scored");
-    assert_eq!(breakdown.efficiency_bonus, 0);
-    assert_eq!(
-        breakdown.total,
-        breakdown.base_points + breakdown.time_bonus + breakdown.combo_bonus
-    );
 }

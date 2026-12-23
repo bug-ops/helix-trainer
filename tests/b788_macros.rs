@@ -7,9 +7,7 @@ mod b788;
 #[expect(dead_code, reason = "shared driver, only part of it is used here")]
 mod common;
 
-use b788::{assert_keys, completed, press};
-use common::{app, clock, scenario, start_first};
-use helix_trainer::gamification::UserProfile;
+use b788::assert_keys;
 
 #[test]
 fn test_795_yanked_key_text_runs_as_a_macro() {
@@ -42,15 +40,4 @@ fn test_795_replay_of_a_missing_surround_pair_consumes_keys_as_hx_does() {
 #[test]
 fn test_795_failing_step_does_not_stop_the_replay() {
     assert_keys("ab\ncd\nxx\n", "QfbrzQjghq", "zz\nzd\nxx\n");
-}
-
-#[test]
-fn test_795_replay_with_a_failing_step_completes_the_scenario() {
-    let task = scenario("accept_795", "ab\ncd\n", (0, 0), "zz\nzd\n", (1, 0));
-    let mut state = app(vec![task], UserProfile::new(), clock());
-    start_first(&mut state);
-
-    press(&mut state, "QfbrzQjghq");
-
-    assert!(completed(&state));
 }

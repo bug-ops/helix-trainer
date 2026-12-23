@@ -112,3 +112,53 @@ hx_cases! { Some(Language::Md);
     test_792_case_14_brackets_in_a_link_destination:
         "x [a](u.[v].w) q\n", "f.l;mimd" => "x [a]() q\n";
 }
+
+hx_cases! { Some(Language::Rs);
+    test_792_tag_quoted_value:
+        "/// x, <b y=\"1\"> (d)\nfn f() {}\n", "f,;mmd" => "/// x, <b y=\"1\"> (d\nfn f() {}\n";
+    test_792_tag_unquoted_value:
+        "/// x, <b y=1> (d)\nfn f() {}\n", "f,;mmd" => "/// x, <b y=1> (d\nfn f() {}\n";
+    test_792_tag_spaced_attributes:
+        "/// x, <b y = \"1\" z=2> (d)\nfn f() {}\n", "f,;mmd" => "/// x, <b y = \"1\" z=2> (d\nfn f() {}\n";
+    test_792_tag_self_closing:
+        "/// x, <b /> (d)\nfn f() {}\n", "f,;mmd" => "/// x, <b /> (d\nfn f() {}\n";
+    test_792_tag_closing_with_space:
+        "/// x, </b > (d)\nfn f() {}\n", "f,;mmd" => "/// x, </b > (d\nfn f() {}\n";
+    test_792_tag_closing_with_attribute_is_text:
+        "/// x, </b y=\"1\"> (d)\nfn f() {}\n", "f,;mmd" => "/// x, </b y=\"1> (d)\nfn f() {}\n";
+    test_792_tag_attributes_without_space_are_text:
+        "/// x, <b y=\"1\"z=\"2\"> (d)\nfn f() {}\n", "f,;mmd" => "/// x, <b y=\"1z=\"2\"> (d)\nfn f() {}\n";
+    test_792_tag_empty_value_is_text:
+        "/// x, <b y=> (d)\nfn f() {}\n", "f,;mmd" => "/// x, <b y= (d)\nfn f() {}\n";
+    test_792_tag_unclosed_quote_is_text:
+        "/// x, <b y=\"1> (d)\nfn f() {}\n", "f,;mmd" => "/// x, <b y=\"1 (d)\nfn f() {}\n";
+    test_792_tag_digit_name_is_text:
+        "/// x, <1b> (d)\nfn f() {}\n", "f,;mmd" => "/// x, <1b (d)\nfn f() {}\n";
+    test_792_tag_bad_attribute_name_is_text:
+        "/// x, <b @y=\"1\"> (d)\nfn f() {}\n", "f,;mmd" => "/// x, <b @y=\"1> (d)\nfn f() {}\n";
+    test_792_autolink_email:
+        "/// x, <user@host> (d)\nfn f() {}\n", "f,;mmd" => "/// x, <user@host> (d\nfn f() {}\n";
+    test_792_autolink_scheme:
+        "/// x, <ab:cd> (d)\nfn f() {}\n", "f,;mmd" => "/// x, <ab:cd> (d\nfn f() {}\n";
+    test_792_autolink_one_letter_scheme_is_text:
+        "/// x, <a:b> (d)\nfn f() {}\n", "f,;mmd" => "/// x, <a:b (d)\nfn f() {}\n";
+    test_794_tab_inside_square_brackets:
+        "let v = [a, b];\n", "lllllllllli<Tab>@<Esc>" => "let v = [a, b]@;\n";
+}
+
+hx_cases! { Some(Language::Md);
+    test_792_fence_unfenced_language_quote_goes_to_the_next_one:
+        "```\n\"a\" x \"b\"\n```\n", "jllmmd" => "```\na\" x \"b\"\n```\n";
+    test_792_fence_unfenced_language_word_finds_no_pair:
+        "```\n\"a\" x \"b\"\n```\n", "jfxmmd" => "```\n \"b\"\n```\n";
+    test_792_fence_unknown_language_quote_goes_to_the_next_one:
+        "```zzz\n\"a\" x \"b\"\n```\n", "jllmmd" => "```zzz\na\" x \"b\"\n```\n";
+    test_792_fence_unknown_language_word_finds_no_pair:
+        "```zzz\n\"a\" x \"b\"\n```\n", "jfxmmd" => "```zzz\n \"b\"\n```\n";
+    test_792_fence_word_after_a_pair:
+        "```\n(ab) cd\n```\n", "jlllllmmd" => "```\n(ab) d\n```\n";
+    test_792_fence_blank_after_a_pair:
+        "```\n(ab) cd\n```\n", "jllllmmd" => "```\n(ab)cd\n```\n";
+    test_792_fence_quote_over_lines:
+        "```\n\"a\nb\" c\n```\n", "jjlmmd" => "```\na\nb\" c\n```\n";
+}

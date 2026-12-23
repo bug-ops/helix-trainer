@@ -563,4 +563,36 @@ mod tests {
         let text = "fn f() {\n    let a = foo(1,\n        2);\n}\n";
         assert_eq!(below(Language::Rs, text, 2), "    ");
     }
+
+    fn statement_target(text: &str, line: usize, col: usize) -> Option<usize> {
+        let doc = Rope::from_str(text);
+        let language = Language::Rs.rules();
+        let rules = language.newline.as_ref().expect("Rust has newline rules");
+        let rule = NewlineIndent {
+            doc: &doc,
+            language,
+            unit: FOUR_SPACES,
+        };
+        rule.statement_tab_target(&Lexed::new(&doc, language, rules), line, col)
+    }
+
+    #[test]
+    fn statement_tab_rule_leaves_literals_and_comments_alone() {
+        assert_eq!(statement_target("let s = ab + cd;\n", 0, 13), Some(15));
+        assert_eq!(statement_target("let s = \"ab cd\";\n", 0, 13), None);
+        assert_eq!(statement_target("let s = /* ab cd */ e;\n", 0, 14), None);
+    }
+
+    #[test]
+    fn statement_tab_rule_skips_a_line_continuing_a_statement() {
+        assert_eq!(statement_target("f();\n    bb;\n", 1, 5), Some(6));
+        assert_eq!(statement_target("let x = a\n    + bb;\n", 1, 7), None);
+    }
+
+    #[test]
+    fn statement_tab_rule_skips_brackets_that_are_not_an_earlier_block() {
+        assert_eq!(statement_target("fn f() {\n    bb;\n}\n", 1, 5), Some(6));
+        assert_eq!(statement_target("let v = [a, b];\n", 0, 10), None);
+        assert_eq!(statement_target("if a { bb; }\n", 0, 8), None);
+    }
 }

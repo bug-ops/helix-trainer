@@ -179,3 +179,28 @@ pub(super) fn tab_target(line: &[char], col: usize, in_block: bool) -> Option<us
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::tab_target;
+
+    fn target(line: &str, col: usize) -> Option<usize> {
+        tab_target(&line.chars().collect::<Vec<_>>(), col, true)
+    }
+
+    #[test]
+    fn cursor_outside_the_statement_is_left_to_the_bracket_rule() {
+        assert_eq!(target("    foo;", 5), Some(7));
+        assert_eq!(target("    foo;", 4), None);
+        assert_eq!(target("    foo;", 8), None);
+        assert_eq!(target("    ", 2), None);
+        assert_eq!(target("a;   b", 2), None);
+    }
+
+    #[test]
+    fn lines_that_hold_no_whole_statement_are_left_to_the_bracket_rule() {
+        assert_eq!(target("foo) bar", 1), None);
+        assert_eq!(target("    .baz();", 6), None);
+        assert_eq!(target("const X: u8 = 1;", 8), None);
+    }
+}

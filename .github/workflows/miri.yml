@@ -82,7 +82,7 @@ jobs:
       # - the scenario history bound test: 21 minutes
       # - the selection bounds property: Miri reports undefined behaviour inside smartstring
       #   1.0.1 (a dependency of helix-core), which grows a `String` buffer through a pointer
-      #   that covers only its length
+      #   that covers only its length (#818)
       - name: Run tests with Miri
         run: >-
           cargo miri nextest run --lib --no-default-features --no-fail-fast

@@ -413,7 +413,7 @@ mod tests {
         };
         // Same whole overdue days (3) => identical priority; different `due` / `id`.
         let day3 = Duration::from_hours(3 * 24);
-        let stats = std::collections::HashMap::from([
+        let stats = std::collections::BTreeMap::from([
             card("c", day3),
             card("b", day3 + std::time::Duration::from_hours(1)),
             card("a", day3 + std::time::Duration::from_hours(1)),

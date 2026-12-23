@@ -8,9 +8,9 @@ tags:
   - research
   - learning-scheduler
   - fsrs
-  - status/proposed
+  - status/implemented
 created: 2026-11-10
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[fsrs-7-crate-migration/spec]]"
@@ -22,7 +22,7 @@ related:
 
 > [!info] Metadata
 > **Source**: research CI cycle finding (priority P4, research)
-> **Status**: Evaluated 2026-11-12, decision record in section 11: DEFER. The corpus is synthetic only and the elapsed form that `LL7` uses was not fixed before the numbers were seen, so no GO is valid. Sensitivity: fractional elapsed fails the multi-day tolerance (NO-GO form); whole-day elapsed would pass both bars. The model switch stays unimplemented.
+> **Status**: Evaluated 2026-11-12, decision record in section 11: DEFER. The corpus is synthetic only and the elapsed form that `LL7` uses was not fixed before the numbers were seen, so no GO is valid. Sensitivity: fractional elapsed fails the multi-day tolerance (NO-GO form); whole-day elapsed would pass both bars. The model switch stays unimplemented. The review log ([[review-event-log/spec]], #638) and the `--log` mode of the example (#639) are implemented; the re-run is #640.
 > **Depth**: Lightweight spec, per this project's SDD scaling guidance. This is a go/no-go evaluation, not an implementation commitment: it specifies what must be measured and how the decision is made, not how the model is wired in.
 > **Prerequisite**: [[fsrs-7-crate-migration/spec|FSRS-7 crate migration]] (mechanical `fsrs` 6.x to 7.0.0 bump)
 
@@ -220,6 +220,11 @@ Follow-up (2026-11-12 design: capture #638, example verdict form and `--log` mod
 
 > [!important] Re-run protocol (declared 2026-11-12, before any real-corpus run)
 > The next evaluation runs on a real review-event log only (`review_log.jsonl`, defined in [[review-event-log/spec]]), never mixed with the synthetic corpus, and under the Ask-First rule of section 8. Verdict form: FSRS-7 default parameters fed whole-day elapsed, `floor(gap / 86,400 s)`, the same truncation the shipped scheduler applies (`num_days()`); FSRS-7 fed fractional days is a sensitivity result and is not averaged in. Baseline: FSRS-6 default parameters, whole-day elapsed. Every model's prediction is scored with `FSRS::current_retrievability` at the fractional gap; same-day means a gap under 1.0 day. The FR-006 thresholds apply unchanged. FR-011 applies with two adaptations for real data: V2 requires the same verdict on the full corpus and on each of 5 command-level bootstrap resamples with seeds fixed in the example before the run (any disagreement is DEFER); V4 is satisfied because outcomes are real recalls, and the record states that review timing was chosen by the FSRS-6 scheduler. Out-of-order and malformed log lines count toward V3. The record names the `fsrs` crate version and the example commit. Until the log reaches V1, the outcome stays DEFER.
+
+> [!note] Implemented 2026-12-22 (#639)
+> `examples/fsrs_model_eval.rs` takes the verdict from the declared whole-day form, reports fractional elapsed as sensitivity, and judges a recorded log with `--log <path>` and 5 command-level bootstrap resamples. A line torn inside a multi-byte character counts as malformed.
+>
+> **Blocker for the re-run (#786)**: in `fsrs` 7.0.0 the FSRS-6 retrievability rounds the gap to whole days, so a same-day gap under 12 hours is scored as certain recall. The FSRS-6 same-day log-loss, and with it `gain_same`, is not reliable until that is settled; this also bears on the numbers of the table above.
 
 ## 12. See Also
 

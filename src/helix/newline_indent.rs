@@ -101,6 +101,26 @@ fn first_word(text: &str) -> String {
         .collect()
 }
 
+/// The words a Rust item can start with
+const ITEM_KEYWORDS: &[&str] = &[
+    "async",
+    "const",
+    "enum",
+    "extern",
+    "fn",
+    "impl",
+    "macro_rules",
+    "mod",
+    "pub",
+    "static",
+    "struct",
+    "trait",
+    "type",
+    "union",
+    "unsafe",
+    "use",
+];
+
 /// The run of spaces and tabs at the start of `line`
 pub(crate) fn leading_whitespace(doc: &Rope, line: usize) -> String {
     doc.line(line)
@@ -275,13 +295,19 @@ impl NewlineIndent<'_> {
     /// Where `Tab` after text sends a cursor at char index `pos`: just after
     /// the closer of the innermost bracket pair around it or, with none, after
     /// the closing brace of the first block opened later on its line (outside
-    /// every bracket). `None` when the language has no rule or nothing closes.
+    /// every bracket). Outside every bracket, a cursor inside a first word that
+    /// starts no item goes to the end of that word. `None` when the
+    /// language has no rule or nothing closes.
     pub(crate) fn bracket_closer_after(&self, pos: usize) -> Option<usize> {
         let rules = self.language.newline.as_ref()?;
         let lexed = Lexed::new(self.doc, self.language, rules);
         let line = self.doc.char_to_line(pos);
         let col = pos - self.doc.line_to_char(line);
         let enclosed = Self::bracket_depth(&lexed, line, col) > 0;
+        // `hx` reads such a word as a node of its own, not as the start of the block.
+        if !enclosed && let Some(end) = self.plain_first_word_end(line, col) {
+            return Some(self.doc.line_to_char(line) + end);
+        }
         let split = lexed
             .brackets
             .partition_point(|b| (b.line, b.col) < (line, col));
@@ -314,6 +340,16 @@ impl NewlineIndent<'_> {
             }
         }
         None
+    }
+
+    /// The column past the first word of `line`, when `col` is inside that word
+    /// and the word starts no Rust item
+    fn plain_first_word_end(&self, line: usize, col: usize) -> Option<usize> {
+        let text = self.line_text(line);
+        let indent = text.chars().take_while(|ch| ch.is_whitespace()).count();
+        let word = first_word(&text);
+        let end = indent + word.chars().count();
+        (indent < col && col < end && !ITEM_KEYWORDS.contains(&word.as_str())).then_some(end)
     }
 
     /// `indent` minus one unit (as much of it as exists)

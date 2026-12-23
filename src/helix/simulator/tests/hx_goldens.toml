@@ -3337,3 +3337,1299 @@ language = "rs"
 keys = ["j", "fa", ";", "mim"]
 probe = "delete"
 expected = "fn f() {\n    // (() cd)\n}\n"
+
+[[case]]
+id = "grapheme_select_base_of_a_cluster"
+text = "e\u0301x\n"
+language = "rs"
+keys = ["%", "s e"]
+probe = "delete"
+expected = "x\n"
+
+[[case]]
+id = "grapheme_select_mark_of_a_cluster"
+text = "ae\u0301x\n"
+language = "rs"
+keys = ["%", "s \u0301"]
+probe = "selection"
+expected = "a@x\n"
+
+[[case]]
+id = "grapheme_select_half_of_crlf"
+text = "a\r\nb\r\n"
+language = "rs"
+keys = ["%", "s \\r"]
+probe = "selection"
+expected = "a@b@"
+
+[[case]]
+id = "grapheme_split_on_base_of_a_cluster"
+text = "ae\u0301x\n"
+language = "rs"
+keys = ["%", "S e"]
+probe = "selection"
+expected = "@"
+
+[[case]]
+id = "grapheme_split_on_half_of_crlf"
+text = "a\r\nb\r\n"
+language = "rs"
+keys = ["%", "S \\n", "r@"]
+probe = "none"
+expected = "@@@@"
+
+[[case]]
+id = "cluster_delete_combining_mark"
+text = "e\u0301x\n"
+language = "rs"
+keys = ["d"]
+probe = "none"
+expected = "x\n"
+
+[[case]]
+id = "cluster_delete_crlf"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "l", "d"]
+probe = "none"
+expected = "abcd\r\n"
+
+[[case]]
+id = "cluster_delete_zwj_emoji"
+text = "\U0001F469\u200D\U0001F4BBx\n"
+language = "rs"
+keys = ["d"]
+probe = "none"
+expected = "x\n"
+
+[[case]]
+id = "cluster_change_crlf"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "l", "c", "@", "Escape"]
+probe = "none"
+expected = "ab@cd\r\n"
+
+[[case]]
+id = "cluster_yank_crlf"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "l", "y", "p"]
+probe = "none"
+expected = "ab\r\n\r\ncd\r\n"
+
+[[case]]
+id = "cluster_yank_zwj_emoji"
+text = "\U0001F469\u200D\U0001F4BBx\n"
+language = "rs"
+keys = ["y", "p"]
+probe = "none"
+expected = "\U0001F469\u200D\U0001F4BB\U0001F469\u200D\U0001F4BBx\n"
+
+[[case]]
+id = "cluster_replace_crlf"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "l", "r@"]
+probe = "none"
+expected = "ab@cd\r\n"
+
+[[case]]
+id = "cluster_replace_keeps_the_later_cursor"
+text = "e\u0301a\ne\u0301b\n"
+language = "rs"
+keys = ["C", "rz"]
+probe = "selection"
+expected = "@a\n@b\n"
+
+[[case]]
+id = "cluster_paste_after_a_cluster"
+text = "e\u0301x\n"
+language = "rs"
+keys = ["l", "y", "h", "p"]
+probe = "none"
+expected = "e\u0301xx\n"
+
+[[case]]
+id = "crlf_word_two_00_w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["w"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_01_w_w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["w", "w"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_02_w_w_w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["w", "w", "w"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_03_e_e"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["e", "e"]
+probe = "selection"
+expected = "ab@cd\r\n"
+
+[[case]]
+id = "crlf_word_two_04_e_e_e"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["e", "e", "e"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_05_b"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["b"]
+probe = "selection"
+expected = "@b\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_06_W_W"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["W", "W"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_07_E_E"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["E", "E"]
+probe = "selection"
+expected = "ab@cd\r\n"
+
+[[case]]
+id = "crlf_word_two_08_2w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["2w"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_09_3w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["3w"]
+probe = "selection"
+expected = "ab\r\ncd\r\n@"
+
+[[case]]
+id = "crlf_word_two_10_3e"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["3e"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_11_v_w_w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["v", "w", "w", "r@"]
+probe = "none"
+expected = "@@@@@@"
+
+[[case]]
+id = "crlf_word_two_12_v_e_e"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["v", "e", "e"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_13_gl_w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "w"]
+probe = "selection"
+expected = "a@cd\r\n"
+
+[[case]]
+id = "crlf_word_two_14_gl_l_w"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "l", "w"]
+probe = "selection"
+expected = "ab\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_two_15_gl_e"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "e"]
+probe = "selection"
+expected = "ab@cd\r\n"
+
+[[case]]
+id = "crlf_word_two_16_j_b"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["j", "b"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_17_j_b_b"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["j", "b", "b"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_18_j_B"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["j", "B"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_19_j_gl_2b"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["j", "gl", "2b"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_20_v_j_b_b"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["v", "j", "b", "b"]
+probe = "selection"
+expected = "@b\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_two_21_gl_l_b"
+text = "ab\r\ncd\r\n"
+language = "rs"
+keys = ["gl", "l", "b"]
+probe = "selection"
+expected = "@\r\ncd\r\n"
+
+[[case]]
+id = "crlf_word_short_00_w"
+text = "a\r\nx\r\n"
+language = "rs"
+keys = ["w"]
+probe = "selection"
+expected = "@\r\nx\r\n"
+
+[[case]]
+id = "crlf_word_short_01_w_w"
+text = "a\r\nx\r\n"
+language = "rs"
+keys = ["w", "w"]
+probe = "selection"
+expected = "a\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_short_02_e_e"
+text = "a\r\nx\r\n"
+language = "rs"
+keys = ["e", "e"]
+probe = "selection"
+expected = "a\r\n@\r\n"
+
+[[case]]
+id = "crlf_word_short_03_j_b"
+text = "a\r\nx\r\n"
+language = "rs"
+keys = ["j", "b"]
+probe = "selection"
+expected = "@\r\nx\r\n"
+
+[[case]]
+id = "crlf_word_short_04_v_w"
+text = "a\r\nx\r\n"
+language = "rs"
+keys = ["v", "w"]
+probe = "selection"
+expected = "@\r\nx\r\n"
+
+[[case]]
+id = "crlf_word_blank_00_w_w_w"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["w", "w", "w"]
+probe = "selection"
+expected = "ab cd\r\n@\r\n  ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_01_e_e_e"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["e", "e", "e"]
+probe = "selection"
+expected = "ab cd@\r\n  ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_02_W_W_W"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["W", "W", "W"]
+probe = "selection"
+expected = "ab cd\r\n@\r\n  ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_03_4w"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["4w"]
+probe = "selection"
+expected = "ab cd\r\n\r\n@ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_04_ge_b_b_b"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["ge", "b", "b", "b"]
+probe = "selection"
+expected = "@cd\r\n\r\n  ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_05_ge_B_B"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["ge", "B", "B"]
+probe = "selection"
+expected = "ab @\r\n  ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_06_ge_3B"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["ge", "3B"]
+probe = "selection"
+expected = "@cd\r\n\r\n  ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_07_v_w_w_w_w"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["v", "w", "w", "w", "w"]
+probe = "selection"
+expected = "@ef.g\r\n"
+
+[[case]]
+id = "crlf_word_blank_08_ge_v_b_b_b"
+text = "ab cd\r\n\r\n  ef.g\r\n"
+language = "rs"
+keys = ["ge", "v", "b", "b", "b"]
+probe = "selection"
+expected = "@ ef.g\r\n"
+
+[[case]]
+id = "unterminated_paste_after_the_last_line"
+text = "ab\ncd"
+language = "rs"
+keys = ["x", "y", "j", "p"]
+probe = "none"
+expected = "ab\ncdab\n"
+
+[[case]]
+id = "unterminated_paste_after_the_last_line_selects_it"
+text = "ab\ncd"
+language = "rs"
+keys = ["x", "y", "j", "p"]
+probe = "selection"
+expected = "ab\ncd@"
+
+[[case]]
+id = "unterminated_paste_after_counted"
+text = "ab\ncd"
+language = "rs"
+keys = ["x", "y", "j", "2p"]
+probe = "none"
+expected = "ab\ncdab\nab\n"
+
+[[case]]
+id = "unterminated_paste_after_two_cursors"
+text = "ab\ncd"
+language = "rs"
+keys = ["x", "y", ";", "C", "p"]
+probe = "none"
+expected = "ab\nab\ncdab\n"
+
+[[case]]
+id = "unterminated_paste_after_the_changed_closer"
+text = "}\n"
+language = "rs"
+keys = ["j", "h", "c", "@", "Escape", "p"]
+probe = "none"
+expected = "}@\n"
+
+[[case]]
+id = "join_cursors_three_copies_delete"
+text = "ab\n  cd\n  ef\n"
+language = "rs"
+keys = ["3C", "J", "d"]
+probe = "none"
+expected = "bcdef"
+
+[[case]]
+id = "join_cursors_three_copies"
+text = "ab\n  cd\n  ef\n"
+language = "rs"
+keys = ["3C", "J"]
+probe = "selection"
+expected = "@b@cd@ef@"
+
+[[case]]
+id = "join_cursors_on_the_indent"
+text = "ab\n  cd\n  ef\n"
+language = "rs"
+keys = ["j", "C", "J"]
+probe = "selection"
+expected = "ab\n@ cd@ef"
+
+[[case]]
+id = "join_cursor_on_the_line_break"
+text = "ab\ncd\nef\n"
+language = "rs"
+keys = ["gl", "l", "C", "J"]
+probe = "selection"
+expected = "ab@cd@ef\n"
+
+[[case]]
+id = "join_cursors_on_the_first_line_column"
+text = "abc\n    def\n    ghi\nj\n"
+language = "rs"
+keys = ["l", "l", "2C", "J"]
+probe = "selection"
+expected = "ab@def@ghi j\n"
+
+[[case]]
+id = "join_cursors_crlf"
+text = "ab\r\n  cd\r\n  ef\r\n"
+language = "rs"
+keys = ["2C", "J"]
+probe = "selection"
+expected = "@b@cd@ef"
+
+[[case]]
+id = "join_cursor_on_the_crlf"
+text = "ab\r\ncd\r\nef\r\n"
+language = "rs"
+keys = ["gl", "l", "C", "J"]
+probe = "selection"
+expected = "ab@cd@ef\r\n"
+
+[[case]]
+id = "join_cursors_on_comment_tokens"
+text = "// a\n// b\n// c\nd\n"
+language = "rs"
+keys = ["2C", "J"]
+probe = "selection"
+expected = "@/ a@b@c d\n"
+
+[[case]]
+id = "join_space_over_blank_lines_keeps_cursors"
+text = "a\n\n\nb\n"
+language = "rs"
+keys = ["j", "C", "Alt-J"]
+probe = "selection"
+expected = "a\n@b\n"
+
+[[case]]
+id = "counted_goto_line_moves_in_select_mode"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["v", "2G"]
+probe = "delete"
+expected = "abc\nef\nghi\njkl\n"
+
+[[case]]
+id = "counted_goto_line_moves_a_selection_in_select_mode"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["v", "l", "3G"]
+probe = "delete"
+expected = "abc\ndef\nhi\njkl\n"
+
+[[case]]
+id = "counted_goto_file_start_extends_in_select_mode"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["v", "3gg"]
+probe = "delete"
+expected = "hi\njkl\n"
+
+[[case]]
+id = "counted_goto_file_start_extends_backward"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["j", "j", "j", "l", "v", "2gg"]
+probe = "delete"
+expected = "abc\nl\n"
+
+[[case]]
+id = "goto_file_start_extends_in_select_mode"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["j", "j", "l", "v", "gg"]
+probe = "delete"
+expected = "i\njkl\n"
+
+[[case]]
+id = "counted_goto_file_start_moves"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["3gg"]
+probe = "selection"
+expected = "abc\ndef\n@hi\njkl\n"
+
+[[case]]
+id = "counted_goto_file_start_past_the_end"
+text = "abc\ndef\nghi\njkl\n"
+language = "rs"
+keys = ["9gg"]
+probe = "selection"
+expected = "abc\ndef\nghi\n@kl\n"
+
+[[case]]
+id = "half_page_select_with_final_newline"
+text = "Zfn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}\n"
+language = "rs"
+keys = ["v", "Ctrl-d"]
+probe = "delete"
+expected = "fn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}\n"
+
+[[case]]
+id = "half_page_select_without_final_newline"
+text = "Zfn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}"
+language = "rs"
+keys = ["v", "Ctrl-d"]
+probe = "selection"
+expected = "@\n"
+
+[[case]]
+id = "half_page_select_from_line_two_with_final_newline"
+text = "Zfn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}\n"
+language = "rs"
+keys = ["v", "j", "Ctrl-d"]
+probe = "delete"
+expected = "   let sum = a + b;\n    sum\n}\n"
+
+[[case]]
+id = "half_page_select_from_line_two_without_final_newline"
+text = "Zfn add(a: i32, b: i32) -> i32 {\n    let sum = a + b;\n    sum\n}"
+language = "rs"
+keys = ["v", "j", "Ctrl-d"]
+probe = "selection"
+expected = "@\n"
+
+[[case]]
+id = "search_register_slash_pastes_pattern"
+text = "bar foo\n"
+language = "rs"
+keys = ["/ foo", "\"/P"]
+probe = "selection"
+expected = "bar @foo\n"
+
+[[case]]
+id = "search_register_yanked_text_drives_n"
+text = "ab cd ab cd\n"
+language = "rs"
+keys = ["w", "\"/y", "n"]
+probe = "selection"
+expected = "ab cd @cd\n"
+
+[[case]]
+id = "search_register_paren_yank_and_paste"
+text = "(x\n"
+language = "rs"
+keys = ["\"/y", "\"/p"]
+probe = "selection"
+expected = "(@x\n"
+
+[[case]]
+id = "search_register_select_regex_sets_it"
+text = "foo x foo y foo\n"
+language = "rs"
+keys = ["x", "s foo", ",", "n"]
+probe = "selection"
+expected = "foo x @ y foo\n"
+
+[[case]]
+id = "search_register_split_sets_it"
+text = "a,b c,d\n"
+language = "rs"
+keys = ["x", "S ,", ",", "n"]
+probe = "selection"
+expected = "a@b c,d\n"
+
+[[case]]
+id = "search_register_keep_sets_it"
+text = "ab cd ab\n"
+language = "rs"
+keys = ["x", "s ab|cd", "K cd", "gg", "n"]
+probe = "selection"
+expected = "ab @ ab\n"
+
+[[case]]
+id = "search_register_remove_sets_it"
+text = "ab cd ab\n"
+language = "rs"
+keys = ["x", "s ab|cd", "Alt-K cd", "gg", "n"]
+probe = "selection"
+expected = "ab @ ab\n"
+
+[[case]]
+id = "search_register_star_pastes_escaped"
+text = "a.b x\n"
+language = "rs"
+keys = ["v", "l", "l", "*", "Escape", "\"/P"]
+probe = "selection"
+expected = "@a.b x\n"
+
+[[case]]
+id = "rotate_primary_forward"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", ")", ","]
+probe = "selection"
+expected = "a1 @2 a3\n"
+
+[[case]]
+id = "rotate_primary_backward"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", "(", ","]
+probe = "selection"
+expected = "a1 a2 @3\n"
+
+[[case]]
+id = "rotate_primary_forward_counted"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", "2)", ","]
+probe = "selection"
+expected = "a1 a2 @3\n"
+
+[[case]]
+id = "rotate_primary_backward_counted"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", "2(", ","]
+probe = "selection"
+expected = "a1 @2 a3\n"
+
+[[case]]
+id = "goto_modification_after_insert"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "i", "XY", "Escape", "gg", "g."]
+probe = "selection"
+expected = "abc\nXY@ef\nghi\n"
+
+[[case]]
+id = "goto_modification_after_append"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "a", "XY", "Escape", "gg", "g."]
+probe = "selection"
+expected = "abc\ndXY@f\nghi\n"
+
+[[case]]
+id = "goto_modification_after_open"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["o", "XY", "Escape", "gg", "g."]
+probe = "selection"
+expected = "abc\nXY@def\nghi\n"
+
+[[case]]
+id = "goto_modification_after_change"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "x", "c", "XY", "Escape", "gg", "g."]
+probe = "selection"
+expected = "abc\nXY\n@hi\n"
+
+[[case]]
+id = "goto_modification_after_delete"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "l", "d", "gg", "g."]
+probe = "selection"
+expected = "abc\nd@\nghi\n"
+
+[[case]]
+id = "goto_modification_after_paste"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["y", "j", "p", "gg", "g."]
+probe = "selection"
+expected = "abc\nda@f\nghi\n"
+
+[[case]]
+id = "goto_modification_after_undo"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "i", "X", "Escape", "j", "i", "Y", "Escape", "u", "gg", "g."]
+probe = "selection"
+expected = "abc\nX@ef\nghi\n"
+
+[[case]]
+id = "goto_modification_after_redo"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "i", "X", "Escape", "u", "U", "gg", "g."]
+probe = "selection"
+expected = "abc\nX@ef\nghi\n"
+
+[[case]]
+id = "goto_modification_without_history"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "l", "g."]
+probe = "selection"
+expected = "abc\nd@f\nghi\n"
+
+[[case]]
+id = "goto_modification_after_undoing_everything"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "d", "u", "gg", "g."]
+probe = "selection"
+expected = "@bc\ndef\nghi\n"
+
+[[case]]
+id = "goto_modification_extends_in_select_mode"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "j", "d", "gg", "v", "g."]
+probe = "selection"
+expected = "@i\n"
+
+[[case]]
+id = "goto_modification_with_many_cursors"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", ")", "d", "gg", "g."]
+probe = "selection"
+expected = "1 @ 3\n"
+
+[[case]]
+id = "goto_modification_after_backspaced_insert"
+text = "abc\ndef\nghi\n"
+language = "rs"
+keys = ["j", "d", "j", "i", "X", "Backspace", "Escape", "gg", "g."]
+probe = "selection"
+expected = "abc\n@f\nghi\n"
+
+[[case]]
+id = "object_any_inside_pipe"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["fo", "mi|"]
+probe = "selection"
+expected = "x |@| y\n"
+
+[[case]]
+id = "object_any_around_pipe"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["fo", "ma|"]
+probe = "selection"
+expected = "x @ y\n"
+
+[[case]]
+id = "object_any_inside_underscore"
+text = "x _bold_ y\n"
+language = "rs"
+keys = ["fo", "mi_"]
+probe = "selection"
+expected = "x _@_ y\n"
+
+[[case]]
+id = "object_any_around_star"
+text = "x *bold* y\n"
+language = "rs"
+keys = ["fo", "ma*"]
+probe = "selection"
+expected = "x @ y\n"
+
+[[case]]
+id = "object_any_second_pair"
+text = "|a |b| c|\n"
+language = "rs"
+keys = ["fb", "2mi|"]
+probe = "selection"
+expected = "|@|\n"
+
+[[case]]
+id = "object_any_space"
+text = "one two three\n"
+language = "rs"
+keys = ["fw", "mi "]
+probe = "selection"
+expected = "one @ three\n"
+
+[[case]]
+id = "object_any_non_ascii_symbol"
+text = "a §bold§ z\n"
+language = "rs"
+keys = ["fo", "ma§"]
+probe = "selection"
+expected = "a @ z\n"
+
+[[case]]
+id = "object_any_non_ascii_letter"
+text = "é bold é z\n"
+language = "rs"
+keys = ["fo", "mié"]
+probe = "selection"
+expected = "é@é z\n"
+
+[[case]]
+id = "object_any_non_ascii_brackets"
+text = "a 「bold」 z\n"
+language = "rs"
+keys = ["fo", "mi「"]
+probe = "selection"
+expected = "a 「@」 z\n"
+
+[[case]]
+id = "object_any_non_ascii_closer"
+text = "a «bold» z\n"
+language = "rs"
+keys = ["fo", "ma»"]
+probe = "selection"
+expected = "a @ z\n"
+
+[[case]]
+id = "object_any_punctuation_over_lines"
+text = "#a\nb#\n"
+language = "rs"
+keys = ["j", "mi#"]
+probe = "selection"
+expected = "#@#\n"
+
+[[case]]
+id = "object_any_cursor_on_the_character"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["f|", "mi|"]
+probe = "selection"
+expected = "@bo ld| y\n"
+
+[[case]]
+id = "object_any_without_a_pair"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["fo", "mi!"]
+probe = "selection"
+expected = "@ ld| y\n"
+
+[[case]]
+id = "object_any_one_side_only"
+text = "a |bold y\n"
+language = "rs"
+keys = ["fo", "ma|"]
+probe = "selection"
+expected = "@ld y\n"
+
+[[case]]
+id = "object_alphanumeric_without_object"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["fo", "miz"]
+probe = "selection"
+expected = "@ ld| y\n"
+
+[[case]]
+id = "object_digit_without_object"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["fo", "ma3"]
+probe = "selection"
+expected = "@ ld| y\n"
+
+[[case]]
+id = "object_any_backward_range"
+text = "x |bo ld| y\n"
+language = "rs"
+keys = ["fo", "v", "h", "Alt-;", "mi|"]
+probe = "selection"
+expected = "@o ld| y\n"
+
+[[case]]
+id = "object_any_many_cursors"
+text = "|ab| |cd|\n"
+language = "rs"
+keys = ["%", "s [bc]", "mi|"]
+probe = "delete"
+expected = "|| ||\n"
+
+[[case]]
+id = "object_match_delete_nearest"
+text = "a (b [c] d) e\n"
+language = "rs"
+keys = ["fc", ";", "mdm"]
+probe = "delete"
+expected = "a (b  d) e\n"
+
+[[case]]
+id = "object_match_replace_nearest"
+text = "a (b [c] d) e\n"
+language = "rs"
+keys = ["fc", ";", "mrm{"]
+probe = "delete"
+expected = "a (b {} d) e\n"
+
+[[case]]
+id = "object_match_inside_nearest"
+text = "a (b [c] d) e\n"
+language = "rs"
+keys = ["fd", ";", "mim"]
+probe = "selection"
+expected = "a (@) e\n"
+
+[[case]]
+id = "object_match_around_nearest"
+text = "a (b [c] d) e\n"
+language = "rs"
+keys = ["fc", ";", "mam"]
+probe = "selection"
+expected = "a (b @ d) e\n"
+
+[[case]]
+id = "angle_skips_a_thin_arrow"
+text = "fn f() {\n    let a: Box<dyn Fn(u8) -> u8> = b;\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let a: Box<dyn Fn(u8) -> u8 = b;\n}\n"
+
+[[case]]
+id = "angle_skips_a_fat_arrow"
+text = "fn f() {\n    match x { y if y<z => y }\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    match x { y if y<z => y \n}\n"
+
+[[case]]
+id = "angle_stops_at_a_semicolon"
+text = "fn f() {\n    let x = a<b;\n    let y = c> d;\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let x = a<b;\n    let y = c> d;\n\n"
+
+[[case]]
+id = "angle_stops_at_an_opening_brace"
+text = "fn f() {\n    f(a<b, { c> 1 });\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b, { c> 1 };\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_closing_brace"
+text = "fn f() {\n    let x = { y<z } > d;\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let x = { y<z  > d;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_pipe"
+text = "fn f() {\n    f(a<b || c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b || c, d> e;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_caret"
+text = "fn f() {\n    f(a<b ^ c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b ^ c, d> e;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_slash"
+text = "fn f() {\n    f(a<b / c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b / c, d> e;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_percent"
+text = "fn f() {\n    f(a<b % c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b % c, d> e;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_dot"
+text = "fn f() {\n    f(a<b.c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b.c, d> e;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_minus"
+text = "fn f() {\n    f(a<b - c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b - c, d> e;\n}\n"
+
+[[case]]
+id = "angle_stops_at_equals"
+text = "fn f() {\n    f(a<b, c == d, e> g);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b, c == d, e> g;\n}\n"
+
+[[case]]
+id = "angle_stops_at_not_equals"
+text = "fn f() {\n    f(a<b, c != d, e> g);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b, c != d, e> g;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_logical_and"
+text = "fn f() {\n    f(a<b && c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b && c, d> e;\n}\n"
+
+[[case]]
+id = "angle_keeps_a_double_reference"
+text = "fn f() {\n    let x: Foo<&&u8> = y;\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let x: Foo<&&u8 = y;\n}\n"
+
+[[case]]
+id = "angle_keeps_an_associated_type"
+text = "fn f() {\n    let x: Box<dyn Iterator<Item=u8>> = y;\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let x: Box<dyn Iterator<Item=u8> = y;\n}\n"
+
+[[case]]
+id = "angle_keeps_an_array_length"
+text = "fn f() {\n    let v: Foo<[u8; 4]> = x;\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let v: Foo<[u8; 4] = x;\n}\n"
+
+[[case]]
+id = "angle_does_not_cross_parentheses"
+text = "fn f() {\n    f((a<b), (c> d));\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f((a<b, (c> d));\n}\n"
+
+[[case]]
+id = "angle_does_not_close_deeper"
+text = "fn f() {\n    f(a<(b> c));\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<(b> c);\n}\n"
+
+[[case]]
+id = "angle_qualified_path_closes"
+text = "fn f() {\n    let x = <T as Tr>::f();\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    let x = <T as Tr::f();\n}\n"
+
+[[case]]
+id = "angle_is_not_closed_before_a_word"
+text = "fn f() {\n    f(a<b, c>d);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b, c>d;\n}\n"
+
+[[case]]
+id = "angle_is_not_closed_before_equals"
+text = "fn f() {\n    f(a<b, c>=d);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b, c>=d;\n}\n"
+
+[[case]]
+id = "angle_rejected_drops_the_outer_one"
+text = "fn f() {\n    f(a<b<c>d, e> g);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<b<c>d, e> g;\n}\n"
+
+[[case]]
+id = "angle_is_not_less_or_equal"
+text = "fn f() {\n    f(b<=c, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(b<=c, d> e;\n}\n"
+
+[[case]]
+id = "angle_is_not_a_shift"
+text = "fn f() {\n    f(a<<b>::c> d);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a<<b>::c> d;\n}\n"
+
+[[case]]
+id = "angle_stops_at_a_spaced_operator"
+text = "fn f() {\n    f(x<y, a < b, d> e);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(x<y, a < b, d> e;\n}\n"
+
+[[case]]
+id = "angle_list_over_lines"
+text = "fn f(x: Vec<\n    u8,\n>) {}\n"
+language = "rs"
+keys = ["f<", ";", "mm"]
+probe = "delete"
+expected = "fn f(x: Vec<\n    u8,\n) {}\n"
+
+[[case]]
+id = "match_index_name_in_markdown"
+text = "x[1]\n"
+language = "md"
+keys = ["mm"]
+probe = "delete"
+expected = "[1]\n"
+
+[[case]]
+id = "closest_inside_keeps_a_backward_range"
+text = "(abc) d\n"
+language = "rs"
+keys = ["fc", "Alt-;", "mim", ";"]
+probe = "delete"
+expected = "(bc) d\n"
+
+[[case]]
+id = "closest_around_keeps_a_backward_range"
+text = "(abc) d\n"
+language = "rs"
+keys = ["fc", "Alt-;", "mam", ";"]
+probe = "delete"
+expected = "abc) d\n"
+
+[[case]]
+id = "closest_ignores_a_python_string"
+text = "f(\")\", a)\n"
+language = "py"
+keys = ["fa", ";", "mim"]
+probe = "delete"
+expected = "f()\n"
+
+[[case]]
+id = "angle_unqualified_needs_a_path"
+text = "fn f() {\n    f(a <b, c> d);\n}\n"
+language = "rs"
+keys = ["j", "f<", ";", "mm"]
+probe = "delete"
+expected = "fn f() {\n    f(a <b, c> d;\n}\n"
+
+[[case]]
+id = "quote_does_not_pair_over_lines"
+text = "fn f() {\n    /* it's\n    'b' */\n}\n"
+language = "rs"
+keys = ["j", "j", "fb", ";", "mam"]
+probe = "delete"
+expected = "fn f() {\n    /* it's\n     */\n}\n"
+
+[[case]]
+id = "rotate_primary_backward_by_the_number_of_selections"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", "3(", ","]
+probe = "selection"
+expected = "@1 a2 a3\n"
+
+[[case]]
+id = "rotate_primary_backward_past_the_number_of_selections"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", "4(", ","]
+probe = "selection"
+expected = "@1 a2 a3\n"
+
+[[case]]
+id = "rotate_primary_backward_far_past_from_the_last"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", ")", ")", "9(", ","]
+probe = "selection"
+expected = "a1 a2 @3\n"
+
+[[case]]
+id = "rotate_primary_forward_past_the_number_of_selections"
+text = "a1 a2 a3\n"
+language = "rs"
+keys = ["%", "s a", "4)", ","]
+probe = "selection"
+expected = "a1 @2 a3\n"
+
+[[case]]
+id = "scenario_rotate_forward"
+text = "let sum = item + item + item + item + item + 1;\n"
+language = "rs"
+keys = ["%", "s item", "2)", ","]
+probe = "selection"
+expected = "let sum = item + item + @ + item + item + 1;\n"
+
+[[case]]
+id = "scenario_rotate_backward"
+text = "let sum = item + item + item + item + item + 1;\n"
+language = "rs"
+keys = ["%", "s item", "2(", ","]
+probe = "selection"
+expected = "let sum = item + item + item + @ + item + 1;\n"
+
+[[case]]
+id = "scenario_goto_modification"
+text = "fn main() {\n    let total = TODO;\n    println!(\"{total}\");\n}\nconst LIMIT: u32 = 100;\n"
+language = "rs"
+keys = ["j", "fT", "miw", "d", "ge", "g."]
+probe = "selection"
+expected = "fn main() {\n    let total = @\n    println!(\"{total}\");\n}\nconst LIMIT: u32 = 100;\n"

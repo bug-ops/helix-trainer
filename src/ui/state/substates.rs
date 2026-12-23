@@ -185,9 +185,6 @@ pub struct ProgressState {
     /// Commands used today (for exploration quests)
     pub commands_used_today: HashSet<NormalizedCommand>,
 
-    /// Practice time not yet credited to time quests (always under one minute)
-    pub time_remainder: std::time::Duration,
-
     /// Session start time
     pub session_start_time: Instant,
 
@@ -269,7 +266,6 @@ impl ProgressState {
             storage,
             quest_registry: QuestRegistrySlot::default(),
             commands_used_today: HashSet::new(),
-            time_remainder: std::time::Duration::ZERO,
             session_start_time: monotonic.now(),
             last_save_time: None,
             sound_manager,
@@ -416,12 +412,24 @@ impl ProgressState {
         self.last_save_time = None;
     }
 
-    /// Synchronously write the profile to disk, bypassing off-thread dispatch.
-    fn save_sync(&mut self) -> Result<(), crate::config::json_store::StorageError> {
-        if !self.persistence.is_writable() {
-            return Ok(());
+    /// Snapshot everything a save persists: the profile with the tracker's current FSRS data,
+    /// and the review events recorded since the last snapshot.
+    fn snapshot(&mut self) -> SaveRequest {
+        self.profile
+            .set_performance_data(self.performance_tracker.stats_clone());
+        SaveRequest {
+            storage: self.storage.clone(),
+            profile: self.profile.clone(),
+            reviews: self.performance_tracker.take_pending_reviews(),
         }
-        self.storage.save(&self.profile)?;
+    }
+
+    /// Synchronously write a snapshot to disk, bypassing off-thread dispatch.
+    fn save_sync(
+        &mut self,
+        request: &SaveRequest,
+    ) -> Result<(), crate::config::json_store::StorageError> {
+        request.write()?;
         self.mark_saved();
         Ok(())
     }
@@ -464,16 +472,10 @@ impl ProgressState {
             tracing::debug!(state = ?self.persistence, "Profile save skipped: profile is not saveable");
             return Ok(());
         }
-        self.profile
-            .set_performance_data(self.performance_tracker.stats_clone());
+        let request = self.snapshot();
 
         let Some(tx) = &self.save_tx else {
-            return self.save_sync();
-        };
-
-        let request = SaveRequest {
-            storage: self.storage.clone(),
-            profile: self.profile.clone(),
+            return self.save_sync(&request);
         };
 
         match tx.try_send(request) {
@@ -487,7 +489,7 @@ impl ProgressState {
                 self.mark_saved();
                 Ok(())
             }
-            Err(mpsc::error::TrySendError::Full(_)) => {
+            Err(mpsc::error::TrySendError::Full(request)) => {
                 // The writer is pathologically behind, with up to
                 // `PROFILE_SAVE_QUEUE_CAPACITY` older snapshots still
                 // queued ahead of this one. Writing inline here (as the
@@ -500,13 +502,15 @@ impl ProgressState {
                 // last regardless of debounce/queue state, so this data
                 // isn't lost — only deferred to the next save that
                 // successfully enqueues.
+                self.performance_tracker
+                    .restore_pending_reviews(request.reviews);
                 self.mark_unsaved();
                 Ok(())
             }
-            Err(mpsc::error::TrySendError::Closed(_)) => {
+            Err(mpsc::error::TrySendError::Closed(request)) => {
                 // The writer task is gone: fall back to a synchronous
                 // write rather than silently losing this save.
-                self.save_sync()
+                self.save_sync(&request)
             }
         }
     }
@@ -544,12 +548,7 @@ impl ProgressState {
         if !self.persistence.is_writable() {
             return None;
         }
-        self.profile
-            .set_performance_data(self.performance_tracker.stats_clone());
-        Some(SaveRequest {
-            storage: self.storage.clone(),
-            profile: self.profile.clone(),
-        })
+        Some(self.snapshot())
     }
 }
 
@@ -874,6 +873,65 @@ mod tests {
             persisted.performance_data(),
             &progress.performance_tracker.stats_clone()
         ));
+    }
+
+    fn progress_with_one_attempt(profile_path: &std::path::Path) -> ProgressState {
+        let mut progress = ProgressState::new(
+            crate::gamification::UserProfile::new(),
+            crate::learning::PerformanceTracker::new(),
+            crate::gamification::ProfileStorage::with_path(profile_path),
+        );
+        progress.performance_tracker.record_attempt(
+            &cid("x"),
+            std::time::Duration::from_millis(500),
+            AttemptOutcome::Succeeded,
+            std::time::Duration::from_millis(500),
+        );
+        progress
+    }
+
+    /// #638 SC-002: a profile that is not saveable writes no review log either.
+    #[test]
+    fn test_review_log_is_written_only_for_a_saveable_profile() {
+        let temp_dir = tempfile::TempDir::new().unwrap();
+        let profile_path = temp_dir.path().join("profile.json");
+        let log_path = temp_dir.path().join("review_log.jsonl");
+        let mut progress = progress_with_one_attempt(&profile_path);
+
+        progress.begin_profile_load();
+        progress.save_immediate().unwrap();
+        assert!(progress.prepare_final_save_request().is_none());
+        assert!(!log_path.exists());
+
+        let mut progress = progress_with_one_attempt(&profile_path).loaded();
+        progress.save_immediate().unwrap();
+        progress.save_immediate().unwrap();
+        let log = std::fs::read_to_string(&log_path).unwrap();
+        assert_eq!(log.lines().count(), 1, "an event is written once: {log}");
+    }
+
+    /// #638: a save skipped on a full queue keeps its events for the next one.
+    #[tokio::test]
+    async fn test_skipped_save_keeps_its_review_events() {
+        let temp_dir = tempfile::TempDir::new().unwrap();
+        let mut progress =
+            progress_with_one_attempt(&temp_dir.path().join("profile.json")).loaded();
+        let (save_tx, mut save_rx) = mpsc::channel::<SaveRequest>(1);
+        progress.set_save_channel(save_tx);
+
+        progress.save_immediate().unwrap();
+        progress.performance_tracker.record_attempt(
+            &cid("y"),
+            std::time::Duration::from_millis(500),
+            AttemptOutcome::Succeeded,
+            std::time::Duration::from_millis(500),
+        );
+        progress.save_immediate().unwrap();
+
+        assert_eq!(save_rx.try_recv().unwrap().reviews.len(), 1);
+        let next = progress.prepare_final_save_request().unwrap();
+        assert_eq!(next.reviews.len(), 1);
+        assert_eq!(next.reviews[0].command(), &cid("y"));
     }
 
     #[test]

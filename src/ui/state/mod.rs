@@ -29,6 +29,7 @@ use crate::time::{Clock, MonotonicClock};
 use crate::ui::layout::{
     achievement_list_rows, clamp_achievement_scroll, clamp_menu_view, menu_list_rows,
 };
+use crate::ui::notification::{Notification, NotificationType};
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -661,7 +662,9 @@ fn apply_outcome(state: &mut AppState, outcome: HandlerOutcome) {
 ///
 /// # Errors
 ///
-/// Returns `UserError` if state validation fails (e.g., invalid scenario)
+/// Returns `UserError` if state validation fails (e.g., invalid scenario) or a command is
+/// rejected. A notification for the player is already queued, except for
+/// [`UserError::WrongScreen`], which is a stale-timer race and not a fault.
 ///
 /// # Examples
 ///
@@ -683,11 +686,24 @@ pub fn update(
     effects: &mut Vec<Effect>,
 ) -> Result<(), UserError> {
     let result = dispatch(state, msg);
+    if let Err(error) = &result {
+        notify_error(state, error);
+    }
     // Every path that can change the list contents or the window funnels through here
     state.normalize_view();
     // Delivered on the error path too: effects pushed before a failing step must not be lost
     effects.append(&mut state.ui.effects);
     result
+}
+
+/// Queue the player-facing notification of a failed update.
+fn notify_error(state: &mut AppState, error: &UserError) {
+    if !matches!(error, UserError::WrongScreen) {
+        state
+            .ui
+            .notifications
+            .push(Notification::new(NotificationType::Error(error.kind())));
+    }
 }
 
 /// Handle `msg` without draining the effect queue, for handlers that dispatch follow-up messages
@@ -1033,3 +1049,52 @@ pub(crate) fn dispatch(state: &mut AppState, msg: Message) -> Result<(), UserErr
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod notify_error_tests {
+    use super::*;
+    use crate::config::json_store::{Document, StorageError};
+    use crate::testing::empty_test_app_state;
+
+    /// #466: a recoverable error becomes a notification and never stops the session.
+    #[test]
+    fn recoverable_error_is_shown_and_the_session_continues() {
+        let mut state = empty_test_app_state();
+
+        notify_error(&mut state, &UserError::operation_failed());
+
+        assert!(state.ui.running);
+        assert_eq!(state.ui.notifications.count(), 1);
+    }
+
+    /// FR-094: the notification of a storage error stays free of paths and OS messages.
+    #[test]
+    fn storage_error_is_shown_sanitized() {
+        let mut state = empty_test_app_state();
+        let error = UserError::from(StorageError::Corrupt {
+            doc: Document::Profile,
+            path: "/secret/dir/profile.json".into(),
+            source: serde_json::from_str::<u8>("x").unwrap_err(),
+        });
+
+        notify_error(&mut state, &error);
+
+        let shown: Vec<String> = state
+            .ui
+            .notifications
+            .visible()
+            .map(Notification::message)
+            .collect();
+        assert_eq!(shown.len(), 1);
+        assert!(!shown[0].contains("/secret"), "{shown:?}");
+    }
+
+    #[test]
+    fn wrong_screen_is_not_shown() {
+        let mut state = empty_test_app_state();
+
+        notify_error(&mut state, &UserError::WrongScreen);
+
+        assert_eq!(state.ui.notifications.count(), 0);
+    }
+}

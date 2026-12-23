@@ -1,0 +1,309 @@
+# View scrolling
+# 'zj' / 'zk' scroll the view by one line on a fixed logical view of 24 lines.
+# The cursor moves only when the view leaves it behind the 5-line scrolloff
+# band, to column 0 of the band's edge line.
+
+[[scenarios]]
+id = "view_scroll_down_001"
+name = "Scroll the view down one line"
+description = "Use 'zj' to scroll the view down and let the cursor follow to the top margin"
+
+hints = [
+    "'z' starts a view command and 'j' points down, as in movement",
+    "'zj' scrolls the view; a cursor left above the 5-line margin is pushed to it, at column 0",
+]
+
+[scenarios.setup]
+file_content = """line 01
+line 02
+line 03
+line 04
+line 05
+line 06
+line 07
+line 08
+line 09
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20
+line 21
+line 22
+line 23
+line 24
+line 25
+line 26
+line 27
+line 28
+line 29
+line 30
+line 31
+line 32
+line 33
+line 34
+line 35
+line 36
+line 37
+line 38
+line 39
+line 40
+line 41
+line 42
+line 43
+line 44
+line 45
+line 46
+line 47
+line 48
+line 49
+line 50
+line 51
+line 52
+line 53
+line 54
+line 55
+line 56
+line 57
+line 58
+line 59
+line 60"""
+cursor_position = [0, 5]
+
+[scenarios.target]
+file_content = """line 01
+line 02
+line 03
+line 04
+line 05
+line 06
+line 07
+line 08
+line 09
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20
+line 21
+line 22
+line 23
+line 24
+line 25
+line 26
+line 27
+line 28
+line 29
+line 30
+line 31
+line 32
+line 33
+line 34
+line 35
+line 36
+line 37
+line 38
+line 39
+line 40
+line 41
+line 42
+line 43
+line 44
+line 45
+line 46
+line 47
+line 48
+line 49
+line 50
+line 51
+line 52
+line 53
+line 54
+line 55
+line 56
+line 57
+line 58
+line 59
+line 60"""
+cursor_position = [6, 0]
+
+[scenarios.solution]
+commands = ["zj"]
+description = "'zj' scrolls one line, which pushes the cursor from line 1 to the first line inside the margin"
+
+[scenarios.scoring]
+optimal_count = 1
+max_points = 100
+tolerance = 0
+
+[scenarios.metadata]
+category = "movement"
+difficulty = "intermediate"
+tags = ["view", "viewport", "scroll"]
+commands_taught = ["zj"]
+completion = "after_taught_commands"
+
+[[scenarios]]
+id = "view_scroll_up_001"
+name = "Scroll the view up one line"
+description = "Move down with '40j', then use 'zk' to scroll the view up and pull the cursor along"
+
+hints = [
+    "A counted 'j' goes far down and takes the view along, leaving the cursor at the bottom margin",
+    "'z' starts a view command and 'k' points up, as in movement",
+    "'zk' scrolls the view; a cursor left below the 5-line margin is pushed to it, at column 0",
+]
+
+[scenarios.setup]
+file_content = """line 01
+line 02
+line 03
+line 04
+line 05
+line 06
+line 07
+line 08
+line 09
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20
+line 21
+line 22
+line 23
+line 24
+line 25
+line 26
+line 27
+line 28
+line 29
+line 30
+line 31
+line 32
+line 33
+line 34
+line 35
+line 36
+line 37
+line 38
+line 39
+line 40
+line 41
+line 42
+line 43
+line 44
+line 45
+line 46
+line 47
+line 48
+line 49
+line 50
+line 51
+line 52
+line 53
+line 54
+line 55
+line 56
+line 57
+line 58
+line 59
+line 60"""
+cursor_position = [0, 5]
+
+[scenarios.target]
+file_content = """line 01
+line 02
+line 03
+line 04
+line 05
+line 06
+line 07
+line 08
+line 09
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20
+line 21
+line 22
+line 23
+line 24
+line 25
+line 26
+line 27
+line 28
+line 29
+line 30
+line 31
+line 32
+line 33
+line 34
+line 35
+line 36
+line 37
+line 38
+line 39
+line 40
+line 41
+line 42
+line 43
+line 44
+line 45
+line 46
+line 47
+line 48
+line 49
+line 50
+line 51
+line 52
+line 53
+line 54
+line 55
+line 56
+line 57
+line 58
+line 59
+line 60"""
+cursor_position = [39, 0]
+
+[scenarios.solution]
+commands = ["40j", "zk"]
+description = "'40j' scrolls the view so that the cursor sits at its bottom margin; 'zk' then scrolls one line up and pushes the cursor to line 40, column 0"
+
+[scenarios.scoring]
+optimal_count = 2
+max_points = 100
+tolerance = 0
+
+[scenarios.metadata]
+category = "movement"
+difficulty = "intermediate"
+tags = ["view", "viewport", "scroll"]
+commands_taught = ["zk"]
+completion = "after_taught_commands"

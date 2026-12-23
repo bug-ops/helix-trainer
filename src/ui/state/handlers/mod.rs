@@ -31,9 +31,7 @@ pub(super) use profile::{
     handle_scroll_achievements, handle_show_achievements, handle_show_profile,
     handle_show_statistics,
 };
-pub(super) use quests::{
-    apply_quest_event, format_quest_description, handle_update_quest_progress,
-};
+pub(super) use quests::{apply_quest_event, handle_update_quest_progress};
 pub(super) use review::{
     handle_abandon_review_session, handle_complete_review_command, handle_start_review_session,
 };

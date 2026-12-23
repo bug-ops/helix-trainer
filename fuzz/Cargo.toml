@@ -8,7 +8,8 @@ publish = false
 cargo-fuzz = true
 
 [dependencies]
-helix-trainer = { path = "..", default-features = false }
+crossterm = "0.29"
+helix-trainer = { path = "..", default-features = false, features = ["test-util"] }
 libfuzzer-sys = "0.4.13"
 tempfile = "3"
 
@@ -32,6 +33,13 @@ bench = false
 [[bin]]
 name = "profile_load"
 path = "fuzz_targets/profile_load.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "app_keys"
+path = "fuzz_targets/app_keys.rs"
 test = false
 doc = false
 bench = false

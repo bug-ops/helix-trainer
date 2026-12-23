@@ -3,6 +3,7 @@
 use super::helpers::find_surrounding_brackets;
 use crate::game::PlayableScenario;
 use crate::helix::{Pos, SelectionBounds};
+use helix_core::unicode::segmentation::UnicodeSegmentation;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
@@ -10,6 +11,20 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph},
 };
+use std::ops::Range;
+
+/// The grapheme clusters of `line`, each with the char columns it covers.
+///
+/// A styled span has to hold a whole cluster: ratatui draws nothing for a combining mark that
+/// is a span of its own. Control characters stay their own clusters, so the columns after a tab
+/// keep matching the document's.
+pub(super) fn clusters(line: &str) -> impl Iterator<Item = (Range<usize>, &str)> {
+    line.graphemes(true).scan(0, |col, cluster| {
+        let start = *col;
+        *col += cluster.chars().count();
+        Some((start..*col, cluster))
+    })
+}
 
 /// Type of preview highlight
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,19 +113,14 @@ fn render_line_with_multi_cursor(
     preview_color: Color,
 ) -> Line<'static> {
     let mut spans = Vec::new();
-    let line_chars: Vec<char> = line_text.chars().collect();
-    let mut byte_pos = 0;
 
-    for (col, ch) in line_chars.iter().enumerate() {
-        let char_len = ch.len_utf8();
-        let char_str = &line_text[byte_pos..byte_pos + char_len];
-
-        // Check if any cursor is at this position
-        let cursor_at_pos = cursors.iter().find(|c| c.pos.col() == col);
+    for (cols, cluster) in clusters(line_text) {
+        // A cursor on any char of the cluster styles all of it
+        let cursor_at_pos = cursors.iter().find(|c| cols.contains(&c.pos.col()));
 
         let style = cursor_at_pos.map_or_else(
             || {
-                if preview_positions.contains(&col) {
+                if preview_positions.iter().any(|col| cols.contains(col)) {
                     Style::default()
                         .bg(preview_color)
                         .fg(Color::Black)
@@ -122,12 +132,12 @@ fn render_line_with_multi_cursor(
             CursorInfo::style,
         );
 
-        spans.push(Span::styled(char_str.to_string(), style));
-        byte_pos += char_len;
+        spans.push(Span::styled(cluster.to_string(), style));
     }
 
     // Cursors at end of line
-    for cursor in cursors.iter().filter(|c| c.pos.col() >= line_chars.len()) {
+    let line_len = line_text.chars().count();
+    for cursor in cursors.iter().filter(|c| c.pos.col() >= line_len) {
         spans.push(Span::styled("\u{2588}".to_string(), cursor.style()));
     }
 
@@ -167,25 +177,18 @@ fn render_line_with_multi_selection(
         }
     }
 
-    // Render character by character
-    let mut spans = Vec::new();
-    let mut byte_pos = 0;
-
-    for (col, ch) in line_text.chars().enumerate() {
-        let char_len = ch.len_utf8();
-        let char_str = &line_text[byte_pos..byte_pos + char_len];
-
-        let style = if highlighted_cols.contains(&col) {
-            Style::default()
-                .bg(super::SELECTION_BG_COLOR)
-                .fg(Color::White)
-        } else {
-            Style::default().fg(line_color)
-        };
-
-        spans.push(Span::styled(char_str.to_string(), style));
-        byte_pos += char_len;
-    }
+    let spans: Vec<Span<'static>> = clusters(line_text)
+        .map(|(mut cols, cluster)| {
+            let style = if cols.any(|col| highlighted_cols.contains(&col)) {
+                Style::default()
+                    .bg(super::SELECTION_BG_COLOR)
+                    .fg(Color::White)
+            } else {
+                Style::default().fg(line_color)
+            };
+            Span::styled(cluster.to_string(), style)
+        })
+        .collect();
 
     Line::from(spans)
 }
@@ -790,6 +793,76 @@ mod tests {
             assert_eq!(span.style.fg, Some(Color::Green));
             assert!(span.style.bg.is_none());
         }
+    }
+
+    // ==================== grapheme clusters (#781) ====================
+
+    /// The text and the background of each span.
+    fn drawn(line: &Line<'static>) -> Vec<(String, Option<Color>)> {
+        line.spans
+            .iter()
+            .map(|span| (span.content.to_string(), span.style.bg))
+            .collect()
+    }
+
+    fn cursor_at(col: usize) -> [CursorInfo; 1] {
+        [CursorInfo {
+            pos: Pos::new(0, col),
+            is_primary: true,
+        }]
+    }
+
+    fn span(text: &str, bg: Option<Color>) -> (String, Option<Color>) {
+        (text.to_string(), bg)
+    }
+
+    #[test]
+    fn a_cursor_on_any_char_of_a_cluster_styles_the_whole_cluster() {
+        for col in [1, 2] {
+            let line = render_line_with_multi_cursor(
+                "\te\u{301}x",
+                Color::Red,
+                &cursor_at(col),
+                &[],
+                Color::Yellow,
+            );
+            assert_eq!(
+                drawn(&line),
+                [
+                    span("\t", None),
+                    span("e\u{301}", Some(Color::White)),
+                    span("x", None)
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn columns_after_a_cluster_still_count_its_chars() {
+        let line = render_line_with_multi_cursor(
+            "e\u{301}x",
+            Color::Red,
+            &cursor_at(2),
+            &[],
+            Color::Yellow,
+        );
+        assert_eq!(
+            drawn(&line),
+            [span("e\u{301}", None), span("x", Some(Color::White))]
+        );
+    }
+
+    #[test]
+    fn a_selection_of_part_of_a_cluster_styles_the_whole_cluster() {
+        let selections = [SelectionBounds::new(Pos::new(0, 1), Pos::new(0, 2))];
+        let line = render_line_with_multi_selection("e\u{301}x", 0, Color::Red, &selections);
+        assert_eq!(
+            drawn(&line),
+            [
+                span("e\u{301}", Some(super::super::SELECTION_BG_COLOR)),
+                span("x", None)
+            ]
+        );
     }
 
     // ==================== render_editor_pair panel-width regression tests (#192) ====================

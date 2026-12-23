@@ -36,6 +36,7 @@ use crate::helix::error::SimulatorError;
 use crate::helix::indent::IndentUnit;
 use crate::helix::language::{Language, LanguageRules};
 use crate::helix::macro_recorder::MacroRecorder;
+use crate::helix::register::Register;
 use crate::helix::repeat::{RecordedInsert, RepeatBuffer};
 
 use composed_changes::ComposedChanges;
@@ -241,9 +242,23 @@ impl<M: EditorMode> HelixSimulator<M> {
         self.macro_recorder.is_recording()
     }
 
-    /// Toggle `Q`/`q` macro recording on/off
-    pub(super) fn toggle_macro_recording(&mut self) {
-        self.macro_recorder.toggle();
+    /// `Q`: stop the recording in progress and store it, or start one for `register`
+    ///
+    /// A recording is stored in the register it was started for, whichever
+    /// register is named when it stops.
+    ///
+    /// # Errors
+    ///
+    /// [`SimulatorError::ReadOnlyRegister`] when asked to record into `%`, `#` or `.`.
+    pub(super) fn toggle_macro_recording(
+        &mut self,
+        register: Register,
+    ) -> Result<(), SimulatorError> {
+        match self.macro_recorder.stop() {
+            Some((target, actions)) => self.registers.set_macro(target, actions),
+            None => self.macro_recorder.start(register.write_target()?),
+        }
+        Ok(())
     }
 
     /// Adopt `language`, taking the indent unit from the current text when it
@@ -252,6 +267,20 @@ impl<M: EditorMode> HelixSimulator<M> {
         self.language = language;
         self.auto_pairs = AutoPairs::new(language.auto_pairs);
         self.indent_unit = IndentUnit::detect(&self.doc).unwrap_or(language.indent_unit);
+    }
+
+    /// Store `selection` as Helix holds it: ranges widened to whole graphemes
+    /// and merged where they then overlap. A point cursor stays a point.
+    pub(super) fn set_aligned_selection(&mut self, selection: Selection) {
+        let text = self.doc.slice(..);
+        self.selection = selection.transform(|range| range.grapheme_aligned(text));
+    }
+
+    /// The selection an edit or a yank acts on, as Helix holds it: a point
+    /// cursor covers the whole grapheme under it (nothing at the document
+    /// end), and ranges that then overlap merge.
+    pub(super) fn covered_selection(&self) -> Selection {
+        self.selection.clone().ensure_invariants(self.doc.slice(..))
     }
 
     /// Apply a transaction, save history and update the selection
@@ -299,6 +328,7 @@ impl<M: EditorMode> HelixSimulator<M> {
                 || HistoryEntry {
                     doc: self.doc.clone(),
                     selection: self.selection.clone(),
+                    edit_end: undo::edit_end(transaction.changes(), self.selection.primary()),
                 },
             );
             if let Some(entry_changes) = &mut self.entry_changes {
@@ -626,6 +656,22 @@ impl AnyModeSimulator {
         self.atomically(|sim| commands::execute_insert_any_mode(sim, input))
     }
 
+    /// Whether `{count}mr{from}<to>` would find its pairs now; changes nothing
+    ///
+    /// # Errors
+    ///
+    /// The error the replace itself would return for those pairs.
+    pub(crate) fn check_surround_pairs(
+        &self,
+        from: char,
+        count: std::num::NonZeroUsize,
+    ) -> Result<(), SimulatorError> {
+        match self {
+            Self::Normal(sim) => commands::editing::surround_pairs(sim, from, count).map(drop),
+            Self::Insert(sim) => commands::editing::surround_pairs(sim, from, count).map(drop),
+        }
+    }
+
     /// Execute a parsed Normal-mode command, handling mode transitions.
     ///
     /// The typed counterpart of [`AnyModeSimulator::execute_command`]: a
@@ -798,28 +844,27 @@ impl AnyModeSimulator {
         result
     }
 
-    /// Execute the macro replay (`q`) command
+    /// Execute one repetition of a macro replay (`q`)
     ///
-    /// Replays the stored macro by running each recorded action through
-    /// the same dispatch path as live
-    /// input, so replay never duplicates dispatch logic. A failed action ends
-    /// the replay unless hx would carry on (a missing surround pair). No-op if nothing is
-    /// stored, if already inside a replay (prevents runaway recursion), or
-    /// if the replay-depth budget is exhausted. Only callable from Normal
-    /// mode - callers must check this first.
-    pub(super) fn execute_macro_replay(&mut self) -> Result<(), SimulatorError> {
-        let actions = match self {
-            Self::Normal(sim) => {
-                if !sim.macro_recorder.begin_replay() {
-                    return Ok(());
-                }
-                sim.macro_recorder.stored().to_vec()
-            }
-            Self::Insert(_) => return Ok(()),
+    /// Replays `actions` by running each through the same dispatch path as
+    /// live input, so replay never duplicates dispatch logic. A failed action
+    /// ends the replay unless hx would carry on (a missing surround pair).
+    /// No-op if already inside a replay (prevents runaway recursion) or if the
+    /// replay-depth budget is exhausted. Only callable from Normal mode -
+    /// callers must check this first.
+    pub(super) fn execute_macro_replay(
+        &mut self,
+        actions: &[RecordedAction],
+    ) -> Result<(), SimulatorError> {
+        let Self::Normal(sim) = self else {
+            return Ok(());
         };
+        if !sim.macro_recorder.begin_replay() {
+            return Ok(());
+        }
 
         let mut result = Ok(());
-        for action in &actions {
+        for action in actions {
             let step = match action {
                 RecordedAction::Command(command) => {
                     commands::execute_normal_any_mode(self, command)

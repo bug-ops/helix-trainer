@@ -9,9 +9,9 @@ use crate::game::GameError;
 use crate::game::{LiveScenario, UserAction};
 use crate::learning::{AttemptOutcome, PerformanceTracker};
 use crate::minigame::{
-    DifficultyController, DifficultyLevel, LevelChange, MiniGameMode, MiniGameState, MiniGameStats,
-    MultiplierChange, PerformancePoint, Ratio, RunEnd, ScoreBreakdown, ScoreCalculator,
-    select_challenge_scenarios,
+    DifficultyController, DifficultyLevel, Efficiency, LevelChange, MiniGameMode, MiniGameState,
+    MiniGameStats, MultiplierChange, PerformancePoint, Ratio, RunEnd, ScenarioPool, ScoreBreakdown,
+    ScoreCalculator, select_challenge_scenarios,
 };
 use crate::time::{MonotonicClock, SystemMonotonicClock};
 use rand::rngs::StdRng;
@@ -256,8 +256,8 @@ pub struct MiniGameSession<R: Rng = StdRng> {
     /// Current phase of the state machine
     phase: Phase,
 
-    /// All available scenarios (reference)
-    scenarios: Arc<Vec<Scenario>>,
+    /// All available scenarios
+    scenarios: ScenarioPool,
 
     /// Session-level stopwatch; `None` until gameplay begins after the countdown
     session_timer: Option<PausableClock>,
@@ -298,7 +298,7 @@ impl MiniGameSession {
     ///
     /// # Arguments
     ///
-    /// * `scenarios` - Arc reference to available scenarios
+    /// * `scenarios` - Pool of available scenarios
     /// * `tracker` - Optional performance tracker for FSRS-based weighted selection.
     ///   When `Some`, scenarios with commands needing practice are prioritized.
     ///   When `None`, random selection is used (backward compatibility).
@@ -311,7 +311,7 @@ impl MiniGameSession {
     /// use helix_trainer::minigame::MiniGameSession;
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
     /// let tracker = PerformanceTracker::new();
     ///
     /// // With FSRS weighting
@@ -321,7 +321,7 @@ impl MiniGameSession {
     /// let uniform = MiniGameSession::new(scenarios, None);
     /// # Ok::<(), helix_trainer::error::UserError>(())
     /// ```
-    pub fn new(scenarios: Arc<Vec<Scenario>>, tracker: Option<PerformanceTracker>) -> Self {
+    pub fn new(scenarios: impl Into<ScenarioPool>, tracker: Option<PerformanceTracker>) -> Self {
         Self::with_mode(scenarios, tracker, MiniGameMode::default())
     }
 
@@ -329,7 +329,7 @@ impl MiniGameSession {
     ///
     /// # Arguments
     ///
-    /// * `scenarios` - Arc reference to available scenarios
+    /// * `scenarios` - Pool of available scenarios
     /// * `tracker` - Optional performance tracker for FSRS-based weighted selection
     /// * `mode` - Game mode configuration (Arcade, Survival, or Challenge)
     ///
@@ -340,7 +340,7 @@ impl MiniGameSession {
     /// use helix_trainer::minigame::{MiniGameMode, MiniGameSession, SurvivalConfig};
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
     ///
     /// let mode = MiniGameMode::Survival(SurvivalConfig::default());
     /// let session = MiniGameSession::with_mode(scenarios, None, mode);
@@ -348,7 +348,7 @@ impl MiniGameSession {
     /// # Ok::<(), helix_trainer::error::UserError>(())
     /// ```
     pub fn with_mode(
-        scenarios: Arc<Vec<Scenario>>,
+        scenarios: impl Into<ScenarioPool>,
         tracker: Option<PerformanceTracker>,
         mode: MiniGameMode,
     ) -> Self {
@@ -357,7 +357,7 @@ impl MiniGameSession {
 
     /// Like [`MiniGameSession::with_mode`], timed by `clock` (the app's own).
     pub(crate) fn with_clock(
-        scenarios: Arc<Vec<Scenario>>,
+        scenarios: impl Into<ScenarioPool>,
         tracker: Option<PerformanceTracker>,
         mode: MiniGameMode,
         clock: Arc<dyn MonotonicClock>,
@@ -389,7 +389,7 @@ impl<R: Rng> MiniGameSession<R> {
     /// use rand::rngs::StdRng;
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en").unwrap());
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en").unwrap();
     /// let session = MiniGameSession::with_sources(
     ///     scenarios,
     ///     None,
@@ -400,12 +400,13 @@ impl<R: Rng> MiniGameSession<R> {
     /// assert!(session.state().is_countdown());
     /// ```
     pub fn with_sources(
-        scenarios: Arc<Vec<Scenario>>,
+        scenarios: impl Into<ScenarioPool>,
         tracker: Option<PerformanceTracker>,
         mode: MiniGameMode,
         clock: Arc<dyn MonotonicClock>,
         rng: R,
     ) -> Self {
+        let scenarios = scenarios.into();
         let starting_lives = mode.starting_lives();
 
         // For Challenge mode, pre-select scenarios using seeded RNG
@@ -454,7 +455,7 @@ impl<R: Rng> MiniGameSession<R> {
     /// use helix_trainer::config::ScenarioLoader;
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
     /// let mut session = MiniGameSession::new(scenarios, None);
     /// session.start();
     /// assert!(session.state().is_countdown());
@@ -476,7 +477,7 @@ impl<R: Rng> MiniGameSession<R> {
     /// use helix_trainer::config::ScenarioLoader;
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
     /// let mut session = MiniGameSession::new(scenarios, None);
     /// session.start();
     ///
@@ -520,7 +521,7 @@ impl<R: Rng> MiniGameSession<R> {
     /// use helix_trainer::config::ScenarioLoader;
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
     /// let mut session = MiniGameSession::new(scenarios, None);
     /// session.start();
     /// session.handle_command("x")?; // select line
@@ -584,7 +585,7 @@ impl<R: Rng> MiniGameSession<R> {
     /// use helix_trainer::config::ScenarioLoader;
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
     /// let mut session = MiniGameSession::new(scenarios, None);
     /// if session.check_completion() {
     ///     session.advance_to_next();
@@ -609,7 +610,7 @@ impl<R: Rng> MiniGameSession<R> {
     /// use helix_trainer::config::ScenarioLoader;
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
     /// let mut session = MiniGameSession::new(scenarios, None);
     /// session.advance_to_next();
     /// # Ok::<(), helix_trainer::error::UserError>(())
@@ -621,10 +622,10 @@ impl<R: Rng> MiniGameSession<R> {
     pub fn advance_to_next(&mut self) {
         if let Some(ref scenario) = self.current {
             // Calculate metrics for scoring
-            let time_ratio = scenario.time_used().get();
+            let time_ratio = scenario.time_used();
             let optimal_count = scenario.scenario().scoring.optimal_count.get();
             let actual_count = scenario.action_count().max(1);
-            let efficiency = (optimal_count as f64 / actual_count as f64).min(1.0);
+            let efficiency = Efficiency::new(optimal_count as f64 / actual_count as f64);
             let scenario_difficulty = scenario
                 .scenario()
                 .metadata
@@ -735,7 +736,7 @@ impl<R: Rng> MiniGameSession<R> {
     /// use helix_trainer::config::ScenarioLoader;
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
     /// let mut session = MiniGameSession::new(scenarios, None);
     /// session.handle_timeout();
     /// # Ok::<(), helix_trainer::error::UserError>(())
@@ -764,9 +765,9 @@ impl<R: Rng> MiniGameSession<R> {
 
         let performance_point = PerformancePoint::new(
             AttemptOutcome::Failed,
-            1.0, // timeout = 100% time used
+            Ratio::ONE, // timeout = all of the time used
             scenario_difficulty,
-            0.0, // no efficiency on failure
+            Efficiency::ZERO,
         );
 
         // Update difficulty with comprehensive performance data
@@ -794,7 +795,7 @@ impl<R: Rng> MiniGameSession<R> {
     /// use helix_trainer::config::ScenarioLoader;
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
     /// let session = MiniGameSession::new(scenarios, None);
     /// if let Some(time) = session.remaining_time() {
     ///     println!("Time left: {:?}", time);
@@ -834,7 +835,7 @@ impl<R: Rng> MiniGameSession<R> {
     /// use helix_trainer::config::ScenarioLoader;
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
     /// let mut session = MiniGameSession::new(scenarios, None);
     /// if session.is_session_expired() {
     ///     session.end_session_on_timeout();
@@ -867,7 +868,7 @@ impl<R: Rng> MiniGameSession<R> {
     /// use helix_trainer::config::ScenarioLoader;
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
     /// let mut session = MiniGameSession::new(scenarios, None);
     /// session.start();
     /// for _ in 0..3 {
@@ -898,7 +899,7 @@ impl<R: Rng> MiniGameSession<R> {
     /// use helix_trainer::config::ScenarioLoader;
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
     /// let mut session = MiniGameSession::new(scenarios, None);
     /// session.start();
     /// for _ in 0..3 {
@@ -981,7 +982,7 @@ impl<R: Rng> MiniGameSession<R> {
     /// use helix_trainer::config::ScenarioLoader;
     /// use std::sync::Arc;
     ///
-    /// let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
     /// let mut session = MiniGameSession::new(scenarios, None);
     /// // ... gameplay ...
     ///
@@ -1166,7 +1167,7 @@ impl<R: Rng> MiniGameSession<R> {
                     ) else {
                         break; // No more scenarios available
                     };
-                    self.queue.push_back(Arc::new(scenario));
+                    self.queue.push_back(scenario);
                 }
             }
         }
@@ -1198,7 +1199,7 @@ mod tests {
     use crate::time::FakeMonotonicClock;
 
     fn seeded_session(
-        scenarios: Arc<Vec<Scenario>>,
+        scenarios: Vec<Scenario>,
         mode: MiniGameMode,
         clock: Arc<FakeMonotonicClock>,
     ) -> MiniGameSession {
@@ -1219,11 +1220,11 @@ mod tests {
 
     #[test]
     fn test_new_session() {
-        let scenarios = Arc::new(vec![
+        let scenarios = vec![
             create_test_scenario("s1", Difficulty::Beginner),
             create_test_scenario("s2", Difficulty::Beginner),
             create_test_scenario("s3", Difficulty::Beginner),
-        ]);
+        ];
 
         let session = MiniGameSession::new(scenarios, None);
 
@@ -1237,7 +1238,7 @@ mod tests {
     /// once per session, regardless of how many independent call sites ask.
     #[test]
     fn test_try_begin_game_over_is_idempotent() {
-        let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_test_scenario("s1", Difficulty::Beginner)];
         let mut session = MiniGameSession::new(scenarios, None);
 
         assert!(session.try_begin_game_over());
@@ -1247,7 +1248,7 @@ mod tests {
 
     #[test]
     fn test_countdown_progression() {
-        let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_test_scenario("s1", Difficulty::Beginner)];
         let mut session = MiniGameSession::new(scenarios, None);
 
         session.start();
@@ -1265,7 +1266,7 @@ mod tests {
 
     #[test]
     fn test_exhausted_lineup_ends_run_without_losing_a_life() {
-        let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_test_scenario("s1", Difficulty::Beginner)];
         let mode = MiniGameMode::Challenge(ChallengeConfig {
             scenario_count: 1,
             ..ChallengeConfig::for_date(crate::testing::today())
@@ -1288,7 +1289,7 @@ mod tests {
 
     #[test]
     fn test_timeout_loses_life() {
-        let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_test_scenario("s1", Difficulty::Beginner)];
         let mut session = MiniGameSession::new(scenarios, None);
         session.phase = Phase::Playing;
         session.load_next_scenario();
@@ -1308,7 +1309,7 @@ mod tests {
 
     #[test]
     fn test_pause_resume() {
-        let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_test_scenario("s1", Difficulty::Beginner)];
         let mut session = MiniGameSession::new(scenarios, None);
         session.phase = Phase::Playing;
 
@@ -1411,7 +1412,7 @@ mod tests {
     #[test]
     fn test_minigame_session_pause_resume_freezes_scenario_elapsed() {
         let clock = Arc::new(FakeMonotonicClock::new());
-        let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_test_scenario("s1", Difficulty::Beginner)];
         let mut session = seeded_session(scenarios, MiniGameMode::default(), clock.clone());
         session.phase = Phase::Playing;
         session.load_next_scenario();
@@ -1446,10 +1447,10 @@ mod tests {
 
     #[test]
     fn test_timeout_resets_streak() {
-        let scenarios = Arc::new(vec![
+        let scenarios = vec![
             create_test_scenario("s1", Difficulty::Beginner),
             create_test_scenario("s2", Difficulty::Beginner),
-        ]);
+        ];
         let mut session = MiniGameSession::new(scenarios, None);
 
         // Start and countdown
@@ -1469,13 +1470,13 @@ mod tests {
 
     #[test]
     fn test_queue_refills() {
-        let scenarios = Arc::new(vec![
+        let scenarios = vec![
             create_test_scenario("s1", Difficulty::Beginner),
             create_test_scenario("s2", Difficulty::Beginner),
             create_test_scenario("s3", Difficulty::Beginner),
             create_test_scenario("s4", Difficulty::Beginner),
             create_test_scenario("s5", Difficulty::Beginner),
-        ]);
+        ];
 
         let mut session = MiniGameSession::new(scenarios, None);
         assert_eq!(session.queue().len(), QUEUE_SIZE);
@@ -1507,7 +1508,7 @@ mod tests {
             .difficulty(Difficulty::Beginner)
             .build();
 
-        let scenarios = Arc::new(vec![scenario]);
+        let scenarios = vec![scenario];
         let mut session = MiniGameSession::new(scenarios, None);
 
         // Start and countdown
@@ -1538,10 +1539,10 @@ mod tests {
 
     #[test]
     fn test_survival_mode_single_life() {
-        let scenarios = Arc::new(vec![
+        let scenarios = vec![
             create_test_scenario("s1", Difficulty::Beginner),
             create_test_scenario("s2", Difficulty::Beginner),
-        ]);
+        ];
 
         let mode = MiniGameMode::Survival(SurvivalConfig::default());
         let session = MiniGameSession::with_mode(scenarios, None, mode);
@@ -1552,10 +1553,10 @@ mod tests {
 
     #[test]
     fn test_survival_mode_game_over_on_first_failure() {
-        let scenarios = Arc::new(vec![
+        let scenarios = vec![
             create_test_scenario("s1", Difficulty::Beginner),
             create_test_scenario("s2", Difficulty::Beginner),
-        ]);
+        ];
 
         let mode = MiniGameMode::Survival(SurvivalConfig::default());
         let mut session = MiniGameSession::with_mode(scenarios, None, mode);
@@ -1574,10 +1575,10 @@ mod tests {
 
     #[test]
     fn test_challenge_mode_starting_lives() {
-        let scenarios = Arc::new(vec![
+        let scenarios = vec![
             create_test_scenario("s1", Difficulty::Beginner),
             create_test_scenario("s2", Difficulty::Beginner),
-        ]);
+        ];
 
         let mode = MiniGameMode::Challenge(ChallengeConfig::for_date(crate::testing::today()));
         let session = MiniGameSession::with_mode(scenarios, None, mode);
@@ -1593,7 +1594,7 @@ mod tests {
             .collect();
 
         let mode = MiniGameMode::Challenge(ChallengeConfig::for_date(crate::testing::today()));
-        let session = MiniGameSession::with_mode(Arc::new(scenarios), None, mode);
+        let session = MiniGameSession::with_mode(scenarios, None, mode);
 
         let progress = session.challenge_scenarios_completed();
         assert!(progress.is_some());
@@ -1604,10 +1605,10 @@ mod tests {
 
     #[test]
     fn test_arcade_mode_defaults() {
-        let scenarios = Arc::new(vec![
+        let scenarios = vec![
             create_test_scenario("s1", Difficulty::Beginner),
             create_test_scenario("s2", Difficulty::Beginner),
-        ]);
+        ];
 
         // Default constructor uses Arcade mode
         let session = MiniGameSession::new(scenarios, None);
@@ -1633,7 +1634,7 @@ mod tests {
         session_duration: Duration,
         clock: Arc<FakeMonotonicClock>,
     ) -> MiniGameSession {
-        let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_test_scenario("s1", Difficulty::Beginner)];
         let mode = MiniGameMode::Arcade(ArcadeConfig {
             session_duration,
             ..ArcadeConfig::default()
@@ -1698,7 +1699,7 @@ mod tests {
 
     #[test]
     fn test_modes_without_session_timer_never_expire() {
-        let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_test_scenario("s1", Difficulty::Beginner)];
 
         let survival_mode = MiniGameMode::Survival(SurvivalConfig::default());
         let clock = Arc::new(FakeMonotonicClock::new());
@@ -1741,11 +1742,9 @@ mod tests {
 
     #[test]
     fn test_same_seed_yields_same_queue() {
-        let scenarios = Arc::new(
-            (0..12)
-                .map(|i| create_test_scenario(&format!("s{i}"), Difficulty::Beginner))
-                .collect::<Vec<_>>(),
-        );
+        let scenarios: Vec<_> = (0..12)
+            .map(|i| create_test_scenario(&format!("s{i}"), Difficulty::Beginner))
+            .collect();
         let queue_ids = |seed: u64| {
             let session = MiniGameSession::with_sources(
                 scenarios.clone(),
@@ -1767,7 +1766,7 @@ mod tests {
     #[test]
     fn test_transition_auto_advances_after_one_second() {
         let clock = Arc::new(FakeMonotonicClock::new());
-        let scenarios = Arc::new(vec![create_test_scenario("s1", Difficulty::Beginner)]);
+        let scenarios = vec![create_test_scenario("s1", Difficulty::Beginner)];
         let mut session = seeded_session(scenarios, MiniGameMode::default(), clock.clone());
         session.advance_to_next();
 
@@ -1783,10 +1782,10 @@ mod tests {
         use crate::constants::SURVIVAL_BASE_TIME;
         use std::time::Duration;
 
-        let scenarios = Arc::new(vec![
+        let scenarios = vec![
             create_test_scenario("s1", Difficulty::Beginner),
             create_test_scenario("s2", Difficulty::Beginner),
-        ]);
+        ];
 
         let config = SurvivalConfig::default();
         let mode = MiniGameMode::Survival(config.clone());

@@ -25,11 +25,12 @@ use crate::constants::{
     RECENT_TREND_WINDOW,
 };
 use crate::learning::{AttemptOutcome, PerformanceTracker};
-use crate::minigame::ScenarioPrioritizer;
+use crate::minigame::{Efficiency, Ratio, ScenarioPool, ScenarioPrioritizer};
 use rand::RngExt;
 use rand::distr::weighted::WeightedIndex;
 use rand::prelude::Distribution;
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Performance data point for adaptive difficulty tracking
@@ -72,35 +73,35 @@ impl PerformancePoint {
     /// # Arguments
     ///
     /// * `outcome` - Whether the scenario was completed successfully
-    /// * `time_ratio` - Time taken as fraction of limit (0.0 to 1.0+)
+    /// * `time_ratio` - Time taken as fraction of limit
     /// * `scenario_difficulty` - Difficulty level of the scenario
-    /// * `efficiency` - Action efficiency (optimal / actual, capped at 1.0)
+    /// * `efficiency` - Action efficiency (optimal / actual)
     ///
     /// # Examples
     ///
     /// ```
-    /// use helix_trainer::minigame::PerformancePoint;
+    /// use helix_trainer::minigame::{Efficiency, PerformancePoint, Ratio};
     /// use helix_trainer::config::Difficulty;
     /// use helix_trainer::learning::AttemptOutcome;
     ///
     /// let point = PerformancePoint::new(
     ///     AttemptOutcome::Succeeded,
-    ///     0.6, // 60% of time used
+    ///     Ratio::new(0.6), // 60% of time used
     ///     Difficulty::Beginner,
-    ///     0.8, // 80% efficiency
+    ///     Efficiency::new(0.8), // 80% efficiency
     /// );
     /// ```
     pub fn new(
         outcome: AttemptOutcome,
-        time_ratio: f64,
+        time_ratio: Ratio,
         scenario_difficulty: Difficulty,
-        efficiency: f64,
+        efficiency: Efficiency,
     ) -> Self {
         Self {
             outcome,
-            time_ratio: time_ratio.clamp(0.0, 1.0),
+            time_ratio: time_ratio.get(),
             scenario_difficulty,
-            efficiency: efficiency.clamp(0.0, 1.0),
+            efficiency: efficiency.get(),
         }
     }
 
@@ -295,7 +296,7 @@ impl LevelChange {
 /// # Examples
 ///
 /// ```
-/// use helix_trainer::minigame::{DifficultyController, PerformancePoint};
+/// use helix_trainer::minigame::{DifficultyController, Efficiency, PerformancePoint, Ratio};
 /// use helix_trainer::config::Difficulty;
 /// use helix_trainer::learning::AttemptOutcome;
 ///
@@ -304,9 +305,9 @@ impl LevelChange {
 /// // Record some performance
 /// controller.update_after_scenario(PerformancePoint::new(
 ///     AttemptOutcome::Succeeded,
-///     0.4,
+///     Ratio::new(0.4),
 ///     Difficulty::Beginner,
-///     1.0,
+///     Efficiency::OPTIMAL,
 /// ));
 ///
 /// // Check if level changed
@@ -427,7 +428,7 @@ impl DifficultyController {
     ///
     /// # Arguments
     ///
-    /// * `scenarios` - All available scenarios
+    /// * `pool` - All available scenarios
     /// * `tracker` - Optional performance tracker for FSRS-based weighted selection.
     ///   When `Some`, scenarios with commands needing practice are prioritized.
     ///   When `None`, random selection is used (backward compatibility).
@@ -436,37 +437,38 @@ impl DifficultyController {
     ///
     /// # Returns
     ///
-    /// Returns `Some(Scenario)` if candidates exist, `None` if collection is empty
-    /// or no scenarios match the current difficulty level.
+    /// Returns a shared handle to a pooled scenario, or `None` if the pool is
+    /// empty. When no scenario matches the difficulty level, any one is picked.
     ///
     /// # Examples
     ///
     /// ```
     /// use helix_trainer::config::ScenarioLoader;
     /// use helix_trainer::learning::PerformanceTracker;
-    /// use helix_trainer::minigame::DifficultyController;
+    /// use helix_trainer::minigame::{DifficultyController, ScenarioPool};
     ///
     /// let mut controller = DifficultyController::new();
-    /// let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
+    /// let pool = ScenarioPool::from(ScenarioLoader::new().load_from_embedded("en")?);
     /// let tracker = PerformanceTracker::new();
     ///
     /// // With FSRS weighting
-    /// if let Some(scenario) = controller.next_scenario(&scenarios, Some(&tracker), &mut rand::rng()) {
+    /// if let Some(scenario) = controller.next_scenario(&pool, Some(&tracker), &mut rand::rng()) {
     ///     println!("Selected: {}", scenario.name);
     /// }
     ///
     /// // Without FSRS weighting (backward compat)
-    /// if let Some(scenario) = controller.next_scenario(&scenarios, None, &mut rand::rng()) {
+    /// if let Some(scenario) = controller.next_scenario(&pool, None, &mut rand::rng()) {
     ///     println!("Selected: {}", scenario.name);
     /// }
     /// # Ok::<(), helix_trainer::error::UserError>(())
     /// ```
     pub fn next_scenario<R: RngExt + ?Sized>(
         &mut self,
-        scenarios: &[Scenario],
+        pool: &ScenarioPool,
         tracker: Option<&PerformanceTracker>,
         rng: &mut R,
-    ) -> Option<Scenario> {
+    ) -> Option<Arc<Scenario>> {
+        let scenarios = pool.scenarios();
         if scenarios.is_empty() {
             return None;
         }
@@ -490,7 +492,7 @@ impl DifficultyController {
         if candidates.is_empty() {
             // Fallback: pick any random scenario
             let idx = rng.random_range(0..scenarios.len());
-            return Some(scenarios[idx].clone());
+            return Some(Arc::clone(&scenarios[idx]));
         }
 
         // Use FSRS-weighted selection if tracker provided, otherwise random
@@ -498,7 +500,7 @@ impl DifficultyController {
             Self::weighted_select(&candidates, t, rng)
         } else {
             let idx = rng.random_range(0..candidates.len());
-            Some(candidates[idx].clone())
+            Some(Arc::clone(candidates[idx]))
         }
     }
 
@@ -520,10 +522,10 @@ impl DifficultyController {
     /// Returns `Some(Scenario)` selected via weighted random, or `None` if
     /// weight distribution construction fails (should not happen with positive base weight).
     fn weighted_select<R: RngExt + ?Sized>(
-        candidates: &[&Scenario],
+        candidates: &[&Arc<Scenario>],
         tracker: &PerformanceTracker,
         rng: &mut R,
-    ) -> Option<Scenario> {
+    ) -> Option<Arc<Scenario>> {
         let scorer = ScenarioPrioritizer::new(tracker);
 
         // Calculate weights: FSRS score + base weight (ensures non-zero probability)
@@ -536,7 +538,7 @@ impl DifficultyController {
         let dist = WeightedIndex::new(&weights).ok()?;
         let idx = dist.sample(rng);
 
-        Some(candidates[idx].clone())
+        Some(Arc::clone(candidates[idx]))
     }
 
     /// Get available difficulties for current level
@@ -575,7 +577,7 @@ impl DifficultyController {
     /// # Examples
     ///
     /// ```
-    /// use helix_trainer::minigame::{DifficultyController, PerformancePoint};
+    /// use helix_trainer::minigame::{DifficultyController, Efficiency, PerformancePoint, Ratio};
     /// use helix_trainer::config::Difficulty;
     /// use helix_trainer::learning::AttemptOutcome;
     ///
@@ -584,9 +586,9 @@ impl DifficultyController {
     /// // Record a successful, fast, efficient completion
     /// controller.update_after_scenario(PerformancePoint::new(
     ///     AttemptOutcome::Succeeded,
-    ///     0.3,  // 30% of time used
+    ///     Ratio::new(0.3), // 30% of time used
     ///     Difficulty::Beginner,
-    ///     1.0,  // optimal actions
+    ///     Efficiency::OPTIMAL,
     /// ));
     /// ```
     pub fn update_after_scenario(&mut self, point: PerformancePoint) {
@@ -899,13 +901,23 @@ impl DifficultyController {
     /// # Examples
     ///
     /// ```
-    /// use helix_trainer::minigame::{DifficultyController, PerformancePoint};
+    /// use helix_trainer::minigame::{DifficultyController, Efficiency, PerformancePoint, Ratio};
     /// use helix_trainer::config::Difficulty;
     /// use helix_trainer::learning::AttemptOutcome;
     ///
     /// let mut controller = DifficultyController::new();
-    /// controller.update_after_scenario(PerformancePoint::new(AttemptOutcome::Succeeded, 0.5, Difficulty::Beginner, 0.8));
-    /// controller.update_after_scenario(PerformancePoint::new(AttemptOutcome::Failed, 1.0, Difficulty::Beginner, 0.0));
+    /// controller.update_after_scenario(PerformancePoint::new(
+    ///     AttemptOutcome::Succeeded,
+    ///     Ratio::new(0.5),
+    ///     Difficulty::Beginner,
+    ///     Efficiency::new(0.8),
+    /// ));
+    /// controller.update_after_scenario(PerformancePoint::new(
+    ///     AttemptOutcome::Failed,
+    ///     Ratio::ONE,
+    ///     Difficulty::Beginner,
+    ///     Efficiency::ZERO,
+    /// ));
     /// let rate = controller.success_rate();
     /// assert_eq!(rate, Some(0.5));
     /// ```
@@ -987,7 +999,12 @@ mod tests {
         difficulty: Difficulty,
         efficiency: f64,
     ) -> PerformancePoint {
-        PerformancePoint::new(outcome, time_ratio, difficulty, efficiency)
+        PerformancePoint::new(
+            outcome,
+            Ratio::new(time_ratio),
+            difficulty,
+            Efficiency::new(efficiency),
+        )
     }
 
     // ========================================
@@ -996,8 +1013,12 @@ mod tests {
 
     #[test]
     fn test_performance_point_creation() {
-        let point =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.5, Difficulty::Beginner, 0.8);
+        let point = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.5),
+            Difficulty::Beginner,
+            Efficiency::new(0.8),
+        );
         assert!(point.outcome.is_succeeded());
         assert!((point.time_ratio - 0.5).abs() < 0.001);
         assert_eq!(point.scenario_difficulty, Difficulty::Beginner);
@@ -1005,40 +1026,45 @@ mod tests {
     }
 
     #[test]
-    fn test_performance_point_clamps_values() {
-        // Time ratio should be clamped to [0, 1]
-        let point_high =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 1.5, Difficulty::Beginner, 0.5);
-        assert!((point_high.time_ratio - 1.0).abs() < 0.001);
-
-        let point_low =
-            PerformancePoint::new(AttemptOutcome::Succeeded, -0.5, Difficulty::Beginner, 0.5);
-        assert!((point_low.time_ratio - 0.0).abs() < 0.001);
-
-        // Efficiency should also be clamped
-        let point_eff =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.5, Difficulty::Beginner, 1.5);
-        assert!((point_eff.efficiency - 1.0).abs() < 0.001);
+    fn metric_types_clamp_out_of_range_values() {
+        assert_eq!(Ratio::new(1.5), Ratio::ONE);
+        assert_eq!(Ratio::new(-0.5), Ratio::ZERO);
+        assert_eq!(Efficiency::new(1.5), Efficiency::OPTIMAL);
+        assert_eq!(Efficiency::new(-0.5), Efficiency::ZERO);
+        assert_eq!(Efficiency::new(f64::NAN), Efficiency::ZERO);
     }
 
     #[test]
     fn test_performance_point_score_calculation() {
         // Perfect performance: success=true, fast (0.0 time), 100% efficiency
-        let perfect =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.0, Difficulty::Beginner, 1.0);
+        let perfect = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.0),
+            Difficulty::Beginner,
+            Efficiency::new(1.0),
+        );
         let perfect_score = perfect.calculate_score();
         // Expected: 1.0 * 0.6 + 1.0 * 0.25 + 1.0 * 0.15 = 1.0
         assert!((perfect_score - 1.0).abs() < 0.001);
 
         // Total failure: success=false, timeout (1.0 time), 0% efficiency
-        let failure = PerformancePoint::new(AttemptOutcome::Failed, 1.0, Difficulty::Beginner, 0.0);
+        let failure = PerformancePoint::new(
+            AttemptOutcome::Failed,
+            Ratio::new(1.0),
+            Difficulty::Beginner,
+            Efficiency::new(0.0),
+        );
         let failure_score = failure.calculate_score();
         // Expected: 0.0 * 0.6 + 0.0 * 0.25 + 0.0 * 0.15 = 0.0
         assert!((failure_score - 0.0).abs() < 0.001);
 
         // Moderate performance: success=true, 50% time, 80% efficiency
-        let moderate =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.5, Difficulty::Beginner, 0.8);
+        let moderate = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.5),
+            Difficulty::Beginner,
+            Efficiency::new(0.8),
+        );
         let moderate_score = moderate.calculate_score();
         // Expected: 1.0 * 0.6 + 0.5 * 0.25 + 0.8 * 0.15 = 0.6 + 0.125 + 0.12 = 0.845
         assert!((moderate_score - 0.845).abs() < 0.01);
@@ -1046,20 +1072,28 @@ mod tests {
 
     #[test]
     fn test_performance_point_difficulty_weight() {
-        let beginner =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.5, Difficulty::Beginner, 0.8);
+        let beginner = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.5),
+            Difficulty::Beginner,
+            Efficiency::new(0.8),
+        );
         assert!((beginner.difficulty_weight() - BEGINNER_DIFFICULTY_WEIGHT).abs() < 0.001);
 
         let intermediate = PerformancePoint::new(
             AttemptOutcome::Succeeded,
-            0.5,
+            Ratio::new(0.5),
             Difficulty::Intermediate,
-            0.8,
+            Efficiency::new(0.8),
         );
         assert!((intermediate.difficulty_weight() - INTERMEDIATE_DIFFICULTY_WEIGHT).abs() < 0.001);
 
-        let advanced =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.5, Difficulty::Advanced, 0.8);
+        let advanced = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.5),
+            Difficulty::Advanced,
+            Efficiency::new(0.8),
+        );
         assert!((advanced.difficulty_weight() - ADVANCED_DIFFICULTY_WEIGHT).abs() < 0.001);
     }
 
@@ -1213,12 +1247,13 @@ mod tests {
             create_test_scenario(Difficulty::Intermediate, "i1"),
             create_test_scenario(Difficulty::Advanced, "a1"),
         ];
+        let pool = ScenarioPool::from(scenarios);
 
         // Level 1-3: only beginner
         controller.level = DifficultyLevel::new(1).unwrap();
         for _ in 0..10 {
             let selected = controller
-                .next_scenario(&scenarios, None, &mut rand::rng())
+                .next_scenario(&pool, None, &mut rand::rng())
                 .unwrap();
             assert_eq!(selected.metadata.difficulty, Some(Difficulty::Beginner));
         }
@@ -1230,7 +1265,7 @@ mod tests {
 
         for _ in 0..50 {
             let selected = controller
-                .next_scenario(&scenarios, None, &mut rand::rng())
+                .next_scenario(&pool, None, &mut rand::rng())
                 .unwrap();
             if let Some(diff) = selected.metadata.difficulty {
                 match diff {
@@ -1655,6 +1690,7 @@ mod tests {
             let mastered_scenario = create_scenario_with_commands("mastered", vec!["h"]);
             let novel_scenario = create_scenario_with_commands("novel", vec!["dd"]);
             let scenarios = vec![mastered_scenario, novel_scenario];
+            let pool = ScenarioPool::from(scenarios);
 
             // Master the "h" command with many successful attempts
             for _ in 0..10 {
@@ -1672,10 +1708,8 @@ mod tests {
             let mut rng = StdRng::seed_from_u64(42);
 
             for _ in 0..iterations {
-                if let Some(scenario) =
-                    controller.next_scenario(&scenarios, Some(&tracker), &mut rng)
-                {
-                    *selection_counts.entry(scenario.id).or_insert(0) += 1;
+                if let Some(scenario) = controller.next_scenario(&pool, Some(&tracker), &mut rng) {
+                    *selection_counts.entry(scenario.id.clone()).or_insert(0) += 1;
                 }
             }
 
@@ -1708,14 +1742,15 @@ mod tests {
             let scenario2 = create_scenario_with_commands("s2", vec!["l"]);
             let scenario3 = create_scenario_with_commands("s3", vec!["j"]);
             let scenarios = vec![scenario1, scenario2, scenario3];
+            let pool = ScenarioPool::from(scenarios);
 
             // Without tracker, should use random selection (backward compatibility)
             let mut selection_counts: HashMap<crate::ids::ScenarioId, u32> = HashMap::new();
             let mut rng = StdRng::seed_from_u64(42);
 
             for _ in 0..300 {
-                if let Some(scenario) = controller.next_scenario(&scenarios, None, &mut rng) {
-                    *selection_counts.entry(scenario.id).or_insert(0) += 1;
+                if let Some(scenario) = controller.next_scenario(&pool, None, &mut rng) {
+                    *selection_counts.entry(scenario.id.clone()).or_insert(0) += 1;
                 }
             }
 
@@ -1753,6 +1788,7 @@ mod tests {
             let mastered = create_scenario_with_commands("mastered", vec!["h"]);
             let novel = create_scenario_with_commands("novel", vec!["dd"]);
             let scenarios = vec![mastered, novel];
+            let pool = ScenarioPool::from(scenarios);
 
             // Heavily master "h" command
             for _ in 0..50 {
@@ -1770,9 +1806,7 @@ mod tests {
             let mut rng = StdRng::seed_from_u64(42);
 
             for _ in 0..500 {
-                if let Some(scenario) =
-                    controller.next_scenario(&scenarios, Some(&tracker), &mut rng)
-                {
+                if let Some(scenario) = controller.next_scenario(&pool, Some(&tracker), &mut rng) {
                     match scenario.id.as_str() {
                         "mastered" => mastered_selected = true,
                         "novel" => novel_selected = true,
@@ -1805,16 +1839,15 @@ mod tests {
             let scenario2 = create_scenario_with_commands("s2", vec!["j"]);
             let scenario3 = create_scenario_with_commands("s3", vec!["k"]);
             let scenarios = vec![scenario1, scenario2, scenario3];
+            let pool = ScenarioPool::from(scenarios);
 
             // With empty tracker, all commands are novel and should have equal weight
             let mut selection_counts: HashMap<crate::ids::ScenarioId, u32> = HashMap::new();
             let mut rng = StdRng::seed_from_u64(42);
 
             for _ in 0..300 {
-                if let Some(scenario) =
-                    controller.next_scenario(&scenarios, Some(&tracker), &mut rng)
-                {
-                    *selection_counts.entry(scenario.id).or_insert(0) += 1;
+                if let Some(scenario) = controller.next_scenario(&pool, Some(&tracker), &mut rng) {
+                    *selection_counts.entry(scenario.id.clone()).or_insert(0) += 1;
                 }
             }
 
@@ -1837,10 +1870,11 @@ mod tests {
 
             let scenario = create_scenario_with_commands("single", vec!["h"]);
             let scenarios = vec![scenario];
+            let pool = ScenarioPool::from(scenarios);
 
             // Should always return the single scenario
             for _ in 0..10 {
-                let result = controller.next_scenario(&scenarios, Some(&tracker), &mut rand::rng());
+                let result = controller.next_scenario(&pool, Some(&tracker), &mut rand::rng());
                 assert!(result.is_some());
                 assert_eq!(result.unwrap().id.as_str(), "single");
             }
@@ -1852,9 +1886,10 @@ mod tests {
             let tracker = PerformanceTracker::new();
 
             let scenarios: Vec<Scenario> = vec![];
+            let pool = ScenarioPool::from(scenarios);
 
             // Should return None for empty scenarios
-            let result = controller.next_scenario(&scenarios, Some(&tracker), &mut rand::rng());
+            let result = controller.next_scenario(&pool, Some(&tracker), &mut rand::rng());
             assert!(result.is_none());
         }
 
@@ -1885,14 +1920,13 @@ mod tests {
                 .build();
 
             let scenarios = vec![beginner, advanced];
+            let pool = ScenarioPool::from(scenarios);
 
             // At level 1, only beginner scenarios should be selected
             controller.level = DifficultyLevel::new(1).unwrap();
             let mut rng = StdRng::seed_from_u64(42);
             for _ in 0..20 {
-                if let Some(scenario) =
-                    controller.next_scenario(&scenarios, Some(&tracker), &mut rng)
-                {
+                if let Some(scenario) = controller.next_scenario(&pool, Some(&tracker), &mut rng) {
                     assert_eq!(
                         scenario.id.as_str(),
                         "beginner",
@@ -1907,8 +1941,7 @@ mod tests {
             let mut rng = StdRng::seed_from_u64(42);
             let mut found_advanced = false;
             for _ in 0..20 {
-                if let Some(scenario) =
-                    controller.next_scenario(&scenarios, Some(&tracker), &mut rng)
+                if let Some(scenario) = controller.next_scenario(&pool, Some(&tracker), &mut rng)
                     && scenario.id.as_str() == "advanced"
                 {
                     found_advanced = true;

@@ -1,5 +1,5 @@
 # Goto Commands
-# Scenarios for g-prefixed goto commands (gh, gl, gs, ge)
+# Scenarios for g-prefixed goto commands (gh, gl, gs, ge, g.)
 
 [[scenarios]]
 id = "goto_line_start_001"
@@ -233,3 +233,45 @@ category = "movement"
 difficulty = "intermediate"
 tags = ["goto", "line", "count", "navigation"]
 commands_taught = ["G"]
+
+[[scenarios]]
+id = "goto_last_modification_001"
+name = "Return to the last change"
+description = "Delete the placeholder, look at the limit on the last line, then jump back to your change"
+
+hints = [
+    "Delete the placeholder first, so it is the last change",
+    "'g.' goes back to where you last changed the text",
+]
+
+[scenarios.setup]
+file_content = """fn main() {
+    let total = TODO;
+    println!("{total}");
+}
+const LIMIT: u32 = 100;"""
+selection = [1, 16, 1, 20]
+
+[scenarios.target]
+file_content = """fn main() {
+    let total = ;
+    println!("{total}");
+}
+const LIMIT: u32 = 100;"""
+cursor_position = [1, 16]
+
+[scenarios.solution]
+commands = ["d", "ge", "g."]
+description = "Delete 'TODO', visit the last line with 'ge', then 'g.' returns to the change"
+
+[scenarios.scoring]
+optimal_count = 3
+max_points = 100
+tolerance = 0
+
+[scenarios.metadata]
+category = "movement"
+difficulty = "intermediate"
+tags = ["goto", "last-modification", "navigation"]
+commands_taught = ["g."]
+completion = "after_taught_commands"

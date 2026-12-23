@@ -34,24 +34,17 @@ use helix_trainer::ui::handle_key_event;
 /// this many attempts.
 const MAX_CONSECUTIVE_INPUT_ERRORS: u32 = 5;
 
-/// Report a recoverable error without ending the session.
+/// Log a rejected update without ending the session; `ui::update` has already queued the
+/// notification.
 ///
 /// A message for a screen other than the current one is a stale-timer race,
-/// not a user-facing fault, so it is a debug-level no-op. Anything else is
-/// logged and shown as a notification.
-fn report_update_error(state: &mut AppState, error: &UserError) {
+/// not a user-facing fault, so it is a debug-level note.
+fn log_update_error(screen: &str, error: &UserError) {
     if matches!(error, UserError::WrongScreen) {
-        tracing::debug!(
-            current = state.screen.screen_type(),
-            "Ignoring message for a different screen"
-        );
-        return;
+        tracing::debug!(current = screen, "Ignoring message for a different screen");
+    } else {
+        tracing::warn!(error = %error_chain(error), "Update failed");
     }
-    tracing::warn!(error = %error_chain(error), "Update failed");
-    state
-        .ui
-        .notifications
-        .push(Notification::new(NotificationType::Error(error.kind())));
 }
 
 /// Execute the effects an update requested; those that need the async runtime are returned.
@@ -128,7 +121,33 @@ fn settle_update(
         }
     }
     if let Err(error) = result {
-        report_update_error(state, &error);
+        log_update_error(state.screen.screen_type(), &error);
+    }
+}
+
+/// Apply one terminal event to `state`.
+fn handle_terminal_event(
+    state: &mut AppState,
+    event: &Event,
+    data_tx: &mpsc::Sender<DataLoadMessage>,
+) {
+    match *event {
+        Event::Key(key) if key.kind == KeyEventKind::Press => {
+            // Dispatch to screen-specific handlers
+            if let Some(msg) = handle_key_event(key, state) {
+                tracing::debug!("Message: {:?}", msg);
+                apply_update(state, msg, data_tx);
+            }
+        }
+        Event::Resize(cols, rows) => {
+            apply_update(state, Message::Resize(Viewport::new(cols, rows)), data_tx);
+        }
+        // The text is dropped unread, so it can neither run as keys nor reach the log
+        Event::Paste(_) => state
+            .ui
+            .notifications
+            .push(Notification::new(NotificationType::PasteIgnored)),
+        Event::Key(_) | Event::Mouse(_) | Event::FocusGained | Event::FocusLost => {}
     }
 }
 
@@ -257,22 +276,10 @@ pub async fn run_async_event_loop(
             // Terminal events (keyboard input) - highest priority
             maybe_event = event_stream.next() => {
                 match maybe_event {
-                    Some(Ok(Event::Key(key))) => {
+                    Some(Ok(event)) => {
                         consecutive_input_errors = 0;
-                        if key.kind != KeyEventKind::Press {
-                            continue;
-                        }
-                        // Dispatch to screen-specific handlers
-                        if let Some(msg) = handle_key_event(key, state) {
-                            tracing::debug!("Message: {:?}", msg);
-                            apply_update(state, msg, data_tx);
-                        }
+                        handle_terminal_event(state, &event, data_tx);
                     }
-                    Some(Ok(Event::Resize(cols, rows))) => {
-                        consecutive_input_errors = 0;
-                        apply_update(state, Message::Resize(Viewport::new(cols, rows)), data_tx);
-                    }
-                    Some(Ok(_)) => consecutive_input_errors = 0,
                     Some(Err(error)) => {
                         consecutive_input_errors += 1;
                         tracing::error!(
@@ -333,6 +340,24 @@ mod tests {
             storage,
             PerformanceTracker::new(),
         )
+    }
+
+    /// #696: a paste runs no key, whatever it contains, and says so.
+    #[test]
+    fn test_pasted_text_is_dropped_with_a_notice() {
+        let mut state = test_state();
+        let (data_tx, _data_rx) = mpsc::channel(1);
+
+        handle_terminal_event(&mut state, &Event::Paste("q".to_string()), &data_tx);
+
+        assert!(state.ui.running, "a pasted `q` must not quit");
+        let shown: Vec<_> = state
+            .ui
+            .notifications
+            .visible()
+            .map(|n| n.notification_type.clone())
+            .collect();
+        assert_eq!(shown, [NotificationType::PasteIgnored]);
     }
 
     /// Regression test for #466: a message for another screen is a silent
@@ -495,25 +520,11 @@ mod tests {
         assert!(data_rx.recv().await.is_none());
     }
 
-    /// Regression test for #466: any other recoverable error becomes a
-    /// notification and never stops the session.
+    /// FR-094: the update-error sink logs the whole cause chain of a storage error.
     #[test]
-    fn test_recoverable_error_is_reported_and_session_continues() {
-        let mut state = test_state();
-
-        report_update_error(&mut state, &UserError::operation_failed());
-
-        assert!(state.ui.running);
-        assert_eq!(state.ui.notifications.count(), 1);
-    }
-
-    /// FR-094: the update-error sink logs the whole cause chain of a storage error, while
-    /// the notification stays free of paths and OS messages.
-    #[test]
-    fn test_storage_error_is_logged_with_its_cause_and_shown_sanitized() {
+    fn test_storage_error_is_logged_with_its_cause() {
         use helix_trainer::config::json_store::{Document, StorageError};
 
-        let mut state = test_state();
         let cause = serde_json::from_str::<u8>("x").unwrap_err();
         let cause_text = cause.to_string();
         let error = UserError::from(StorageError::Corrupt {
@@ -522,14 +533,8 @@ mod tests {
             source: cause,
         });
 
-        let logs = crate::log_capture::capture_logs(|| report_update_error(&mut state, &error));
+        let logs = crate::log_capture::capture_logs(|| log_update_error("menu", &error));
 
         assert!(logs.contains(&cause_text), "{logs}");
-        let shown = state.ui.notifications.visible();
-        let message = shown
-            .map(|n| format!("{:?}", n.notification_type))
-            .collect::<Vec<_>>()
-            .concat();
-        assert!(!message.contains("/secret"), "{message}");
     }
 }

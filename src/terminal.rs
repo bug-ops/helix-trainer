@@ -5,7 +5,10 @@
 use anyhow::Result;
 use crossterm::{
     cursor::{Hide, Show},
-    event::{KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags},
+    event::{
+        DisableBracketedPaste, EnableBracketedPaste, KeyboardEnhancementFlags,
+        PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
+    },
     execute,
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
 };
@@ -62,32 +65,20 @@ impl Drop for TerminalGuard {
 /// Initialize terminal for TUI rendering
 ///
 /// Enables raw mode, enters alternate screen, hides cursor, and
-/// enables keyboard enhancement protocol for proper Alt key handling.
+/// enables the keyboard enhancement protocol for proper Alt key handling and
+/// bracketed paste, so that pasted text is not read as key presses.
 ///
 /// # Returns
 ///
 /// A [`TerminalGuard`] that restores the terminal when dropped.
+///
+/// # Errors
+///
+/// Returns the error of the step that failed, after restoring the terminal.
 pub fn setup_terminal() -> Result<TerminalGuard> {
     enable_raw_mode()?;
-    let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen, Hide)?;
-
-    // Try to enable keyboard enhancement protocol (like Helix does)
-    // This makes terminals send Alt modifier instead of composed Unicode chars
-    // Ignore errors for terminals that don't support it
-    match execute!(
-        stdout,
-        PushKeyboardEnhancementFlags(
-            KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
-                | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
-        )
-    ) {
-        Ok(()) => tracing::debug!("Keyboard enhancement protocol enabled"),
-        Err(e) => tracing::debug!("Keyboard enhancement not available: {}", e),
-    }
-
-    let backend = CrosstermBackend::new(stdout);
-    let terminal = Terminal::new(backend)?;
+    // No guard exists yet, so a failed step has to be undone here
+    let terminal = restore_on_error(enter_tui(), restore_terminal_state)?;
 
     tracing::debug!("Terminal initialized");
 
@@ -97,6 +88,54 @@ pub fn setup_terminal() -> Result<TerminalGuard> {
     })
 }
 
+/// The steps of [`setup_terminal`] that follow raw mode.
+fn enter_tui() -> Result<Terminal<CrosstermBackend<io::Stdout>>> {
+    let mut stdout = io::stdout();
+    execute!(stdout, EnterAlternateScreen, Hide)?;
+    enable_optional_modes(&mut stdout);
+    Ok(Terminal::new(CrosstermBackend::new(stdout))?)
+}
+
+/// Run `restore` if `setup` failed; the setup error is the one returned.
+fn restore_on_error<T>(setup: Result<T>, restore: impl FnOnce() -> Result<()>) -> Result<T> {
+    setup.inspect_err(|_| {
+        if let Err(e) = restore() {
+            tracing::error!("Failed to restore terminal after a failed setup: {}", e);
+        }
+    })
+}
+
+/// Enable the input modes a terminal may not support; the app works without them.
+///
+/// Each is its own command: the legacy Windows console rejects both, and one
+/// rejection must not skip the other.
+fn enable_optional_modes(out: &mut impl io::Write) {
+    // Like Helix: makes terminals send the Alt modifier instead of composed Unicode chars
+    match execute!(
+        out,
+        PushKeyboardEnhancementFlags(
+            KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                | KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS
+        )
+    ) {
+        Ok(()) => tracing::debug!("Keyboard enhancement protocol enabled"),
+        Err(e) => tracing::debug!("Keyboard enhancement not available: {}", e),
+    }
+    if let Err(e) = execute!(out, EnableBracketedPaste) {
+        tracing::debug!("Bracketed paste not available: {}", e);
+    }
+}
+
+/// Undo [`enable_optional_modes`]; a mode that was never enabled is not an error.
+fn disable_optional_modes(out: &mut impl io::Write) {
+    if let Err(e) = execute!(out, DisableBracketedPaste) {
+        tracing::debug!("Bracketed paste not disabled: {}", e);
+    }
+    if let Err(e) = execute!(out, PopKeyboardEnhancementFlags) {
+        tracing::debug!("Keyboard enhancement not disabled: {}", e);
+    }
+}
+
 /// Undo everything [`setup_terminal`] did, on a fresh stdout handle.
 ///
 /// The single restore implementation shared by the normal exit path, the
@@ -104,8 +143,7 @@ pub fn setup_terminal() -> Result<TerminalGuard> {
 /// already-restored terminal is harmless.
 fn restore_terminal_state() -> Result<()> {
     let mut stdout = io::stdout();
-    // Ignore errors if the keyboard enhancement protocol is not supported
-    let _ = execute!(stdout, PopKeyboardEnhancementFlags);
+    disable_optional_modes(&mut stdout);
 
     disable_raw_mode()?;
     execute!(stdout, LeaveAlternateScreen, Show)?;
@@ -149,6 +187,38 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push((thread::current().id(), event));
+    }
+
+    // Elsewhere crossterm may call the console API instead of writing the sequences
+    #[cfg(unix)]
+    #[test]
+    fn bracketed_paste_is_enabled_and_disabled_with_the_other_optional_modes() {
+        let mut enabled = Vec::new();
+        enable_optional_modes(&mut enabled);
+        let mut disabled = Vec::new();
+        disable_optional_modes(&mut disabled);
+
+        assert!(String::from_utf8_lossy(&enabled).contains("\x1b[?2004h"));
+        assert!(String::from_utf8_lossy(&disabled).contains("\x1b[?2004l"));
+    }
+
+    #[test]
+    fn only_a_failed_setup_restores_and_its_error_is_kept() {
+        let mut restored = 0;
+        let mut restore = || {
+            restored += 1;
+            Err(anyhow::anyhow!("restore failed"))
+        };
+
+        let done = restore_on_error(Ok(1), &mut restore);
+        let failed = restore_on_error::<()>(Err(anyhow::anyhow!("no size")), &mut restore);
+
+        assert_eq!(done.ok(), Some(1));
+        assert_eq!(
+            failed.map_err(|e| e.to_string()),
+            Err("no size".to_string())
+        );
+        assert_eq!(restored, 1);
     }
 
     // Events are keyed by thread and the hooks never panic, so concurrent

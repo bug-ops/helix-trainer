@@ -14,7 +14,9 @@ use crate::input::typestate::{
     state_types::{TextObjectAroundPending, TextObjectInsidePending},
 };
 
-/// The key after `ma` / `mi` names the object; anything else cancels the sequence.
+/// The key after `ma` / `mi` names the object. As in `hx`, a character that is
+/// not an ASCII letter or digit names the pair made of it; a letter or digit
+/// with no object of its own only cancels the sequence.
 fn handle_object_key(
     scope: TextObjectScope,
     count: Option<NonZeroUsize>,
@@ -22,17 +24,16 @@ fn handle_object_key(
 ) -> HandlerResult {
     match key.code {
         // `m` is the closest surrounding pair
-        KeyCode::Char(
-            c @ ('w' | 'W' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`' | 'p'
-            | 'm'),
-        ) => with_pending_count(
-            count,
-            HandlerResult::Execute(NormalCommand::TextObject {
-                scope,
-                object: c,
-                count: None,
-            }),
-        ),
+        KeyCode::Char(c) if matches!(c, 'w' | 'W' | 'p' | 'm') || !c.is_ascii_alphanumeric() => {
+            with_pending_count(
+                count,
+                HandlerResult::Execute(NormalCommand::TextObject {
+                    scope,
+                    object: c,
+                    count: None,
+                }),
+            )
+        }
         _ => HandlerResult::Cancel,
     }
 }

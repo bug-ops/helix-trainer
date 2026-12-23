@@ -128,4 +128,33 @@ jobs:
         run: >-
           cargo miri test --doc --no-default-features --
           --skip src/game/ --skip src/minigame/ --skip src/config/scenarios.rs
-        continue-on-error: true
+
+  # A job over its time limit ends as `cancelled`, which `failure()` does not catch
+  report:
+    name: Report scheduled failure
+    needs: [miri, doctests]
+    if: >-
+      always() && github.event_name == 'schedule' &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Comment on the tracking issue or open one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Scheduled Miri run failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MIRI_RESULT: ${{ needs.miri.result }}
+          DOCTESTS_RESULT: ${{ needs.doctests.result }}
+        run: |
+          body="Scheduled Miri run $RUN_URL did not pass: tests $MIRI_RESULT, doc tests $DOCTESTS_RESULT."
+          number=$(gh issue list --state open --label ci/cd --limit 200 --json number,title \
+            --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body" --label P2 --label bug --label ci/cd
+          fi

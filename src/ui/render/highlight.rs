@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use crate::helix::{Language, SelectionBounds};
-use crate::ui::render::editor::CursorInfo;
+use crate::ui::render::editor::{CursorInfo, clusters};
 use ratatui::{
     style::{Color, Style},
     text::{Line, Span},
@@ -130,25 +130,9 @@ pub(crate) fn highlight_code_with_multi_cursor(
                 .highlight_line(line_text, &SYNTAX_SET)
                 .unwrap_or_default();
 
-            // Check for selections on this line
-            let line_has_any_selection = selections
-                .iter()
-                .any(|sel| line_has_selection(line_idx, sel));
-
             // Get cursors on this line
             let cursors_on_line: Vec<&CursorInfo> =
                 cursors.iter().filter(|c| c.pos.row() == line_idx).collect();
-
-            // If no overlays needed, just return syntax highlighted line
-            if !line_has_any_selection && cursors_on_line.is_empty() {
-                let spans: Vec<Span<'static>> = highlighted
-                    .into_iter()
-                    .map(|(style, text)| {
-                        Span::styled(text.to_string(), syntect_to_ratatui_style(style))
-                    })
-                    .collect();
-                return Line::from(spans);
-            }
 
             // Build per-character style map from syntax highlighting
             let mut char_styles: Vec<Style> = Vec::new();
@@ -160,7 +144,7 @@ pub(crate) fn highlight_code_with_multi_cursor(
             }
 
             // Build set of highlighted columns from selections
-            let line_chars: Vec<char> = line_text.chars().collect();
+            let line_len = line_text.chars().count();
             let mut highlighted_cols: HashSet<usize> = HashSet::new();
             for sel in selections {
                 if !line_has_selection(line_idx, sel) {
@@ -174,7 +158,7 @@ pub(crate) fn highlight_code_with_multi_cursor(
                 let end_col = if line_idx == sel.end().row() {
                     sel.end().col()
                 } else {
-                    line_chars.len()
+                    line_len
                 };
                 for col in start_col..end_col {
                     highlighted_cols.insert(col);
@@ -183,33 +167,31 @@ pub(crate) fn highlight_code_with_multi_cursor(
 
             let mut spans: Vec<Span<'static>> = Vec::new();
 
-            for (col, ch) in line_chars.iter().enumerate() {
-                // Check if cursor is at this position
-                let cursor_at_pos = cursors_on_line.iter().find(|c| c.pos.col() == col);
+            for (mut cols, cluster) in clusters(line_text) {
+                // A cursor or selection on any char of the cluster styles all of it
+                let cursor_at_pos = cursors_on_line.iter().find(|c| cols.contains(&c.pos.col()));
+                let syntax_style = char_styles
+                    .get(cols.start)
+                    .copied()
+                    .unwrap_or_else(Style::default);
 
-                if let Some(cursor) = cursor_at_pos {
+                let style = if let Some(cursor) = cursor_at_pos {
                     // Cursor takes priority
-                    spans.push(Span::styled(ch.to_string(), cursor.style()));
-                } else if highlighted_cols.contains(&col) {
+                    cursor.style()
+                } else if cols.any(|col| highlighted_cols.contains(&col)) {
                     // Selection highlight - preserve syntax foreground color
-                    let fg_color = char_styles
-                        .get(col)
-                        .and_then(|s| s.fg)
-                        .unwrap_or(Color::White);
-                    spans.push(Span::styled(
-                        ch.to_string(),
-                        Style::default().bg(super::SELECTION_BG_COLOR).fg(fg_color),
-                    ));
+                    Style::default()
+                        .bg(super::SELECTION_BG_COLOR)
+                        .fg(syntax_style.fg.unwrap_or(Color::White))
                 } else {
-                    // Regular character with syntax highlighting
-                    let style = char_styles.get(col).copied().unwrap_or_else(Style::default);
-                    spans.push(Span::styled(ch.to_string(), style));
-                }
+                    syntax_style
+                };
+                spans.push(Span::styled(cluster.to_string(), style));
             }
 
             // Handle cursor at end of line
             for cursor in &cursors_on_line {
-                if cursor.pos.col() >= line_chars.len() {
+                if cursor.pos.col() >= line_len {
                     spans.push(Span::styled("\u{2588}".to_string(), cursor.style()));
                 }
             }
@@ -283,6 +265,20 @@ mod tests {
         };
         let lines = highlight_code_with_multi_cursor(code, &[cursor], &[], Language::Rs);
         assert_eq!(lines.len(), 1);
+    }
+
+    /// #781: a combining mark stays with its base, on lines with and without an overlay.
+    #[test]
+    fn a_cluster_is_one_span() {
+        let cursor = CursorInfo {
+            pos: Pos::new(0, 1),
+            is_primary: true,
+        };
+        for cursors in [&[][..], &[cursor][..]] {
+            let lines = highlight_code_with_multi_cursor("e\u{301}x", cursors, &[], Language::Rs);
+            let spans: Vec<&str> = lines[0].spans.iter().map(|s| s.content.as_ref()).collect();
+            assert_eq!(spans, ["e\u{301}", "x"]);
+        }
     }
 
     #[test]

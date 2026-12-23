@@ -43,16 +43,18 @@ pub enum SearchDirection {
 
 /// Search state for the editor
 ///
-/// Stores the current search pattern, direction and compiled regex. Patterns
-/// match per line (`^` and `$` anchor at line ends), as in Helix.
+/// The pattern itself lives in the `/` register ([`Register::SEARCH`]); this
+/// keeps the direction of the last `/` or `?` and the regex last compiled from
+/// that register, so `n` does not rebuild it. Patterns match per line (`^` and
+/// `$` anchor at line ends), as in Helix.
+///
+/// [`Register::SEARCH`]: crate::helix::Register::SEARCH
 #[derive(Clone, Debug, Default)]
 pub struct SearchState {
-    /// The raw search pattern string
-    pattern: Option<String>,
     /// Search direction (forward or backward)
     direction: SearchDirection,
-    /// Compiled regex
-    regex: Option<Regex>,
+    /// The text last compiled and its regex
+    compiled: Option<(String, Regex)>,
 }
 
 impl SearchState {
@@ -61,40 +63,41 @@ impl SearchState {
         Self::default()
     }
 
-    /// Get the current search pattern
-    pub fn pattern(&self) -> Option<&str> {
-        self.pattern.as_deref()
-    }
-
     /// Get the search direction
     pub fn direction(&self) -> SearchDirection {
         self.direction
     }
 
-    /// Set search pattern and direction
+    /// Remember the direction of a `/` or `?` search
+    pub(crate) fn set_direction(&mut self, direction: SearchDirection) {
+        self.direction = direction;
+    }
+
+    /// Compile `pattern` for [`Self::find`], unless it is the one compiled last
     ///
-    /// Compiles the regex with Helix's default `search.smart-case`: a pattern
-    /// without uppercase characters matches case-insensitively.
+    /// Compiles with Helix's default `search.smart-case`: a pattern without
+    /// uppercase characters matches case-insensitively.
     ///
     /// # Errors
     ///
-    /// Returns a [`SimulatorError`] if `pattern` exceeds the length limit or is not a valid regex.
-    pub fn set_pattern(
-        &mut self,
-        pattern: &str,
-        direction: SearchDirection,
-    ) -> Result<(), SimulatorError> {
+    /// Returns a [`SimulatorError`] if `pattern` exceeds the length limit or is
+    /// not a valid regex.
+    pub fn compile(&mut self, pattern: &str) -> Result<(), SimulatorError> {
+        if self
+            .compiled
+            .as_ref()
+            .is_some_and(|(compiled, _)| compiled == pattern)
+        {
+            return Ok(());
+        }
         // Security: limit pattern length to prevent regex DoS
         if pattern.len() > MAX_PATTERN_LENGTH {
             return Err(SimulatorError::PatternTooLong {
                 max: MAX_PATTERN_LENGTH,
             });
         }
-
         let regex = compile_smart_case(pattern)?;
-        self.pattern = Some(pattern.to_string());
-        self.direction = direction;
-        self.regex = Some(regex);
+        self.compiled = Some((pattern.to_string(), regex));
         Ok(())
     }
 
@@ -103,14 +106,14 @@ impl SearchState {
     /// Searching forward finds the first match that starts at or after the
     /// byte `from`; searching backward finds the last match that ends at or
     /// before it. With no match that way the search wraps around the
-    /// document. `None` when there is no pattern or no match at all.
+    /// document. `None` when nothing was compiled or there is no match at all.
     pub fn find(
         &self,
         text: RopeSlice,
         from: usize,
         direction: SearchDirection,
     ) -> Option<Range<usize>> {
-        let regex = self.regex.as_ref()?;
+        let (_, regex) = self.compiled.as_ref()?;
         let found = match direction {
             SearchDirection::Forward => regex
                 .find(text.regex_input_at_bytes(from..))
@@ -121,18 +124,6 @@ impl SearchState {
                 .or_else(|| regex.find_iter(text.regex_input_at_bytes(from..)).last()),
         };
         found.map(|found| found.start()..found.end())
-    }
-
-    /// Clear the search state
-    pub fn clear(&mut self) {
-        self.pattern = None;
-        self.direction = SearchDirection::default();
-        self.regex = None;
-    }
-
-    /// Check if there is an active search pattern
-    pub fn has_pattern(&self) -> bool {
-        self.pattern.is_some()
     }
 }
 
@@ -149,34 +140,37 @@ mod tests {
         direction: SearchDirection,
     ) -> Option<Range<usize>> {
         let mut state = SearchState::new();
-        state
-            .set_pattern(pattern, SearchDirection::Forward)
-            .unwrap();
+        state.compile(pattern).unwrap();
         state.find(Rope::from_str(text).slice(..), from, direction)
     }
 
     #[test]
-    fn test_search_state_new() {
+    fn a_new_state_searches_forward_and_finds_nothing() {
         let state = SearchState::new();
-        assert!(state.pattern().is_none());
         assert_eq!(state.direction(), SearchDirection::Forward);
-        assert!(!state.has_pattern());
+        assert_eq!(
+            state.find(Rope::from_str("abc").slice(..), 0, SearchDirection::Forward),
+            None
+        );
     }
 
     #[test]
-    fn test_set_pattern_valid() {
-        let mut state = SearchState::new();
-        assert!(state.set_pattern("foo", SearchDirection::Forward).is_ok());
-        assert_eq!(state.pattern(), Some("foo"));
-        assert_eq!(state.direction(), SearchDirection::Forward);
-    }
-
-    #[test]
-    fn test_set_pattern_invalid_regex() {
-        let mut state = SearchState::new();
+    fn compile_reports_an_invalid_regex() {
         assert_matches!(
-            state.set_pattern("[invalid", SearchDirection::Forward),
+            SearchState::new().compile("[invalid"),
             Err(SimulatorError::InvalidRegex(_))
+        );
+    }
+
+    #[test]
+    fn compile_limits_the_pattern_length() {
+        let mut state = SearchState::new();
+        assert!(state.compile(&"a".repeat(MAX_PATTERN_LENGTH)).is_ok());
+        assert_matches!(
+            state.compile(&"a".repeat(MAX_PATTERN_LENGTH + 1)),
+            Err(SimulatorError::PatternTooLong {
+                max: MAX_PATTERN_LENGTH
+            })
         );
     }
 
@@ -252,65 +246,8 @@ mod tests {
     }
 
     #[test]
-    fn no_pattern_and_no_match_find_nothing() {
-        let rope = Rope::from_str("abc");
-        assert_eq!(
-            SearchState::new().find(rope.slice(..), 0, SearchDirection::Forward),
-            None
-        );
+    fn a_pattern_without_a_match_finds_nothing() {
         assert_eq!(find("zzz", "abc", 0, SearchDirection::Forward), None);
         assert_eq!(find("zzz", "abc", 0, SearchDirection::Backward), None);
-    }
-
-    #[test]
-    fn test_clear() {
-        let mut state = SearchState::new();
-        state.set_pattern("foo", SearchDirection::Forward).unwrap();
-        state.clear();
-
-        assert!(state.pattern().is_none());
-        assert!(!state.has_pattern());
-    }
-
-    #[test]
-    fn test_has_pattern() {
-        let mut state = SearchState::new();
-        assert!(!state.has_pattern());
-
-        state.set_pattern("foo", SearchDirection::Forward).unwrap();
-        assert!(state.has_pattern());
-
-        state.clear();
-        assert!(!state.has_pattern());
-    }
-
-    #[test]
-    fn test_search_direction_default() {
-        assert_eq!(SearchDirection::default(), SearchDirection::Forward);
-    }
-
-    #[test]
-    fn test_pattern_length_limit() {
-        let mut state = SearchState::new();
-        // Create a pattern longer than MAX_PATTERN_LENGTH (1000)
-        let long_pattern = "a".repeat(1001);
-        let result = state.set_pattern(&long_pattern, SearchDirection::Forward);
-        assert_matches!(
-            result,
-            Err(SimulatorError::PatternTooLong {
-                max: MAX_PATTERN_LENGTH
-            })
-        );
-        assert!(state.pattern().is_none());
-    }
-
-    #[test]
-    fn test_pattern_at_length_limit() {
-        let mut state = SearchState::new();
-        // Create a pattern exactly at MAX_PATTERN_LENGTH (1000)
-        let pattern = "a".repeat(1000);
-        let result = state.set_pattern(&pattern, SearchDirection::Forward);
-        assert!(result.is_ok());
-        assert!(state.pattern().is_some());
     }
 }

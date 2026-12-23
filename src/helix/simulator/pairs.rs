@@ -5,7 +5,10 @@
 //! inside literals and comments are not code, a comment pairs its own brackets
 //! and quotes, and Rust generic `<>` are told from operators by spacing. From
 //! whitespace in a plain comment only the pair ending its text is found, when
-//! the text starts with the same opener.
+//! the text starts with the same opener. A Rust `//` comment leads on to the
+//! code around it once that pair is passed. Markdown and Rust doc comments are
+//! read block by block: from a word or a blank only the pair made of the first
+//! and last punctuation of the block is found.
 //! Explicit-character objects (`md(`, `mi"`) stay plaintext, as in `hx`, and
 //! do not use it.
 
@@ -15,7 +18,7 @@ use std::num::NonZeroUsize;
 use helix_core::match_brackets::{BRACKETS, find_matching_bracket_plaintext};
 use helix_core::{Range, Rope};
 
-use crate::helix::language::{LanguageRules, PairSyntax};
+use crate::helix::language::{Language, LanguageRules, PairSyntax};
 use crate::helix::newline_indent::lexer::{Kind, Lexed, Span};
 
 /// `()`, `{}`, `[]` and `<>`; [`BRACKETS`] continues with the typographic and
@@ -27,12 +30,20 @@ const PROSE_QUOTES: &[char] = &['"', '\'', '`'];
 /// Backticks pair in Markdown, not in a code comment
 const COMMENT_QUOTES: &[char] = &['"', '\''];
 
+/// Fenced Rust code takes its string quotes from its lexer
+const RUST_FENCE_QUOTES: &[char] = &['`'];
+
+/// ASCII punctuation the Markdown grammar of `hx` reads as part of a word
+const WORD_PUNCTUATION: &[char] = &['$', '*', '_', '~'];
+
 /// The part of a document a pair belongs to; a pair never crosses it
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Region {
     Code,
-    /// The comment with this index
+    /// The plain comment with this index
     Comment(usize),
+    /// Rust doc comments; their pairs never leave a [`Block`]
+    Doc,
 }
 
 /// Two characters that match, by char index
@@ -60,6 +71,205 @@ struct Comment {
     kind: CommentKind,
 }
 
+/// One line of Markdown, of a document or of a doc comment
+struct Line {
+    number: usize,
+    /// Its text, line break included
+    text: std::ops::Range<usize>,
+}
+
+/// A Markdown block, which `hx` reads inline as one unit
+struct Block {
+    /// The text of each of its lines
+    lines: Vec<std::ops::Range<usize>>,
+    /// Where the first line begins past the block marker
+    start: usize,
+    /// The fence that opens it; code between fences keeps the plain pair
+    /// matching
+    fence: Option<Fence>,
+    /// The same for blocks `hx` reads as one paragraph: those of doc comments
+    /// parted only by code
+    paragraph: usize,
+}
+
+impl Block {
+    fn span(&self) -> std::ops::Range<usize> {
+        self.start..self.lines.last().map_or(self.start, |line| line.end)
+    }
+
+    /// The positions of its text, without the gaps between the lines
+    fn positions(&self) -> impl DoubleEndedIterator<Item = usize> {
+        let lines = self.lines.iter().cloned().flatten();
+        lines.filter(|&at| at >= self.start)
+    }
+}
+
+/// A line of three backticks or tildes, which opens or closes fenced code
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Fence {
+    /// The backtick or tilde it is made of; only the same one closes it
+    mark: char,
+    code: FencedCode,
+}
+
+/// What `hx` parses the code after a fence as
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FencedCode {
+    Rust,
+    Other,
+}
+
+impl Fence {
+    /// The fence `line` is, if it is one; a doc comment of `region`
+    /// [`Region::Doc`] takes code of no named language for Rust
+    fn of(line: &[char], region: Region) -> Option<Self> {
+        let (mark, info) = Self::split(line)?;
+        let info: String = info.iter().collect();
+        let language = info.trim().split([',', ' ']).next().unwrap_or_default();
+        let code = match language {
+            "rust" | "rs" => FencedCode::Rust,
+            "" | "ignore" | "should_panic" | "no_run" | "compile_fail" | "standalone_crate"
+            | "custom"
+                if region == Region::Doc =>
+            {
+                FencedCode::Rust
+            }
+            _ if region == Region::Doc && language.starts_with("edition") => FencedCode::Rust,
+            _ => FencedCode::Other,
+        };
+        Some(Self { mark, code })
+    }
+
+    /// The mark of the fence `line` is and what follows it
+    fn split(line: &[char]) -> Option<(char, &[char])> {
+        let indent = line.iter().take_while(|ch| ch.is_whitespace()).count();
+        let rest = &line[indent..];
+        let &mark = rest.first().filter(|&&ch| matches!(ch, '`' | '~'))?;
+        let length = rest.iter().take_while(|&&ch| ch == mark).count();
+        let info = &rest[length..];
+        // A backtick in the info string makes the line an inline code span.
+        (length >= 3 && !(mark == '`' && info.contains(&'`'))).then_some((mark, info))
+    }
+}
+
+/// What opens a Markdown line, and where its text starts
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Marker {
+    Paragraph,
+    /// A heading ends with its line
+    Heading(usize),
+    ListItem(usize),
+    Quote(usize),
+}
+
+impl Marker {
+    fn of(line: &[char]) -> Self {
+        let indent = line.iter().take_while(|ch| ch.is_whitespace()).count();
+        let rest = &line[indent..];
+        let gap = |at: usize| rest.get(at).is_none_or(|ch| ch.is_whitespace());
+        let digits = rest.iter().take_while(|ch| ch.is_ascii_digit()).count();
+        let hashes = rest.iter().take_while(|&&ch| ch == '#').count();
+        match rest.first() {
+            Some('#') if gap(hashes) => Self::Heading(indent + hashes),
+            Some('>') => Self::Quote(indent + 1),
+            Some('-' | '*' | '+') if gap(1) => {
+                let task = matches!(rest.get(1..5), Some([' ', '[', ' ' | 'x' | 'X', ']']));
+                Self::ListItem(indent + if task { 5 } else { 1 })
+            }
+            _ if digits > 0 && matches!(rest.get(digits), Some('.' | ')')) && gap(digits + 1) => {
+                Self::ListItem(indent + digits + 1)
+            }
+            _ => Self::Paragraph,
+        }
+    }
+
+    fn len(self) -> usize {
+        match self {
+            Self::Paragraph => 0,
+            Self::Heading(len) | Self::ListItem(len) | Self::Quote(len) => len,
+        }
+    }
+}
+
+/// Where the walk `hx` makes outwards through a comment or a block ends
+enum Walk {
+    Found((usize, usize)),
+    /// A step found no pair
+    Lost,
+    /// Past the end of the text, with this many pairs still wanted
+    Past(NonZeroUsize),
+}
+
+/// Step from the end of `range` through `text`, one pair found by `step` at a
+/// time, until the `count`th pair around the range
+fn walk(
+    range: Range,
+    count: NonZeroUsize,
+    text: std::ops::Range<usize>,
+    step: impl Fn(usize) -> Option<(usize, usize)>,
+) -> Walk {
+    let (from, to) = (range.from(), range.to());
+    let mut wanted = count;
+    let mut at = to;
+    while text.contains(&at) {
+        let Some((open, close)) = step(at) else {
+            return Walk::Lost;
+        };
+        if open <= from && close + 1 >= to {
+            let Some(less) = NonZeroUsize::new(wanted.get() - 1) else {
+                return Walk::Found((open, close));
+            };
+            // Without progress every further step finds this pair again.
+            if close + 1 == at {
+                return Walk::Found((open, close));
+            }
+            wanted = less;
+        } else if close < at {
+            return Walk::Lost;
+        }
+        at = close + 1;
+    }
+    Walk::Past(wanted)
+}
+
+/// For each position of `span`, the value of the last of `nodes` whose range
+/// holds it; `nodes` come in the order their ranges start
+fn innermost<T: Copy>(
+    span: std::ops::Range<usize>,
+    nodes: impl IntoIterator<Item = (std::ops::Range<usize>, T)>,
+) -> Vec<Option<T>> {
+    let mut nodes = nodes.into_iter().peekable();
+    let mut open: Vec<(std::ops::Range<usize>, T)> = Vec::new();
+    span.map(|at| {
+        while let Some(node) = nodes.next_if(|(range, _)| range.start <= at) {
+            open.push(node);
+        }
+        while open.pop_if(|(range, _)| range.end <= at).is_some() {}
+        open.last().map(|&(_, value)| value)
+    })
+    .collect()
+}
+
+/// What stands between the parentheses of a Markdown link
+struct Link {
+    /// The first and last character of its title
+    title: Option<(usize, usize)>,
+}
+
+/// The inline nodes of the Markdown blocks, read once so that no step of a
+/// walk rescans the pairs
+#[derive(Default)]
+struct Inline {
+    /// For each position, the ends of the innermost node strictly around it
+    around: Vec<Option<(usize, usize)>>,
+    /// For each position, the opener of the innermost node holding it, ends
+    /// included
+    level: Vec<Option<usize>>,
+    /// Positions of brackets and quotes in order, by the paragraph and level
+    /// of their pair
+    siblings: HashMap<(usize, Option<usize>), Vec<usize>>,
+}
+
 /// Whether a cursor on the closer of a pair is inside that pair
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Closer {
@@ -78,6 +288,11 @@ pub(crate) struct PairIndex {
     partners: HashMap<usize, usize>,
     /// In document order
     comments: Vec<Comment>,
+    /// Markdown blocks in document order
+    blocks: Vec<Block>,
+    /// The Markdown links, by the `(` that follows their `]`
+    links: HashMap<usize, Link>,
+    inline: Inline,
     syntax: PairSyntax,
 }
 
@@ -91,12 +306,19 @@ impl PairIndex {
             pairs: Vec::new(),
             partners: HashMap::new(),
             comments: Vec::new(),
+            blocks: Vec::new(),
+            links: HashMap::new(),
+            inline: Inline::default(),
             syntax: language.pair_syntax,
         };
         match (language.pair_syntax, &language.newline) {
             (PairSyntax::Python | PairSyntax::Rust, Some(rules)) => {
                 let lexed = Lexed::new(doc, language, rules);
                 index.scan_code(lexed.spans(), rules.string_quotes);
+                index.scan_blocks(&index.doc_comment_lines(), Region::Doc);
+            }
+            (PairSyntax::Markdown, _) => {
+                index.scan_blocks(&index.lines_of(0..index.chars.len()), Region::Code);
             }
             _ => index.scan_prose(0..index.chars.len(), Region::Code, PROSE_QUOTES),
         }
@@ -106,11 +328,126 @@ impl PairIndex {
             .iter()
             .flat_map(|pair| [(pair.open, pair.close), (pair.close, pair.open)])
             .collect();
+        if !index.blocks.is_empty() {
+            index.links = index.find_links();
+            index.inline = index.read_inline();
+        }
         index
+    }
+
+    /// The `(` after a `]` that hold a link destination, not plain text
+    fn find_links(&self) -> HashMap<usize, Link> {
+        let blanks: Vec<usize> = (0..self.chars.len())
+            .filter(|&at| self.chars[at].is_ascii_whitespace())
+            .collect();
+        self.pairs
+            .iter()
+            .filter(|pair| {
+                self.chars[pair.open] == '(' && pair.open > 0 && self.chars[pair.open - 1] == ']'
+            })
+            .filter_map(|pair| {
+                let link = self.read_link(pair.open + 1..pair.close, &blanks)?;
+                Some((pair.open, link))
+            })
+            .collect()
+    }
+
+    /// The link `span` makes of its parentheses, if it holds an optional
+    /// destination, then an optional title
+    fn read_link(&self, span: std::ops::Range<usize>, blanks: &[usize]) -> Option<Link> {
+        let start = self.past_gap(span.start, span.end);
+        if start == span.end {
+            return Some(Link { title: None });
+        }
+        let mut last = span.end - 1;
+        while self.is_gap(last) {
+            last -= 1;
+        }
+        let ends = (self.chars[start], self.chars[last]);
+        // A title needs no destination before it.
+        if last > start && matches!(ends, ('"', '"') | ('\'', '\'')) {
+            return Some(Link {
+                title: Some((start, last)),
+            });
+        }
+        let end = if self.chars[start] == '<' {
+            let inside = &self.chars[start + 1..span.end];
+            let stop = inside
+                .iter()
+                .position(|&ch| matches!(ch, '<' | '>' | '\n'))?;
+            (inside[stop] == '>').then_some(start + stop + 2)?
+        } else {
+            let next = blanks.partition_point(|&at| at < start);
+            blanks.get(next).map_or(span.end, |&at| at.min(span.end))
+        };
+        let title = self.past_gap(end, span.end);
+        if title == span.end {
+            return Some(Link { title: None });
+        }
+        let quoted = matches!(
+            (self.chars[title], self.chars[last]),
+            ('"', '"') | ('\'', '\'') | ('(', ')')
+        );
+        (title > end && last > title && quoted).then_some(Link {
+            title: Some((title, last)),
+        })
+    }
+
+    /// Whether `pos` holds nothing of a Markdown text: a blank, or what opens a
+    /// line of a doc comment
+    fn is_gap(&self, pos: usize) -> bool {
+        self.chars[pos].is_ascii_whitespace()
+            || self.syntax != PairSyntax::Markdown && self.region_at(pos) != Region::Doc
+    }
+
+    fn past_gap(&self, mut at: usize, end: usize) -> usize {
+        while at < end && self.is_gap(at) {
+            at += 1;
+        }
+        at
+    }
+
+    fn read_inline(&self) -> Inline {
+        let region = match self.syntax {
+            PairSyntax::Markdown => Region::Code,
+            _ => Region::Doc,
+        };
+        let pairs = || self.pairs.iter().filter(|pair| pair.region == region);
+        let nodes = || pairs().filter(|pair| self.is_inline_node(pair.open, pair.close));
+        let all = 0..self.chars.len();
+        let around = nodes().map(|pair| (pair.open + 1..pair.close, (pair.open, pair.close)));
+        let level = innermost(
+            all.clone(),
+            nodes().map(|pair| (pair.open..pair.close + 1, pair.open)),
+        );
+        let mut siblings: HashMap<_, Vec<usize>> = HashMap::new();
+        for pair in pairs() {
+            let started = self
+                .blocks
+                .partition_point(|block| block.lines[0].start <= pair.open);
+            let Some(block) = self.blocks[..started].last() else {
+                continue;
+            };
+            let key = (block.paragraph, level[pair.open]);
+            let ends = siblings.entry(key).or_default();
+            ends.extend([pair.open, pair.close]);
+        }
+        for ends in siblings.values_mut() {
+            ends.sort_unstable();
+        }
+        Inline {
+            around: innermost(all, around),
+            level,
+            siblings,
+        }
     }
 
     /// The `count`th pair around `range`, innermost first, opener first
     pub(crate) fn enclosing(&self, range: Range, count: NonZeroUsize) -> Option<(usize, usize)> {
+        // From a quote of a fence without a grammar `hx` finds no pair.
+        if range.len() == 1 && self.plain_fence_quote(range.from()).is_some() {
+            return None;
+        }
         // `hx` searches from the position after the range, not its last character.
         let to = range.to();
         let region = match self.region_at(to) {
@@ -123,17 +460,195 @@ impl PairIndex {
             region => region,
         };
         match region {
+            Region::Doc => self.enclosing_in_block(region, range, count),
+            Region::Code if self.syntax == PairSyntax::Markdown => {
+                self.enclosing_in_block(region, range, count)
+            }
+            Region::Comment(index)
+                if self.syntax == PairSyntax::Rust
+                    && self.comments[index].kind == CommentKind::Line =>
+            {
+                self.enclosing_through_line_comment(index, range, count)
+            }
             Region::Comment(index) if self.is_blank(to) => {
-                let ending = self.pair_ending_comment(index).filter(|&(open, close)| {
+                self.pair_ending_comment(index).filter(|&(open, close)| {
                     count == NonZeroUsize::MIN && open <= range.from() && close + 1 >= to
-                });
-                match self.comments[index].kind {
-                    CommentKind::Line | CommentKind::Block => ending,
-                    CommentKind::Doc => ending.or_else(|| self.enclosing_in(region, range, count)),
-                }
+                })
             }
             region => self.enclosing_in(region, range, count),
         }
+    }
+
+    /// `hx` reaches the code around a `//` comment only past a pair that ends
+    /// the comment
+    fn enclosing_through_line_comment(
+        &self,
+        index: usize,
+        range: Range,
+        count: NonZeroUsize,
+    ) -> Option<(usize, usize)> {
+        let region = Region::Comment(index);
+        let text = self.comments[index].text.clone();
+        let first = self.pairs.partition_point(|pair| pair.open < text.start);
+        let own = self.pairs[first..]
+            .iter()
+            .take_while(|pair| pair.open < text.end)
+            .filter(|pair| pair.region == region)
+            .map(|pair| (pair.open..pair.close + 1, (pair.open, pair.close)));
+        let around = innermost(text.clone(), own);
+        let step = |at| {
+            if self.is_blank(at) {
+                // `hx` can hang behind that pair, where it never gets past it.
+                self.pair_ending_comment(index)
+                    .filter(|&(_, close)| close >= at)
+            } else {
+                around[at - text.start].or_else(|| self.pair_after(region, at))
+            }
+        };
+        match walk(range, count, text.clone(), step) {
+            Walk::Found(pair) => Some(pair),
+            Walk::Lost => None,
+            Walk::Past(wanted) => self.enclosing_in(Region::Code, range, wanted),
+        }
+    }
+
+    /// The `count`th pair around `range` in the Markdown block it ends in
+    fn enclosing_in_block(
+        &self,
+        region: Region,
+        range: Range,
+        count: NonZeroUsize,
+    ) -> Option<(usize, usize)> {
+        let Some(block) = self.block_at(range.to()) else {
+            return self.enclosing_in(region, range, count);
+        };
+        match walk(range, count, self.block_text(block), |at| {
+            self.pair_in_block(block, at)
+        }) {
+            Walk::Found(pair) => Some(pair),
+            Walk::Lost | Walk::Past(_) => None,
+        }
+    }
+
+    /// The pair `mm` finds from `pos`, on neither a bracket nor a quote, in a
+    /// Markdown block
+    fn around_in_block(&self, region: Region, pos: usize) -> Option<(usize, usize)> {
+        let Some(block) = self.block_at(pos) else {
+            return self.enclosing_in(region, Range::new(pos, pos + 1), NonZeroUsize::MIN);
+        };
+        self.block_text(block)
+            .contains(&pos)
+            .then(|| self.pair_in_block(block, pos))?
+    }
+
+    /// The span of `block` without its final line break: past its last
+    /// character there is nothing to match from
+    fn block_text(&self, block: &Block) -> std::ops::Range<usize> {
+        let mut text = block.span();
+        while text.end > text.start && matches!(self.chars[text.end - 1], '\n' | '\r') {
+            text.end -= 1;
+        }
+        text
+    }
+
+    /// The pair `hx` finds from `pos` of a Markdown block: punctuation matches
+    /// its siblings, a word or a blank the ends of the inline node around it
+    fn pair_in_block(&self, block: &Block, pos: usize) -> Option<(usize, usize)> {
+        let node = self.inline.around[pos];
+        // The content of a code span or a tag is opaque, that of a link is not.
+        if let Some((open, close)) = node
+            && matches!(self.chars[open], '`' | '<')
+        {
+            return Some((open, close));
+        }
+        if self.is_punctuation(pos) {
+            return self.sibling_pair(block, pos);
+        }
+        if node.is_some_and(|(open, _)| self.is_between_link_parts(open, pos)) {
+            return None;
+        }
+        match node {
+            Some((open, close)) => self
+                .pair_of_ends((open + 1..close).filter(|&at| !self.is_gap(at)))
+                // A link title stands apart from the destination before it.
+                .filter(|&(start, _)| self.chars[open] != '(' || start <= pos)
+                .or(Some((open, close))),
+            None => self.pair_of_ends(block.positions()),
+        }
+    }
+
+    /// Whether `pos` is a blank of the link opening at `open`, outside its
+    /// title, where `hx` finds nothing
+    fn is_between_link_parts(&self, open: usize, pos: usize) -> bool {
+        self.links.get(&open).is_some_and(|link| {
+            let in_title = |(start, end)| start < pos && pos < end;
+            self.is_gap(pos) && !link.title.is_some_and(in_title)
+        })
+    }
+
+    /// The block `pos` lies in, unless it holds fenced code
+    fn block_at(&self, pos: usize) -> Option<&Block> {
+        let started = self.blocks.partition_point(|block| block.start <= pos);
+        self.blocks[..started]
+            .last()
+            .filter(|block| block.fence.is_none() && block.span().contains(&pos))
+    }
+
+    fn is_punctuation(&self, pos: usize) -> bool {
+        self.chars
+            .get(pos)
+            .is_some_and(|ch| ch.is_ascii_punctuation() && !WORD_PUNCTUATION.contains(ch))
+    }
+
+    /// Whether `hx` parses the pair as an inline node of its own: a code span,
+    /// an HTML tag, a link label or a link destination
+    fn is_inline_node(&self, open: usize, close: usize) -> bool {
+        match self.chars[open] {
+            '`' => true,
+            '<' => self.chars[open + 1].is_ascii_alphabetic(),
+            '[' => close > open + 1,
+            '(' => self.links.contains_key(&open),
+            _ => false,
+        }
+    }
+
+    /// The pair of the first bracket or quote at or after `pos` within the
+    /// same paragraph and inline node, inner nodes skipped
+    fn sibling_pair(&self, block: &Block, pos: usize) -> Option<(usize, usize)> {
+        let key = (block.paragraph, self.inline.level[pos]);
+        let ends = self.inline.siblings.get(&key)?;
+        let at = *ends.get(ends.partition_point(|&end| end < pos))?;
+        let other = *self.partners.get(&at)?;
+        Some((at.min(other), at.max(other)))
+    }
+
+    /// The pair made of the first and last punctuation among `text`, unless an
+    /// inline node hides either
+    fn pair_of_ends(&self, text: impl DoubleEndedIterator<Item = usize>) -> Option<(usize, usize)> {
+        let mut punctuation = text.filter(|&at| self.is_punctuation(at));
+        let first = punctuation.next()?;
+        let last = punctuation.next_back()?;
+        let opens_node = self
+            .partners
+            .get(&first)
+            .is_some_and(|&close| close > first && self.is_inline_node(first, close));
+        let closes_node = self
+            .partners
+            .get(&last)
+            .is_some_and(|&open| open < last && self.is_inline_node(open, last));
+        if opens_node || closes_node {
+            return None;
+        }
+        self.ending_pair(first, last)
+    }
+
+    /// The first pair of `region` that opens after `pos`
+    fn pair_after(&self, region: Region, pos: usize) -> Option<(usize, usize)> {
+        let after = self.pairs.partition_point(|pair| pair.open <= pos);
+        self.pairs[after..]
+            .iter()
+            .find(|pair| pair.region == region)
+            .map(|pair| (pair.open, pair.close))
     }
 
     fn is_blank(&self, pos: usize) -> bool {
@@ -148,6 +663,12 @@ impl PairIndex {
         let chars = &self.chars[text.clone()];
         let first = text.start + chars.iter().position(|ch| !ch.is_whitespace())?;
         let close = text.start + chars.iter().rposition(|ch| !ch.is_whitespace())?;
+        self.ending_pair(first, close)
+    }
+
+    /// The pair closing on `close` of a text whose outermost characters are
+    /// `first` and `close`
+    fn ending_pair(&self, first: usize, close: usize) -> Option<(usize, usize)> {
         let open = match self.partners.get(&close) {
             Some(&partner) if partner < close => {
                 (self.chars[partner] == self.chars[first]).then_some(partner)
@@ -170,7 +691,8 @@ impl PairIndex {
     ) -> Option<(usize, usize)> {
         let (from, to) = (range.from(), range.to());
         let closer = match (self.syntax, region) {
-            (PairSyntax::Prose, _) | (_, Region::Comment(_)) => Closer::Own,
+            (PairSyntax::Prose | PairSyntax::Markdown, _)
+            | (_, Region::Comment(_) | Region::Doc) => Closer::Own,
             (PairSyntax::Python | PairSyntax::Rust, Region::Code) => Closer::Parent,
         };
         let opened = self.pairs.partition_point(|pair| pair.open <= from);
@@ -192,12 +714,59 @@ impl PairIndex {
     /// it, else in Rust the `]` of the index the name under it starts, else the
     /// closer of the enclosing pair
     pub(crate) fn matching(&self, pos: usize) -> Option<usize> {
-        self.partners
-            .get(&pos)
-            .copied()
+        // `hx` matches such a quote with its siblings, the earlier ones first.
+        let (before, after) = self.sibling_quotes(pos);
+        before
+            .or_else(|| self.partners.get(&pos).copied())
+            .or(after)
             .or_else(|| self.text_partner(pos))
             .or_else(|| self.indexed_closer(pos))
             .or_else(|| self.closer_around(pos))
+    }
+
+    /// The fenced block without a grammar that has a quote at `pos`, with the
+    /// index of its line and the quote
+    fn plain_fence_quote(&self, pos: usize) -> Option<(&Block, usize, char)> {
+        let quote = *self.chars.get(pos).filter(|ch| PROSE_QUOTES.contains(ch))?;
+        let started = self.blocks.partition_point(|block| block.start <= pos);
+        let block = self.blocks[..started].last().filter(
+            |block| matches!(block.fence, Some(fence) if fence.code == FencedCode::Other),
+        )?;
+        let lines = block.lines.partition_point(|line| line.start <= pos);
+        let line = lines.checked_sub(1)?;
+        self.content(block, &block.lines[line..lines])
+            .any(|at| at == pos)
+            .then_some((block, line, quote))
+    }
+
+    /// The nearest same quote before and after the one at `pos`, on any line of
+    /// its fenced block without a grammar
+    fn sibling_quotes(&self, pos: usize) -> (Option<usize>, Option<usize>) {
+        let Some((block, line, quote)) = self.plain_fence_quote(pos) else {
+            return (None, None);
+        };
+        let same = |&at: &usize| self.chars[at] == quote;
+        let before = self.content(block, &block.lines[..=line]).rev();
+        let after = self.content(block, &block.lines[line..]);
+        (
+            before.skip_while(|&at| at >= pos).find(same),
+            after.skip_while(|&at| at <= pos).find(same),
+        )
+    }
+
+    /// The positions of `lines` of `block`, without its fences, which pair with
+    /// nothing
+    fn content<'a>(
+        &'a self,
+        block: &Block,
+        lines: &'a [std::ops::Range<usize>],
+    ) -> impl DoubleEndedIterator<Item = usize> + 'a {
+        let mark = block.fence.map(|fence| fence.mark);
+        let kept = lines.iter().filter(move |line| {
+            let fence = Fence::split(&self.chars[(*line).clone()]);
+            mark.is_none_or(|mark| fence.is_none_or(|(other, _)| other != mark))
+        });
+        kept.cloned().flatten()
     }
 
     /// The closer `mm` goes to from a cursor on neither a bracket nor a quote
@@ -206,14 +775,17 @@ impl PairIndex {
         // `mm` searches from the cursor itself.
         let nested = || self.enclosing_in(region, Range::new(pos, pos + 1), NonZeroUsize::MIN);
         let pair = match region {
+            Region::Doc => self.around_in_block(region, pos),
+            Region::Code if self.syntax == PairSyntax::Markdown => {
+                self.around_in_block(region, pos)
+            }
             Region::Comment(index) if self.is_blank(pos) => {
                 let ending = self.pair_ending_comment(index);
                 // Only `//` comments use it from outside: `hx` can hang there on delimited ones.
-                let around = ending.filter(|&(open, close)| (open..close).contains(&pos));
-                match self.comments[index].kind {
-                    CommentKind::Line => ending,
-                    CommentKind::Block => around,
-                    CommentKind::Doc => around.or_else(nested),
+                if self.comments[index].kind == CommentKind::Line {
+                    ending
+                } else {
+                    ending.filter(|&(open, close)| (open..close).contains(&pos))
                 }
             }
             _ => nested(),
@@ -233,7 +805,8 @@ impl PairIndex {
             .pairs
             .iter()
             .any(|pair| self.chars[pair.open] == '`' && pair.open < pos && pos < pair.close);
-        if self.syntax != PairSyntax::Prose || !typographic || in_code_span {
+        let prose = matches!(self.syntax, PairSyntax::Prose | PairSyntax::Markdown);
+        if !prose || !typographic || in_code_span {
             return None;
         }
         let blank = |line: usize| self.doc.line(line).chars().all(char::is_whitespace);
@@ -269,17 +842,146 @@ impl PairIndex {
             .comments
             .partition_point(|comment| comment.text.start <= pos);
         match started.checked_sub(1) {
-            Some(last) if self.comments[last].text.contains(&pos) => Region::Comment(last),
+            Some(last) if self.comments[last].text.contains(&pos) => {
+                if self.comments[last].kind == CommentKind::Doc {
+                    Region::Doc
+                } else {
+                    Region::Comment(last)
+                }
+            }
             _ => Region::Code,
+        }
+    }
+
+    /// The lines of `span`, cut to it
+    fn lines_of(&self, span: std::ops::Range<usize>) -> Vec<Line> {
+        let mut start = span.start;
+        let mut number = self.doc.char_to_line(start);
+        let mut lines = Vec::new();
+        for at in span.clone() {
+            if self.chars[at] == '\n' || at + 1 == span.end {
+                lines.push(Line {
+                    number,
+                    text: start..at + 1,
+                });
+                start = at + 1;
+                number += 1;
+            }
+        }
+        lines
+    }
+
+    fn doc_comment_lines(&self) -> Vec<Line> {
+        self.comments
+            .iter()
+            .filter(|comment| comment.kind == CommentKind::Doc)
+            .flat_map(|comment| self.lines_of(comment.text.clone()))
+            .collect()
+    }
+
+    /// Cut Markdown `lines` into blocks and pair the characters of each on its own
+    fn scan_blocks(&mut self, lines: &[Line], region: Region) {
+        let first = self.blocks.len();
+        let mut fenced: Option<Fence> = None;
+        let mut previous: Option<(usize, Marker)> = None;
+        for line in lines {
+            let chars = &self.chars[line.text.clone()];
+            let marker = Marker::of(chars);
+            // Inside fenced code only the mark that opened it makes a fence.
+            let fence = Fence::of(chars, region)
+                .filter(|fence| fenced.is_none_or(|open| open.mark == fence.mark));
+            // Whether the line goes on with the paragraph above it.
+            let follows = previous.is_some_and(|(_, above)| {
+                fenced.is_some()
+                    || fence.is_none()
+                        && !matches!(above, Marker::Heading(_))
+                        && (marker == Marker::Paragraph
+                            || matches!((above, marker), (Marker::Quote(_), Marker::Quote(_))))
+            });
+            let joins = follows && previous.is_some_and(|(number, _)| number + 1 == line.number);
+            let blank = chars.iter().all(|ch| ch.is_whitespace());
+            match self.blocks[first..].last_mut().filter(|_| joins) {
+                Some(block) => block.lines.push(line.text.clone()),
+                None if !blank || fenced.is_some() => {
+                    let above = self.blocks[first..].last().filter(|_| follows);
+                    let paragraph = above.map_or(self.blocks.len(), |block| block.paragraph);
+                    self.blocks.push(Block {
+                        lines: vec![line.text.clone()],
+                        start: line.text.start + marker.len(),
+                        // An open fence reaches into the next doc comment, as in `hx`.
+                        fence: fenced.or(fence),
+                        paragraph,
+                    });
+                }
+                None => {}
+            }
+            // The closing fence ends its block, so nothing joins it.
+            let closed = fenced.is_some() && fence.is_some();
+            if fence.is_some() {
+                fenced = if closed { None } else { fence };
+            }
+            previous = ((fenced.is_some() || !blank) && !closed).then_some((line.number, marker));
+        }
+        for at in first..self.blocks.len() {
+            let block = &self.blocks[at];
+            let code = block.fence.map(|fence| fence.code);
+            let mut text: Vec<usize> = self.content(block, &block.lines).collect();
+            match code {
+                None => {
+                    // Without the line breaks, quotes pair across the lines of a block.
+                    text.retain(|&at| self.chars[at] != '\n');
+                    self.scan_prose(text, region, PROSE_QUOTES);
+                }
+                // Fenced code pairs its quotes line by line.
+                Some(FencedCode::Other) => self.scan_prose(text, region, PROSE_QUOTES),
+                Some(FencedCode::Rust) => {
+                    self.scan_prose(text.iter().copied(), region, RUST_FENCE_QUOTES);
+                    self.scan_strings(&text, region);
+                }
+            }
+        }
+    }
+
+    /// Pair the quotes of the string literals of the Rust code at `positions`
+    fn scan_strings(&mut self, positions: &[usize], region: Region) {
+        let language = Language::Rs.rules();
+        let Some(rules) = &language.newline else {
+            return;
+        };
+        let code: String = positions.iter().map(|&at| self.chars[at]).collect();
+        let lexed = Lexed::new(&Rope::from_str(&code), language, rules);
+        for span in lexed.spans().iter().filter(|span| span.kind == Kind::Str) {
+            let (open, close) = (positions[span.start], positions[span.end - 1]);
+            self.push_string(open, close, rules.string_quotes, region);
+        }
+    }
+
+    /// Pair the ends of a literal that are quotes of `quotes`: raw strings,
+    /// char literals and lifetimes have no quote pair
+    fn push_string(&mut self, open: usize, close: usize, quotes: &[char], region: Region) {
+        if close > open
+            && quotes.contains(&self.chars[open])
+            && self.chars[close] == self.chars[open]
+        {
+            self.pairs.push(Pair {
+                open,
+                close,
+                region,
+            });
         }
     }
 
     /// Pair `()[]{}<>` and, line by line, the characters of `quote_chars` in
     /// `span`
-    fn scan_prose(&mut self, span: std::ops::Range<usize>, region: Region, quote_chars: &[char]) {
+    fn scan_prose(
+        &mut self,
+        text: impl IntoIterator<Item = usize>,
+        region: Region,
+        quote_chars: &[char],
+    ) {
         let mut brackets = BracketStack::default();
         let mut quotes: Vec<(char, usize)> = Vec::new();
-        for at in span {
+        for at in text {
             let ch = self.chars[at];
             match ch {
                 '\n' => quotes.clear(),
@@ -345,23 +1047,16 @@ impl PairIndex {
     fn scan_span(&mut self, span: &Span, string_quotes: &[char]) {
         match span.kind {
             Kind::Comment => {
-                let region = Region::Comment(self.comments.len());
-                self.comments.push(self.comment(span));
-                self.scan_prose(span.start..span.end, region, COMMENT_QUOTES);
-            }
-            // Raw strings, char literals and lifetimes have no quote pair.
-            Kind::Str => {
-                let (open, close) = (span.start, span.end - 1);
-                if close > open
-                    && string_quotes.contains(&self.chars[open])
-                    && self.chars[close] == self.chars[open]
-                {
-                    self.pairs.push(Pair {
-                        open,
-                        close,
-                        region: Region::Code,
-                    });
+                let comment = self.comment(span);
+                // Doc comments are paired later, across their lines.
+                if comment.kind != CommentKind::Doc {
+                    let region = Region::Comment(self.comments.len());
+                    self.scan_prose(span.start..span.end, region, COMMENT_QUOTES);
                 }
+                self.comments.push(comment);
+            }
+            Kind::Str => {
+                self.push_string(span.start, span.end - 1, string_quotes, Region::Code);
             }
             Kind::Code => {}
         }

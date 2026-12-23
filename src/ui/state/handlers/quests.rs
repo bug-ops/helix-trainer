@@ -76,15 +76,13 @@ pub(crate) fn track_scenario_completion_for_quests(
 
 /// Track time invested for quests
 ///
-/// Sub-minute durations accumulate in `time_remainder` until they add up to a
-/// whole minute, so short arcade scenarios still advance time quests.
+/// Sub-minute durations accumulate in the profile until they add up to a whole
+/// minute, so short arcade scenarios still advance time quests.
 ///
 /// Returns the quests the time newly completed.
 #[must_use]
 fn track_time_for_quests(state: &mut AppState, duration: Duration) -> Vec<QuestId> {
-    let total = state.progress.time_remainder.saturating_add(duration);
-    let minutes = total.as_secs() / 60;
-    state.progress.time_remainder = Duration::from_secs(total.as_secs() % 60);
+    let minutes = state.progress.profile.take_practice_minutes(duration);
     if minutes == 0 {
         return Vec::new();
     }
@@ -260,7 +258,7 @@ pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> Ques
 
             if new > old {
                 changes.push(QuestProgressChange {
-                    quest_description: super::format_quest_description(quest.quest_type()),
+                    quest_description: text::quest_description(quest),
                     old_progress: old,
                     new_progress: new,
                 });
@@ -290,30 +288,12 @@ pub(crate) fn apply_quest_event(state: &mut AppState, event: QuestEvent) -> Ques
     QuestUpdate { changes, award }
 }
 
-/// Format quest type as readable description
-pub(crate) fn format_quest_description(quest_type: &QuestType) -> String {
-    match quest_type {
-        QuestType::CommandPractice { command, progress } => {
-            format!("Use '{command}' {} times", progress.target())
-        }
-        QuestType::ScenarioCompletion { progress } => {
-            format!("Complete {} scenarios", progress.target())
-        }
-        QuestType::SpeedRun { scenario_id, .. } => format!("Speed run: {scenario_id}"),
-        QuestType::TimeInvested { progress } => format!("Practice {} min", progress.target()),
-        QuestType::Exploration {
-            target_commands, ..
-        } => format!("Try {target_commands} commands"),
-    }
-}
-
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
     use crate::gamification::{Quest, QuestDifficulty};
     use crate::learning::ProgressTracker;
     use crate::testing::{ncmd, progress, qid};
-    use std::collections::HashSet;
     use std::num::NonZeroU32;
 
     #[test]
@@ -439,7 +419,7 @@ pub(super) mod tests {
             qid("explore"),
             QuestType::Exploration {
                 target_commands: NonZeroU32::new(5).expect("non-zero"),
-                commands_used: HashSet::new(),
+                commands_used: std::collections::BTreeSet::new(),
             },
             QuestDifficulty::Hard,
         )];

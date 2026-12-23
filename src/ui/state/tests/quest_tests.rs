@@ -1,7 +1,7 @@
 //! Tests for quest tracking and XP rewards
 
 use crate::testing::{ncmd, qid, sid};
-use std::collections::HashSet;
+use std::assert_matches;
 use std::time::Duration;
 
 use super::common::{create_test_app_state, create_test_scenario};
@@ -173,7 +173,7 @@ fn test_exploration_quest_tracking() {
             qid("test_exploration"),
             QuestType::Exploration {
                 target_commands: std::num::NonZeroU32::new(3).unwrap(),
-                commands_used: HashSet::new(),
+                commands_used: std::collections::BTreeSet::new(),
             },
             QuestDifficulty::Hard,
         ));
@@ -255,7 +255,7 @@ fn test_quest_progress_changes_tracking() {
     {
         let profile = &mut state.progress.profile;
         profile.push_daily_quest(Quest::new(
-            qid("test_quest"),
+            qid("cmd_x_easy"),
             QuestType::CommandPractice {
                 command: ncmd("x"),
                 progress: crate::testing::progress(3, 0),
@@ -275,7 +275,7 @@ fn test_quest_progress_changes_tracking() {
     let change = &quest_update.changes[0];
     assert_eq!(change.old_progress, 0);
     assert_eq!(change.new_progress, 1);
-    assert!(change.quest_description.contains('x'));
+    assert_eq!(change.quest_description, "Delete 3 characters using 'x'");
 }
 
 /// Regression test for #267: completing a quest through the live message-passing
@@ -518,10 +518,10 @@ fn test_scenario_completed_event_feeds_time_invested() {
     )
     .unwrap();
 
-    assert!(matches!(
+    assert_matches!(
         state.progress.profile.daily_quests()[0].quest_type(),
         QuestType::TimeInvested { progress } if progress.current() == 1
-    ));
+    );
 }
 
 /// FR-032: arcade scenarios last seconds; their durations add up to whole minutes.
@@ -585,7 +585,7 @@ fn test_double_completion_is_awarded_once_each_regardless_of_order() {
                 qid("second"),
                 QuestType::Exploration {
                     target_commands: std::num::NonZeroU32::new(1).unwrap(),
-                    commands_used: HashSet::new(),
+                    commands_used: std::collections::BTreeSet::new(),
                 },
                 60,
             ),

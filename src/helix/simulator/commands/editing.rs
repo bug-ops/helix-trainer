@@ -60,6 +60,29 @@ fn join_changes<M: EditorMode>(sim: &HelixSimulator<M>) -> Vec<(usize, usize, Op
     changes
 }
 
+/// Apply a join, moving every cursor as the one-grapheme range hx holds for
+/// it: a bare point maps differently from that range around replaced text
+fn apply_join<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+    transaction: Transaction,
+) -> Result<(), SimulatorError> {
+    let slice = sim.doc.slice(..);
+    let ranges: Vec<Range> = sim
+        .selection
+        .ranges()
+        .iter()
+        .map(|range| {
+            if range.is_empty() {
+                Range::point(range.min_width_1(slice).map(transaction.changes()).from())
+            } else {
+                range.map(transaction.changes())
+            }
+        })
+        .collect();
+    let selection = Selection::new(ranges.into(), sim.selection.primary_index());
+    sim.apply_transaction(&transaction.with_selection(selection))
+}
+
 /// Join lines (Helix 'J' command)
 ///
 /// Joins every selected line, or the current line with the next one for a
@@ -72,8 +95,7 @@ fn join_changes<M: EditorMode>(sim: &HelixSimulator<M>) -> Vec<(usize, usize, Op
 /// size cap.
 pub fn join_lines<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
     let transaction = Transaction::change(&sim.doc, join_changes(sim).into_iter());
-    sim.apply_transaction(&transaction)?;
-    Ok(())
+    apply_join(sim, transaction)
 }
 
 /// Sorted, deduplicated lines touched by any range of the selection
@@ -173,18 +195,7 @@ pub fn dedent_line<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), Sim
 /// when an earlier range's deletion shifts the document underneath a later
 /// one.
 pub(crate) fn delete_active_selection<M: EditorMode>(sim: &mut HelixSimulator<M>) {
-    let transaction = Transaction::change_by_selection(&sim.doc, &sim.selection, |range| {
-        let start = range.from();
-        let end = range.to();
-        let end = if start == end {
-            start.saturating_add(1).min(sim.doc.len_chars())
-        } else {
-            end
-        };
-        (start, end, None)
-    });
-
-    sim.apply_deletion(&transaction);
+    sim.apply_deletion(&removal(&sim.doc, &sim.covered_selection()));
 }
 
 /// Delete selection (single 'd' - deletes current selection)
@@ -672,7 +683,7 @@ use crate::helix::get_bracket_pair as get_surround_pair;
 
 /// The `count`th `ch` pair around every range, opener first, as hx
 /// `get_surround_pos`: no two ranges may name the same pair.
-fn surround_pairs<M: EditorMode>(
+pub(in crate::helix::simulator) fn surround_pairs<M: EditorMode>(
     sim: &HelixSimulator<M>,
     ch: char,
     count: NonZeroUsize,
@@ -754,8 +765,9 @@ pub fn select_inside_textobject<M: EditorMode>(
 const CLOSEST_PAIR: char = 'm';
 
 /// Select `obj` around every range as hx `select_textobject`; a range without
-/// the object stays, and ranges that then overlap merge. `w` and `W` ignore the
-/// count.
+/// the object stays, and ranges that then overlap merge. A character without an
+/// object of its own selects between the nearest two of it (of its pair, for a
+/// bracket), read as plain text. `w` and `W` ignore the count.
 fn select_textobject<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     kind: TextObject,
@@ -779,8 +791,8 @@ fn select_textobject<M: EditorMode>(
             .map_or(range, |pair| {
                 pair_object(slice, pair, kind, range.direction())
             }),
-        '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | '"' | '\'' | '`' => {
-            textobject_pair_surround(None, slice, range, kind, obj, count_value)
+        pair if !pair.is_ascii_alphanumeric() => {
+            textobject_pair_surround(None, slice, range, kind, pair, count_value)
         }
         _ => range,
     });
@@ -825,12 +837,11 @@ pub fn join_selections_space<M: EditorMode>(
         }
     }
 
-    let mut transaction = Transaction::change(&sim.doc, changes.into_iter());
-    if !spaces.is_empty() {
-        transaction = transaction.with_selection(Selection::new(spaces.into(), 0));
+    let transaction = Transaction::change(&sim.doc, changes.into_iter());
+    if spaces.is_empty() {
+        return apply_join(sim, transaction);
     }
-    sim.apply_transaction(&transaction)?;
-    Ok(())
+    sim.apply_transaction(&transaction.with_selection(Selection::new(spaces.into(), 0)))
 }
 
 #[cfg(test)]

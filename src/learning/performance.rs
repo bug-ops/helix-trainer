@@ -1,12 +1,13 @@
 use crate::time::Timestamp;
 use fsrs::{FSRS, MemoryState};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use super::LearningError;
+use super::review_log::{PendingReviews, ReviewEvent};
 use super::traits::ProgressionTier;
 use crate::constants::PER_ACTION_BUDGET;
 use crate::ids::CommandId;
@@ -93,7 +94,8 @@ pub struct MasteryChange {
 /// assert_eq!(Rating::for_attempt(Succeeded, Duration::from_secs(20), reference), Rating::Hard);
 /// assert_eq!(Rating::for_attempt(Failed, Duration::ZERO, reference), Rating::Again);
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Rating {
     /// Failed attempt.
     Again,
@@ -181,22 +183,23 @@ impl ReferenceTime {
 
 /// Persisted per-command FSRS data, keyed by review-card id.
 ///
-/// The profile and the tracker exchange this named type instead of a bare `HashMap`, and
-/// the on-disk JSON shape stays a plain object. Deserialization drops, rather than fails
+/// The profile and the tracker exchange this named type instead of a bare map, and the
+/// on-disk JSON shape stays a plain object, written in id order so equal content gives
+/// equal bytes. Deserialization drops, rather than fails
 /// on, cards whose id is not a canonical [`CommandId`] (saved before typed text
 /// and arguments were excluded) and cards that fail validation (non-finite or
 /// out-of-range FSRS values, `successes > attempts`); the dropped count is logged.
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(transparent)]
-pub struct PerformanceData(HashMap<CommandId, CommandPerformance>);
+pub struct PerformanceData(BTreeMap<CommandId, CommandPerformance>);
 
 impl<'de> Deserialize<'de> for PerformanceData {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
-        let raw = HashMap::<String, serde_json::Value>::deserialize(deserializer)?;
-        let mut cards = HashMap::with_capacity(raw.len());
+        let raw = BTreeMap::<String, serde_json::Value>::deserialize(deserializer)?;
+        let mut cards = BTreeMap::new();
         let mut not_reviewable = 0_usize;
         let mut invalid = Vec::new();
         for (key, value) in raw {
@@ -254,23 +257,19 @@ impl PerformanceData {
         self.0.is_empty()
     }
 
-    /// Iterate over `(command, record)` pairs in arbitrary order.
+    /// Iterate over `(command, record)` pairs in command id order.
     pub fn iter(&self) -> impl Iterator<Item = (&CommandId, &CommandPerformance)> {
         self.0.iter()
     }
 }
 
-impl From<HashMap<CommandId, CommandPerformance>> for PerformanceData {
-    fn from(map: HashMap<CommandId, CommandPerformance>) -> Self {
+impl From<BTreeMap<CommandId, CommandPerformance>> for PerformanceData {
+    fn from(map: BTreeMap<CommandId, CommandPerformance>) -> Self {
         Self(map)
     }
 }
 
-#[expect(
-    clippy::implicit_hasher,
-    reason = "PerformanceData wraps the default-hasher map, so only that map type can be produced"
-)]
-impl From<PerformanceData> for HashMap<CommandId, CommandPerformance> {
+impl From<PerformanceData> for BTreeMap<CommandId, CommandPerformance> {
     fn from(data: PerformanceData) -> Self {
         data.0
     }
@@ -510,10 +509,12 @@ impl CommandPerformance {
 
     /// Average time per attempt, derived from the totals.
     #[must_use]
+    #[cfg_attr(
+        not(test),
+        expect(clippy::arithmetic_side_effects, reason = "the divisor is at least 1")
+    )]
     pub fn avg_time(&self) -> Duration {
-        self.total_time
-            .checked_div(self.attempts.max(1))
-            .unwrap_or_default()
+        self.total_time / self.attempts.max(1)
     }
 
     /// Timestamp of the last review.
@@ -696,9 +697,10 @@ mod duration_serde {
 /// and determines command mastery levels.
 #[derive(Clone)]
 pub struct PerformanceTracker {
-    stats: HashMap<CommandId, CommandPerformance>,
+    stats: BTreeMap<CommandId, CommandPerformance>,
     fsrs: FSRS, // FSRS scheduler instance
     clock: Arc<dyn Clock>,
+    reviews: PendingReviews,
 }
 
 impl PerformanceTracker {
@@ -710,9 +712,10 @@ impl PerformanceTracker {
     /// Creates an empty tracker that reads time from `clock`, so tests can control it.
     pub fn with_clock(clock: Arc<dyn Clock>) -> Self {
         Self {
-            stats: HashMap::new(),
+            stats: BTreeMap::new(),
             fsrs: default_fsrs(),
             clock,
+            reviews: PendingReviews::default(),
         }
     }
 
@@ -795,6 +798,9 @@ impl PerformanceTracker {
         perf.total_time = perf.total_time.saturating_add(duration);
 
         let rating = Rating::for_attempt(outcome, duration, reference);
+        // Logged before the FSRS step, so an attempt it rejects is still on record
+        self.reviews
+            .push(ReviewEvent::new(now, command.clone(), rating));
         let elapsed_days = Self::elapsed_days_since_review(perf, now);
         let next_state =
             Self::next_item_state(&self.fsrs, perf.memory_state(), elapsed_days, rating)?;
@@ -827,6 +833,16 @@ impl PerformanceTracker {
         }
     }
 
+    /// Take the review events recorded since the last call, oldest first.
+    pub(crate) fn take_pending_reviews(&mut self) -> Vec<ReviewEvent> {
+        self.reviews.take()
+    }
+
+    /// Put back review events a save could not take.
+    pub(crate) fn restore_pending_reviews(&mut self, events: Vec<ReviewEvent>) {
+        self.reviews.restore(events);
+    }
+
     /// Clones the tracked data for persistence.
     pub fn stats_clone(&self) -> PerformanceData {
         PerformanceData(self.stats.clone())
@@ -843,6 +859,7 @@ impl PerformanceTracker {
             stats: stats.into(),
             fsrs: default_fsrs(),
             clock,
+            reviews: PendingReviews::default(),
         }
     }
 
@@ -1120,7 +1137,7 @@ mod tests {
         broken.state = CardState::Review;
         broken.stability = Stability(f32::NAN);
         let mut tracker =
-            PerformanceTracker::from_stats(HashMap::from([(cid("x"), broken)]).into());
+            PerformanceTracker::from_stats(BTreeMap::from([(cid("x"), broken)]).into());
 
         let result = tracker.try_record_attempt(
             &cid("x"),
@@ -1140,6 +1157,32 @@ mod tests {
         assert_eq!(perf.successes(), 1);
         assert_eq!(perf.reps(), 2);
         assert_eq!(perf.state(), CardState::Review);
+        assert_eq!(tracker.take_pending_reviews().len(), 1);
+    }
+
+    /// #638: each attempt is one event, carrying the time and rating the tracker used.
+    #[test]
+    fn each_attempt_leaves_one_review_event() {
+        let clock = Arc::new(crate::time::FakeClock::at("2026-01-15T12:00:05.250Z"));
+        let mut tracker = PerformanceTracker::with_clock(clock);
+
+        for outcome in [AttemptOutcome::Succeeded, AttemptOutcome::Failed] {
+            tracker.record_attempt(
+                &cid("x"),
+                Duration::from_secs(1),
+                outcome,
+                Duration::from_secs(3),
+            );
+        }
+
+        let events = tracker.take_pending_reviews();
+        let ratings: Vec<_> = events.iter().map(ReviewEvent::rating).collect();
+        assert_eq!(ratings, [Rating::Easy, Rating::Again]);
+        for event in &events {
+            assert_eq!(event.command(), &cid("x"));
+            assert_eq!(event.at().to_string(), "2026-01-15T12:00:05Z");
+        }
+        assert_eq!(tracker.take_pending_reviews(), Vec::new());
     }
 
     #[test]
@@ -1474,7 +1517,7 @@ mod tests {
     }
 
     fn is_weak(card: CommandPerformance) -> bool {
-        let tracker = PerformanceTracker::from_stats(HashMap::from([(cid("x"), card)]).into());
+        let tracker = PerformanceTracker::from_stats(BTreeMap::from([(cid("x"), card)]).into());
         tracker.weak_commands().contains(&cid("x"))
     }
 
@@ -1701,7 +1744,7 @@ mod tests {
         let mut low = solid_card();
         low.stability = Stability(3.0);
         low.reps = 1;
-        let mut tracker = PerformanceTracker::from_stats(HashMap::from([(cid("l"), low)]).into());
+        let mut tracker = PerformanceTracker::from_stats(BTreeMap::from([(cid("l"), low)]).into());
         let unchanged = tracker.record_attempt_with_mastery_change(
             &cid("l"),
             Duration::from_secs(60),
@@ -1856,7 +1899,7 @@ mod tests {
         perf.attempts = u32::MAX;
         perf.successes = u32::MAX;
         perf.reps = u32::MAX;
-        let mut tracker = PerformanceTracker::from_stats(HashMap::from([(cid("x"), perf)]).into());
+        let mut tracker = PerformanceTracker::from_stats(BTreeMap::from([(cid("x"), perf)]).into());
 
         tracker.record_attempt(
             &cid("x"),

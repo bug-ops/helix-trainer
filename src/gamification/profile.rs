@@ -2,7 +2,8 @@
 
 use crate::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
+use std::time::Duration;
 
 use super::{AchievementId, Quest};
 use crate::config::Difficulty;
@@ -32,13 +33,13 @@ enum MaybeKnownAchievement {
 
 fn deserialize_known_achievements<'de, D>(
     deserializer: D,
-) -> Result<HashSet<AchievementId>, D::Error>
+) -> Result<BTreeSet<AchievementId>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
     let raw = Vec::<MaybeKnownAchievement>::deserialize(deserializer)?;
     let total = raw.len();
-    let known: HashSet<AchievementId> = raw
+    let known: BTreeSet<AchievementId> = raw
         .into_iter()
         .filter_map(|entry| match entry {
             MaybeKnownAchievement::Known(id) => Some(id),
@@ -52,6 +53,39 @@ where
         );
     }
     Ok(known)
+}
+
+/// Play time not yet counted into time quests, always under one minute.
+///
+/// Exact while the program runs; the profile stores it as whole seconds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "u64", into = "u64")]
+struct PracticeRemainder(Duration);
+
+impl PracticeRemainder {
+    /// Add play time and take out the whole minutes it completes.
+    fn add(&mut self, duration: Duration) -> u64 {
+        let total = self.0.saturating_add(duration);
+        self.0 = Duration::new(total.as_secs() % 60, total.subsec_nanos());
+        total.as_secs() / 60
+    }
+
+    /// Whether there is no whole second to store.
+    fn is_under_a_second(&self) -> bool {
+        self.0.as_secs() == 0
+    }
+}
+
+impl From<u64> for PracticeRemainder {
+    fn from(stored_secs: u64) -> Self {
+        Self(Duration::from_secs(stored_secs.min(59)))
+    }
+}
+
+impl From<PracticeRemainder> for u64 {
+    fn from(remainder: PracticeRemainder) -> Self {
+        remainder.0.as_secs()
+    }
 }
 
 /// User profile with progression, streaks, and achievements
@@ -79,7 +113,7 @@ pub struct UserProfile {
     /// Ids this build does not know (e.g. written by a newer version) are
     /// dropped on load instead of failing the whole profile.
     #[serde(deserialize_with = "deserialize_known_achievements")]
-    pub(super) achievements_unlocked: HashSet<AchievementId>,
+    pub(super) achievements_unlocked: BTreeSet<AchievementId>,
 
     /// Active daily quests
     pub(super) daily_quests: Vec<Quest>,
@@ -103,6 +137,14 @@ pub struct UserProfile {
 
     /// Streak freeze available (protects from one missed day)
     pub(super) streak_freeze_available: bool,
+
+    /// Play time the time quests have not counted yet
+    #[serde(
+        default,
+        rename = "practice_remainder_secs",
+        skip_serializing_if = "PracticeRemainder::is_under_a_second"
+    )]
+    practice_remainder: PracticeRemainder,
 
     /// Total scenarios completed
     pub(super) scenarios_completed: u32,
@@ -164,7 +206,7 @@ pub struct UserProfile {
 
     /// Difficulty levels completed at least once, across any mode. Powers `Polyglot`.
     #[serde(default)]
-    pub(super) difficulties_completed: HashSet<Difficulty>,
+    pub(super) difficulties_completed: BTreeSet<Difficulty>,
 
     /// Fingerprint of the resolved keymap bindings active when review
     /// history was last recorded, or `None` if no custom keymap has ever
@@ -217,13 +259,14 @@ impl UserProfile {
             current_streak: 0,
             longest_streak: 0,
             last_activity: now,
-            achievements_unlocked: HashSet::new(),
+            achievements_unlocked: BTreeSet::new(),
             daily_quests: Vec::new(),
             last_quest_refresh: now,
             legacy_rewarded_quests: HashSet::new(),
             last_training_bonus_day: None,
             last_streak_day: None,
             streak_freeze_available: false,
+            practice_remainder: PracticeRemainder::default(),
             scenarios_completed: 0,
             perfect_scenarios: 0,
             commands_executed: 0,
@@ -238,7 +281,7 @@ impl UserProfile {
             performance_data: PerformanceData::default(),
             speed_run_count: 0,
             flash_run_count: 0,
-            difficulties_completed: HashSet::new(),
+            difficulties_completed: BTreeSet::new(),
             keymap_fingerprint: None,
         }
     }
@@ -289,7 +332,7 @@ impl UserProfile {
 
     /// Unlocked achievements.
     #[must_use]
-    pub fn achievements_unlocked(&self) -> &HashSet<AchievementId> {
+    pub fn achievements_unlocked(&self) -> &BTreeSet<AchievementId> {
         &self.achievements_unlocked
     }
 
@@ -432,7 +475,7 @@ impl UserProfile {
 
     /// Difficulty levels completed at least once.
     #[must_use]
-    pub fn difficulties_completed(&self) -> &HashSet<Difficulty> {
+    pub fn difficulties_completed(&self) -> &BTreeSet<Difficulty> {
         &self.difficulties_completed
     }
 
@@ -469,6 +512,14 @@ impl UserProfile {
     /// Count a completion under the flash-run time budget.
     pub fn record_flash_run(&mut self) {
         self.flash_run_count = self.flash_run_count.saturating_add(1);
+    }
+
+    /// Add play time for the time quests and return the whole minutes now to be counted.
+    ///
+    /// The part below one minute stays in the profile, so short scenarios add up across
+    /// restarts.
+    pub(crate) fn take_practice_minutes(&mut self, duration: Duration) -> u64 {
+        self.practice_remainder.add(duration)
     }
 
     /// Remember that a difficulty level was completed.
@@ -1159,6 +1210,41 @@ impl XPCalculator {
 mod tests {
     use super::*;
     use crate::testing::qid;
+
+    #[test]
+    fn practice_time_counts_whole_minutes_and_keeps_the_rest() {
+        let mut profile = UserProfile::new();
+        let short = Duration::from_millis(20_500);
+
+        assert_eq!(profile.take_practice_minutes(short), 0);
+        assert_eq!(profile.take_practice_minutes(short), 0);
+        assert_eq!(profile.take_practice_minutes(short), 1);
+        assert_eq!(profile.practice_remainder.0, Duration::from_millis(1_500));
+        assert_eq!(
+            serde_json::to_value(&profile).unwrap()["practice_remainder_secs"],
+            1
+        );
+    }
+
+    #[test]
+    fn a_stored_practice_remainder_stays_below_a_minute() {
+        let mut stored = serde_json::to_value(UserProfile::new()).unwrap();
+        stored["practice_remainder_secs"] = 600.into();
+
+        let mut profile: UserProfile = serde_json::from_value(stored.clone()).unwrap();
+
+        assert_eq!(profile.take_practice_minutes(Duration::from_secs(1)), 1);
+        assert_eq!(profile.take_practice_minutes(Duration::ZERO), 0);
+
+        stored
+            .as_object_mut()
+            .unwrap()
+            .remove("practice_remainder_secs");
+        let older: UserProfile = serde_json::from_value(stored).unwrap();
+        assert_eq!(older.practice_remainder, PracticeRemainder::default());
+        let written = serde_json::to_value(&older).unwrap();
+        assert!(written.get("practice_remainder_secs").is_none());
+    }
 
     fn profile_with_every_day_ahead_by(days: i64, clock: &crate::time::FakeClock) -> UserProfile {
         use crate::gamification::ChallengeDay;

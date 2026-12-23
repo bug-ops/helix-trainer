@@ -115,7 +115,38 @@ THE `profile.json` wire format SHALL stay byte-compatible: a legacy-profile test
 
 **Priority**: must
 
-## 7. See Also
+## 7. P3-P4 Batch (#661, #727, #738, #775)
+
+### FR-011 (#661)
+
+THE dead `checked_div` fallback of the average-time calculation SHALL be removed, `Option::map_or_default` used in the config load, and the remaining `assert!(matches!(..))` sites converted (FR-001). `String::from_utf8_lossy_owned` stays out (Rust 1.99).
+
+**Priority**: should
+
+### FR-012 (#738)
+
+A failing Miri doctest step SHALL fail the workflow (no `continue-on-error`). WHEN a scheduled run has a job with result `failure` or `cancelled` (a timeout ends as `cancelled`) THE workflow SHALL comment on the open tracking issue, or create one with a priority label. Only that job has `issues: write`.
+
+**Priority**: must
+
+### FR-013 (#727)
+
+THE fuzz crate SHALL have a target `app_keys` that drives `AppState` through its public API with a temporary profile: bounded key episodes on the task, arcade and review screens. It is part of the fuzz workflow matrix.
+
+**Priority**: should
+
+### FR-014 (#775)
+
+The classification of commands that take character arguments (prefix and argument count) SHALL exist once, in `grammar::commands`, and be used by both quest matching and Select mode. No behavior change.
+
+**Priority**: should
+
+### Deviations
+
+- #727: the fuzz crate gains `crossterm` 0.29 (already locked) and enables the `test-util` feature.
+- #738: the report job has not run on GitHub yet; the Miri shard time limit is a separate issue (#787).
+
+## 8. See Also
 
 - [[constitution]] - lint policy (Section IV) and the layer order (Section I)
 - [[module-layering-and-typed-commands/spec]] - the layering test source fixture (FR-008, FR-009)

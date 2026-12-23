@@ -4,13 +4,13 @@
 
 use crate::grammar::commands::{
     CMD_FIND_CHAR, CMD_FIND_CHAR_REVERSE, CMD_FLIP_SELECTIONS, CMD_GOTO_FILE_START,
-    CMD_GOTO_FIRST_NONBLANK, CMD_GOTO_FIRST_NONWHITESPACE, CMD_GOTO_LAST_LINE, CMD_GOTO_LINE_END,
-    CMD_GOTO_LINE_START, CMD_GOTO_NEXT_PARAGRAPH, CMD_GOTO_PREV_PARAGRAPH, CMD_HALF_PAGE_DOWN,
-    CMD_HALF_PAGE_UP, CMD_MATCH_BRACKETS, CMD_MOVE_DOWN, CMD_MOVE_LEFT,
-    CMD_MOVE_LONG_WORD_BACKWARD, CMD_MOVE_LONG_WORD_END, CMD_MOVE_LONG_WORD_FORWARD,
-    CMD_MOVE_RIGHT, CMD_MOVE_UP, CMD_MOVE_WORD_BACKWARD, CMD_MOVE_WORD_END, CMD_MOVE_WORD_FORWARD,
-    CMD_PAGE_DOWN, CMD_PAGE_UP, CMD_REPEAT_LAST_MOTION, CMD_SELECT_MODE, CMD_TILL_CHAR,
-    CMD_TILL_CHAR_REVERSE,
+    CMD_GOTO_FIRST_NONBLANK, CMD_GOTO_FIRST_NONWHITESPACE, CMD_GOTO_LAST_LINE,
+    CMD_GOTO_LAST_MODIFICATION, CMD_GOTO_LINE_END, CMD_GOTO_LINE_START, CMD_GOTO_NEXT_PARAGRAPH,
+    CMD_GOTO_PREV_PARAGRAPH, CMD_HALF_PAGE_DOWN, CMD_HALF_PAGE_UP, CMD_MATCH_BRACKETS,
+    CMD_MOVE_DOWN, CMD_MOVE_LEFT, CMD_MOVE_LONG_WORD_BACKWARD, CMD_MOVE_LONG_WORD_END,
+    CMD_MOVE_LONG_WORD_FORWARD, CMD_MOVE_RIGHT, CMD_MOVE_UP, CMD_MOVE_WORD_BACKWARD,
+    CMD_MOVE_WORD_END, CMD_MOVE_WORD_FORWARD, CMD_PAGE_DOWN, CMD_PAGE_UP, CMD_REPEAT_LAST_MOTION,
+    CMD_SELECT_MODE, CMD_TILL_CHAR, CMD_TILL_CHAR_REVERSE,
 };
 use crate::helix::registry::command_registry::{Command, CommandRegistry};
 use crate::helix::registry::metadata::{
@@ -71,7 +71,7 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
     ));
 
     // Word movement
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("move_next_word_start")),
             CMD_MOVE_WORD_FORWARD,
@@ -79,10 +79,10 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         )
         .with_summary("Move to next word start")
         .with_help("Move to the start of the next word. Words are delimited by punctuation."),
-        |sim| movement::move_next_word_start(sim, 1),
+        |sim, count| movement::move_next_word_start(sim, count.get()),
     ));
 
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("move_prev_word_start")),
             CMD_MOVE_WORD_BACKWARD,
@@ -90,10 +90,10 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         )
         .with_summary("Move to previous word start")
         .with_help("Move to the start of the previous word."),
-        |sim| movement::move_prev_word_start(sim, 1),
+        |sim, count| movement::move_prev_word_start(sim, count.get()),
     ));
 
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("move_next_word_end")),
             CMD_MOVE_WORD_END,
@@ -101,11 +101,11 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         )
         .with_summary("Move to next word end")
         .with_help("Move to the end of the current or next word."),
-        |sim| movement::move_next_word_end(sim, 1),
+        |sim, count| movement::move_next_word_end(sim, count.get()),
     ));
 
     // WORD movement (whitespace-delimited)
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("move_next_long_word_start")),
             CMD_MOVE_LONG_WORD_FORWARD,
@@ -113,10 +113,10 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         )
         .with_summary("Move to next WORD start")
         .with_help("Move to the start of the next WORD (whitespace-delimited)."),
-        |sim| movement::move_next_long_word_start(sim, 1),
+        |sim, count| movement::move_next_long_word_start(sim, count.get()),
     ));
 
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("move_prev_long_word_start")),
             CMD_MOVE_LONG_WORD_BACKWARD,
@@ -124,10 +124,10 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         )
         .with_summary("Move to previous WORD start")
         .with_help("Move to the start of the previous WORD (whitespace-delimited)."),
-        |sim| movement::move_prev_long_word_start(sim, 1),
+        |sim, count| movement::move_prev_long_word_start(sim, count.get()),
     ));
 
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("move_next_long_word_end")),
             CMD_MOVE_LONG_WORD_END,
@@ -135,7 +135,7 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         )
         .with_summary("Move to next WORD end")
         .with_help("Move to the end of the current or next WORD (whitespace-delimited)."),
-        |sim| movement::move_next_long_word_end(sim, 1),
+        |sim, count| movement::move_next_long_word_end(sim, count.get()),
     ));
 
     // Line movement
@@ -144,15 +144,14 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
     // The goto commands are registered below with CMD_GOTO_LINE_START and CMD_GOTO_LINE_END
 
     // Document movement
-    registry.register(Command::new(
+    registry.register(Command::counted(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("goto_file_start")),
             CMD_GOTO_FILE_START,
             Category::Movement,
         )
         .with_summary("Go to file start")
-        .with_help("Move to the first line of the document.")
-        .with_count_behavior(CountBehavior::Native),
+        .with_help("Move to the first line of the document."),
         movement::move_document_start,
     ));
 
@@ -199,6 +198,18 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
         .with_summary("Go to last line")
         .with_help("Move to the last line of the document (goto mode)."),
         movement::goto_last_line,
+    ));
+
+    registry.register(Command::new(
+        CommandMetadata::new(
+            Binding::Helix(HelixName::new("goto_last_modification")),
+            CMD_GOTO_LAST_MODIFICATION,
+            Category::Movement,
+        )
+        .with_summary("Go to last change")
+        .with_help("Move to where the last change ended (goto mode).")
+        .with_count_behavior(CountBehavior::Ignore),
+        movement::goto_last_modification,
     ));
 
     // Match brackets

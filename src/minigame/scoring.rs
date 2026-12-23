@@ -10,6 +10,7 @@ use crate::constants::{
     MAX_TIME_BONUS_MULTIPLIER, OPTIMAL_EFFICIENCY_BONUS,
 };
 use crate::learning::AttemptOutcome;
+use crate::minigame::{Efficiency, Ratio};
 use crate::numeric::{Rounding, scale_u64};
 
 /// Detailed score breakdown for UI display
@@ -73,17 +74,21 @@ impl PerformanceTier {
     /// # Arguments
     ///
     /// * `outcome` - Whether scenario was completed
-    /// * `efficiency` - Action efficiency (optimal / actual, 0.0 to 1.0)
-    /// * `time_ratio` - Time used as fraction of limit (0.0 to 1.0)
-    pub fn from_metrics(outcome: AttemptOutcome, efficiency: f64, time_ratio: f64) -> Self {
+    /// * `efficiency` - Action efficiency (optimal / actual)
+    /// * `time_ratio` - Time used as fraction of limit
+    pub fn from_metrics(
+        outcome: AttemptOutcome,
+        efficiency: Efficiency,
+        time_ratio: Ratio,
+    ) -> Self {
         if !outcome.is_succeeded() {
             return Self::Failed;
         }
 
-        let is_optimal = efficiency >= 1.0;
-        let is_fast = time_ratio < 0.5;
-        let is_very_fast = time_ratio < 0.3;
-        let is_efficient = efficiency >= 0.9;
+        let is_optimal = efficiency >= Efficiency::OPTIMAL;
+        let is_fast = time_ratio.get() < 0.5;
+        let is_very_fast = time_ratio.get() < 0.3;
+        let is_efficient = efficiency.get() >= 0.9;
 
         if is_optimal && is_fast {
             Self::Perfect
@@ -138,8 +143,8 @@ impl ScoreCalculator {
     /// # Arguments
     ///
     /// * `base_points` - Base points from scenario difficulty
-    /// * `time_ratio` - Time used as fraction of limit (0.0 to 1.0, where 0 = instant)
-    /// * `efficiency` - Action efficiency (optimal / actual, capped at 1.0)
+    /// * `time_ratio` - Time used as fraction of limit (zero = instant)
+    /// * `efficiency` - Action efficiency (optimal / actual)
     /// * `difficulty` - Scenario difficulty level
     /// * `streak_multiplier` - Current streak multiplier from `MiniGameStats`
     ///
@@ -149,8 +154,8 @@ impl ScoreCalculator {
     pub fn calculate(
         &mut self,
         base_points: u64,
-        time_ratio: f64,
-        efficiency: f64,
+        time_ratio: Ratio,
+        efficiency: Efficiency,
         difficulty: Difficulty,
         streak_multiplier: f64,
     ) -> ScoreBreakdown {
@@ -158,7 +163,7 @@ impl ScoreCalculator {
         self.update_combo(tier);
 
         // Time bonus: faster = more points (up to MAX_TIME_BONUS_MULTIPLIER)
-        let time_bonus_ratio = (1.0 - time_ratio).max(0.0);
+        let time_bonus_ratio = 1.0 - time_ratio.get();
         let time_bonus = scale_u64(
             base_points,
             time_bonus_ratio * MAX_TIME_BONUS_MULTIPLIER,
@@ -166,9 +171,9 @@ impl ScoreCalculator {
         );
 
         // Efficiency bonus: optimal = 25%, >80% = 12.5%
-        let efficiency_bonus = if efficiency >= 1.0 {
+        let efficiency_bonus = if efficiency >= Efficiency::OPTIMAL {
             scale_u64(base_points, OPTIMAL_EFFICIENCY_BONUS, Rounding::Floor)
-        } else if efficiency >= 0.8 {
+        } else if efficiency.get() >= 0.8 {
             scale_u64(base_points, MAX_EFFICIENCY_BONUS, Rounding::Floor)
         } else {
             0
@@ -251,31 +256,51 @@ mod tests {
 
         #[test]
         fn test_perfect_tier() {
-            let tier = PerformanceTier::from_metrics(AttemptOutcome::Succeeded, 1.0, 0.4);
+            let tier = PerformanceTier::from_metrics(
+                AttemptOutcome::Succeeded,
+                Efficiency::new(1.0),
+                Ratio::new(0.4),
+            );
             assert_eq!(tier, PerformanceTier::Perfect);
         }
 
         #[test]
         fn test_excellent_tier_efficient() {
-            let tier = PerformanceTier::from_metrics(AttemptOutcome::Succeeded, 0.95, 0.6);
+            let tier = PerformanceTier::from_metrics(
+                AttemptOutcome::Succeeded,
+                Efficiency::new(0.95),
+                Ratio::new(0.6),
+            );
             assert_eq!(tier, PerformanceTier::Excellent);
         }
 
         #[test]
         fn test_excellent_tier_fast() {
-            let tier = PerformanceTier::from_metrics(AttemptOutcome::Succeeded, 0.5, 0.25);
+            let tier = PerformanceTier::from_metrics(
+                AttemptOutcome::Succeeded,
+                Efficiency::new(0.5),
+                Ratio::new(0.25),
+            );
             assert_eq!(tier, PerformanceTier::Excellent);
         }
 
         #[test]
         fn test_good_tier() {
-            let tier = PerformanceTier::from_metrics(AttemptOutcome::Succeeded, 0.7, 0.7);
+            let tier = PerformanceTier::from_metrics(
+                AttemptOutcome::Succeeded,
+                Efficiency::new(0.7),
+                Ratio::new(0.7),
+            );
             assert_eq!(tier, PerformanceTier::Good);
         }
 
         #[test]
         fn test_failed_tier() {
-            let tier = PerformanceTier::from_metrics(AttemptOutcome::Failed, 0.0, 1.0);
+            let tier = PerformanceTier::from_metrics(
+                AttemptOutcome::Failed,
+                Efficiency::new(0.0),
+                Ratio::new(1.0),
+            );
             assert_eq!(tier, PerformanceTier::Failed);
         }
 
@@ -309,7 +334,13 @@ mod tests {
         #[test]
         fn test_base_points_only() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 1.0, 0.5, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(1.0),
+                Efficiency::new(0.5),
+                Difficulty::Beginner,
+                1.0,
+            );
 
             assert_eq!(breakdown.base_points, 100);
             assert_eq!(breakdown.time_bonus, 0);
@@ -321,7 +352,13 @@ mod tests {
         #[test]
         fn test_time_bonus() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 0.0, 0.5, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.0),
+                Efficiency::new(0.5),
+                Difficulty::Beginner,
+                1.0,
+            );
 
             assert_eq!(breakdown.time_bonus, 50);
         }
@@ -329,7 +366,13 @@ mod tests {
         #[test]
         fn test_time_bonus_partial() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 0.5, 0.5, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.5),
+                Efficiency::new(0.5),
+                Difficulty::Beginner,
+                1.0,
+            );
 
             assert_eq!(breakdown.time_bonus, 25);
         }
@@ -337,7 +380,13 @@ mod tests {
         #[test]
         fn test_efficiency_bonus_optimal() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 0.8, 1.0, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.8),
+                Efficiency::new(1.0),
+                Difficulty::Beginner,
+                1.0,
+            );
 
             assert_eq!(breakdown.efficiency_bonus, 25);
         }
@@ -345,7 +394,13 @@ mod tests {
         #[test]
         fn test_efficiency_bonus_good() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 0.8, 0.85, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.8),
+                Efficiency::new(0.85),
+                Difficulty::Beginner,
+                1.0,
+            );
 
             assert_eq!(breakdown.efficiency_bonus, 12);
         }
@@ -353,7 +408,13 @@ mod tests {
         #[test]
         fn test_efficiency_bonus_poor() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 0.8, 0.5, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.8),
+                Efficiency::new(0.5),
+                Difficulty::Beginner,
+                1.0,
+            );
 
             assert_eq!(breakdown.efficiency_bonus, 0);
         }
@@ -362,13 +423,31 @@ mod tests {
         fn test_combo_building() {
             let mut calc = ScoreCalculator::new();
 
-            calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+            calc.calculate(
+                100,
+                Ratio::new(0.5),
+                Efficiency::new(0.8),
+                Difficulty::Beginner,
+                1.0,
+            );
             assert_eq!(calc.combo_count(), 1);
 
-            calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+            calc.calculate(
+                100,
+                Ratio::new(0.5),
+                Efficiency::new(0.8),
+                Difficulty::Beginner,
+                1.0,
+            );
             assert_eq!(calc.combo_count(), 2);
 
-            calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+            calc.calculate(
+                100,
+                Ratio::new(0.5),
+                Efficiency::new(0.8),
+                Difficulty::Beginner,
+                1.0,
+            );
             assert_eq!(calc.combo_count(), 3);
         }
 
@@ -377,10 +456,22 @@ mod tests {
             let mut calc = ScoreCalculator::new();
 
             for _ in 0..3 {
-                calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+                calc.calculate(
+                    100,
+                    Ratio::new(0.5),
+                    Efficiency::new(0.8),
+                    Difficulty::Beginner,
+                    1.0,
+                );
             }
 
-            let breakdown = calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.5),
+                Efficiency::new(0.8),
+                Difficulty::Beginner,
+                1.0,
+            );
             assert_eq!(breakdown.combo_bonus, 40);
         }
 
@@ -389,10 +480,22 @@ mod tests {
             let mut calc = ScoreCalculator::new();
 
             for _ in 0..10 {
-                calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+                calc.calculate(
+                    100,
+                    Ratio::new(0.5),
+                    Efficiency::new(0.8),
+                    Difficulty::Beginner,
+                    1.0,
+                );
             }
 
-            let breakdown = calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.5),
+                Efficiency::new(0.8),
+                Difficulty::Beginner,
+                1.0,
+            );
             assert_eq!(breakdown.combo_bonus, 50);
         }
 
@@ -401,7 +504,13 @@ mod tests {
             let mut calc = ScoreCalculator::new();
 
             for _ in 0..5 {
-                calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+                calc.calculate(
+                    100,
+                    Ratio::new(0.5),
+                    Efficiency::new(0.8),
+                    Difficulty::Beginner,
+                    1.0,
+                );
             }
             assert_eq!(calc.combo_count(), 5);
 
@@ -414,7 +523,13 @@ mod tests {
             let mut calc = ScoreCalculator::new();
 
             for _ in 0..5 {
-                calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+                calc.calculate(
+                    100,
+                    Ratio::new(0.5),
+                    Efficiency::new(0.8),
+                    Difficulty::Beginner,
+                    1.0,
+                );
             }
             assert_eq!(calc.best_combo(), 5);
 
@@ -422,12 +537,24 @@ mod tests {
             assert_eq!(calc.best_combo(), 5);
 
             for _ in 0..3 {
-                calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+                calc.calculate(
+                    100,
+                    Ratio::new(0.5),
+                    Efficiency::new(0.8),
+                    Difficulty::Beginner,
+                    1.0,
+                );
             }
             assert_eq!(calc.best_combo(), 5);
 
             for _ in 0..3 {
-                calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+                calc.calculate(
+                    100,
+                    Ratio::new(0.5),
+                    Efficiency::new(0.8),
+                    Difficulty::Beginner,
+                    1.0,
+                );
             }
             assert_eq!(calc.best_combo(), 6);
         }
@@ -435,7 +562,13 @@ mod tests {
         #[test]
         fn test_difficulty_multiplier_beginner() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 0.8, 0.5, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.8),
+                Efficiency::new(0.5),
+                Difficulty::Beginner,
+                1.0,
+            );
 
             assert!((breakdown.difficulty_multiplier - 1.0).abs() < 0.001);
         }
@@ -443,7 +576,13 @@ mod tests {
         #[test]
         fn test_difficulty_multiplier_intermediate() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 0.8, 0.5, Difficulty::Intermediate, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.8),
+                Efficiency::new(0.5),
+                Difficulty::Intermediate,
+                1.0,
+            );
 
             assert!((breakdown.difficulty_multiplier - 1.25).abs() < 0.001);
         }
@@ -451,7 +590,13 @@ mod tests {
         #[test]
         fn test_difficulty_multiplier_advanced() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 0.8, 0.5, Difficulty::Advanced, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.8),
+                Efficiency::new(0.5),
+                Difficulty::Advanced,
+                1.0,
+            );
 
             assert!((breakdown.difficulty_multiplier - 1.5).abs() < 0.001);
         }
@@ -459,7 +604,13 @@ mod tests {
         #[test]
         fn test_subtotal_calculation() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 0.0, 1.0, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.0),
+                Efficiency::new(1.0),
+                Difficulty::Beginner,
+                1.0,
+            );
 
             let expected_subtotal = breakdown.base_points
                 + breakdown.time_bonus
@@ -471,7 +622,13 @@ mod tests {
         #[test]
         fn test_total_with_difficulty_multiplier() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 0.8, 0.5, Difficulty::Advanced, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.8),
+                Efficiency::new(0.5),
+                Difficulty::Advanced,
+                1.0,
+            );
 
             let expected_total = scale_u64(breakdown.subtotal, 1.5, Rounding::Floor);
             assert_eq!(breakdown.total, expected_total);
@@ -490,7 +647,13 @@ mod tests {
             let mut calc = ScoreCalculator::new();
 
             for _ in 0..5 {
-                calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+                calc.calculate(
+                    100,
+                    Ratio::new(0.5),
+                    Efficiency::new(0.8),
+                    Difficulty::Beginner,
+                    1.0,
+                );
             }
 
             calc.reset();
@@ -503,7 +666,13 @@ mod tests {
             let mut calc = ScoreCalculator::new();
 
             for _ in 0..5 {
-                calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+                calc.calculate(
+                    100,
+                    Ratio::new(0.5),
+                    Efficiency::new(0.8),
+                    Difficulty::Beginner,
+                    1.0,
+                );
             }
 
             calc.reset_combo();
@@ -518,7 +687,13 @@ mod tests {
         #[test]
         fn test_zero_base_points() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(0, 0.5, 0.8, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                0,
+                Ratio::new(0.5),
+                Efficiency::new(0.8),
+                Difficulty::Beginner,
+                1.0,
+            );
 
             assert_eq!(breakdown.base_points, 0);
             assert_eq!(breakdown.time_bonus, 0);
@@ -530,7 +705,13 @@ mod tests {
         #[test]
         fn test_time_ratio_clamped() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 1.5, 0.5, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(1.5),
+                Efficiency::new(0.5),
+                Difficulty::Beginner,
+                1.0,
+            );
 
             assert_eq!(breakdown.time_bonus, 0);
         }
@@ -538,7 +719,13 @@ mod tests {
         #[test]
         fn test_efficiency_exactly_one() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 0.5, 1.0, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.5),
+                Efficiency::new(1.0),
+                Difficulty::Beginner,
+                1.0,
+            );
 
             assert_eq!(breakdown.efficiency_bonus, 25);
         }
@@ -546,7 +733,13 @@ mod tests {
         #[test]
         fn test_efficiency_exactly_point_eight() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 0.5, 0.8, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.5),
+                Efficiency::new(0.8),
+                Difficulty::Beginner,
+                1.0,
+            );
 
             assert_eq!(breakdown.efficiency_bonus, 12);
         }
@@ -554,7 +747,13 @@ mod tests {
         #[test]
         fn test_efficiency_just_below_point_eight() {
             let mut calc = ScoreCalculator::new();
-            let breakdown = calc.calculate(100, 0.5, 0.79, Difficulty::Beginner, 1.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.5),
+                Efficiency::new(0.79),
+                Difficulty::Beginner,
+                1.0,
+            );
 
             assert_eq!(breakdown.efficiency_bonus, 0);
         }
@@ -564,10 +763,22 @@ mod tests {
             let mut calc = ScoreCalculator::new();
 
             for _ in 0..5 {
-                calc.calculate(100, 0.3, 1.0, Difficulty::Beginner, 1.0);
+                calc.calculate(
+                    100,
+                    Ratio::new(0.3),
+                    Efficiency::new(1.0),
+                    Difficulty::Beginner,
+                    1.0,
+                );
             }
 
-            let breakdown = calc.calculate(100, 0.0, 1.0, Difficulty::Advanced, 2.0);
+            let breakdown = calc.calculate(
+                100,
+                Ratio::new(0.0),
+                Efficiency::new(1.0),
+                Difficulty::Advanced,
+                2.0,
+            );
 
             assert_eq!(breakdown.base_points, 100);
             assert_eq!(breakdown.time_bonus, 50);

@@ -5,7 +5,7 @@
 
 use crate::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use crate::constants::{
     MASTERY_FACTOR_LEARNING, MASTERY_FACTOR_MASTERED, MASTERY_FACTOR_PROFICIENT,
@@ -537,14 +537,14 @@ impl ScenarioCompletion {
 /// Manager for all scenario completion history
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ScenarioHistory {
-    completions: HashMap<ScenarioId, ScenarioCompletion>,
+    completions: BTreeMap<ScenarioId, ScenarioCompletion>,
 }
 
 impl ScenarioHistory {
     /// Create new history tracker
     pub fn new() -> Self {
         Self {
-            completions: HashMap::new(),
+            completions: BTreeMap::new(),
         }
     }
 

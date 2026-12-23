@@ -84,6 +84,21 @@ pub enum Register {
     Named(NamedRegister),
 }
 
+impl Register {
+    /// `/`: the text of the last search, what `n` and `N` read.
+    ///
+    /// An ordinary named register, so `"/y` and `"/p` work on it too.
+    pub const SEARCH: Self = Self::Named(NamedRegister('/'));
+
+    /// `@`: where `Q` records and `q` replays when no register is named.
+    pub const MACRO: Self = Self::Named(NamedRegister('@'));
+}
+
+impl WriteTarget {
+    /// The `/` register ([`Register::SEARCH`]) as a write destination.
+    pub const SEARCH: Self = Self::Named(NamedRegister('/'));
+}
+
 impl From<char> for Register {
     fn from(name: char) -> Self {
         match name {
@@ -148,6 +163,7 @@ impl Register {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::assert_matches;
 
     #[test]
     fn display_prints_the_typed_character() {
@@ -157,16 +173,25 @@ mod tests {
     }
 
     #[test]
+    fn the_search_register_is_the_typed_slash() {
+        assert_eq!(Register::from('/'), Register::SEARCH);
+        assert_eq!(
+            Register::SEARCH.write_target().unwrap(),
+            WriteTarget::SEARCH
+        );
+    }
+
+    #[test]
     fn only_read_only_registers_reject_writes() {
         for (name, expected) in [
             ('%', ReadOnlyRegister::FileName),
             ('#', ReadOnlyRegister::SelectionIndices),
             ('.', ReadOnlyRegister::SelectionContents),
         ] {
-            assert!(matches!(
+            assert_matches!(
                 Register::from(name).write_target(),
                 Err(SimulatorError::ReadOnlyRegister { register }) if register == expected
-            ));
+            );
         }
         for name in ['"', '_', 'a', '*', '/'] {
             assert!(Register::from(name).write_target().is_ok());

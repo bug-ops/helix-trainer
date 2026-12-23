@@ -152,6 +152,13 @@ pub enum SimulatorError {
         max: usize,
     },
 
+    /// One `q` press would replay more than the budget allows.
+    #[error("replay would run more than {max} operations")]
+    ReplayBudgetExceeded {
+        /// The most operations one key press may run.
+        max: usize,
+    },
+
     /// A `:` command line reached Insert mode, where it would be typed as text.
     #[error("command-line is not available in insert mode")]
     CommandLineInInsertMode,

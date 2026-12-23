@@ -131,6 +131,12 @@ pub(crate) const CMD_REMOVE_PRIMARY_SELECTION: &str = "Alt-,";
 /// Toggle Select mode. Key: `v`.
 pub(crate) const CMD_SELECT_MODE: &str = "v";
 
+// Primary selection rotation
+/// Make the previous selection the primary one. Key: `(`.
+pub(crate) const CMD_ROTATE_SELECTIONS_BACKWARD: &str = "(";
+/// Make the next selection the primary one. Key: `)`.
+pub(crate) const CMD_ROTATE_SELECTIONS_FORWARD: &str = ")";
+
 // Flip selection direction
 /// Swap the anchor and head of each selection. Key: `Alt-;`.
 pub(crate) const CMD_FLIP_SELECTIONS: &str = "Alt-;";
@@ -164,6 +170,8 @@ pub(crate) const CMD_GOTO_LINE_END: &str = "gl";
 pub(crate) const CMD_GOTO_FIRST_NONWHITESPACE: &str = "gs";
 /// Jump to the last line of the file. Key: `ge`.
 pub(crate) const CMD_GOTO_LAST_LINE: &str = "ge";
+/// Jump to where the last change ended. Key: `g.`.
+pub(crate) const CMD_GOTO_LAST_MODIFICATION: &str = "g.";
 /// Jump to the line given by the count prefix. Key: `G`.
 pub(crate) const CMD_GOTO_LINE: &str = "G";
 
@@ -351,33 +359,52 @@ pub fn normalize_command_id(cmd: &str) -> std::borrow::Cow<'_, str> {
     Cow::Borrowed(cmd)
 }
 
+/// The commands whose key is followed by characters, with how many.
+const CHARACTER_ARGUMENT_COMMANDS: [(&str, usize); 4] = [
+    (CMD_REPLACE, 1),
+    (CMD_SURROUND_ADD_PREFIX, 1),
+    (CMD_SURROUND_DELETE_PREFIX, 1),
+    (CMD_SURROUND_REPLACE_PREFIX, 2),
+];
+
+/// The key of the character-argument command that `command` spells with all of
+/// its arguments (`rx` is `r`, `mr([` is `mr`), or `None` for any other command.
+pub(crate) fn argument_command(command: &str) -> Option<&'static str> {
+    CHARACTER_ARGUMENT_COMMANDS
+        .into_iter()
+        .find(|(key, arguments)| {
+            command
+                .strip_prefix(key)
+                .is_some_and(|rest| rest.chars().count() == *arguments)
+        })
+        .map(|(key, _)| key)
+}
+
 /// The base command a practice quest counts: without the count, the register prefix
 /// and the character arguments of surround and replace, so one quest covers every form.
 ///
 /// Unlike [`normalize_command_id`], this is not a card id: cards keep the argument.
 pub(crate) fn practised_skill(command: &str) -> &str {
-    // ASSUMPTION: `3gg` arrives as the goto-line command `3G`, so it does not count for `gg`.
     let uncounted = command.trim_start_matches(|c: char| c.is_ascii_digit());
     let base = uncounted
         .strip_prefix(CMD_SELECT_REGISTER)
         .unwrap_or(uncounted);
-    [
-        (CMD_REPLACE, 1),
-        (CMD_SURROUND_ADD_PREFIX, 1),
-        (CMD_SURROUND_DELETE_PREFIX, 1),
-        (CMD_SURROUND_REPLACE_PREFIX, 2),
-    ]
-    .into_iter()
-    .find(|(prefix, arguments)| {
-        base.strip_prefix(prefix)
-            .is_some_and(|rest| rest.chars().count() == *arguments)
-    })
-    .map_or(base, |(skill, _)| skill)
+    argument_command(base).unwrap_or(base)
 }
 
 #[cfg(test)]
 mod normalize_command_id_tests {
     use super::*;
+
+    #[test]
+    fn argument_commands_need_exactly_their_arguments() {
+        for (typed, key) in [("rx", "r"), ("ms(", "ms"), ("md(", "md"), ("mr([", "mr")] {
+            assert_eq!(argument_command(typed), Some(key), "{typed}");
+        }
+        for typed in ["r", "ms", "mr(", "mm", "mi(", "\"ay"] {
+            assert_eq!(argument_command(typed), None, "{typed}");
+        }
+    }
 
     #[test]
     fn register_op_normalizes_to_bare_op() {

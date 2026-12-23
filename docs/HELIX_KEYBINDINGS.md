@@ -78,7 +78,7 @@ Comprehensive reference of all Helix editor keybindings for developing training 
 | <kbd>y</kbd> | | `yank` | Yank (copy) selection |
 | <kbd>p</kbd> | | `paste_after` | Paste after selection |
 | <kbd>P</kbd> | | `paste_before` | Paste before selection |
-| <kbd>"</kbd>+reg | | `select_register` | Select a register for next yank or paste |
+| <kbd>"</kbd>+reg | | `select_register` | Select a register for the next yank, paste, delete, change or macro command |
 | <kbd>></kbd> | | `indent` | Indent selection |
 | <kbd><</kbd> | | `unindent` | Unindent selection |
 | <kbd>=</kbd> | | `format_selections` | Format selection using LSP |
@@ -90,6 +90,12 @@ Comprehensive reference of all Helix editor keybindings for developing training 
 | <kbd>Ctrl</kbd>+<kbd>x</kbd> | | `decrement` | Decrement number under cursor |
 | <kbd>Q</kbd> | | `record_macro` | Start/stop recording macro to register |
 | <kbd>q</kbd> | | `replay_macro` | Play back recorded macro from register |
+
+### Registers and Macros in the Trainer
+
+- <kbd>"</kbd><kbd>a</kbd><kbd>Q</kbd> records a macro into register `a` and <kbd>"</kbd><kbd>a</kbd><kbd>q</kbd> replays it. Without a register, both use `@`.
+- A recorded macro is replayed with <kbd>q</kbd>; <kbd>"</kbd>+reg <kbd>p</kbd> does not paste it.
+- The `*` and `+` registers are held in memory inside the trainer. They do not read or write your system clipboard.
 
 ### Shell Commands
 
@@ -290,6 +296,8 @@ After pressing <kbd>m</kbd><kbd>a</kbd> or <kbd>m</kbd><kbd>i</kbd>, press one o
 | <kbd>c</kbd> | comment |
 | <kbd>T</kbd> | test |
 | <kbd>g</kbd> | change (diff hunk) |
+
+In the trainer, <kbd>m</kbd><kbd>i</kbd> and <kbd>m</kbd><kbd>a</kbd> accept <kbd>w</kbd>, <kbd>W</kbd>, <kbd>p</kbd>, <kbd>m</kbd> and any character other than an ASCII letter or digit. Such a character selects by the nearest pair of it, so <kbd>m</kbd><kbd>i</kbd><kbd>*</kbd> selects the text between asterisks. The tree-sitter objects (<kbd>f</kbd> <kbd>t</kbd> <kbd>a</kbd> <kbd>c</kbd> <kbd>T</kbd> <kbd>g</kbd>) are not available.
 
 ---
 
@@ -547,6 +555,7 @@ Track which commands have been implemented in the simulator:
 | ✅ | <kbd>g</kbd><kbd>h</kbd> | Go to line start |
 | ✅ | <kbd>g</kbd><kbd>l</kbd> | Go to line end |
 | ✅ | <kbd>g</kbd><kbd>s</kbd> | Go to first non-whitespace |
+| ✅ | <kbd>g</kbd><kbd>.</kbd> | Go to last change |
 | ✅ | <kbd>Alt</kbd>+<kbd>.</kbd> | Repeat last motion (f/F/t/T) |
 | ✅ | <kbd>0</kbd> | Go to line start |
 | ✅ | <kbd>$</kbd> | Go to line end |
@@ -579,7 +588,7 @@ Track which commands have been implemented in the simulator:
 | ✅ | <kbd>y</kbd> | Yank (copy) selection |
 | ✅ | <kbd>p</kbd> | Paste after selection |
 | ✅ | <kbd>P</kbd> | Paste before selection |
-| ✅ | <kbd>"</kbd> + reg | Select register for yank/paste (scoped to y/p/P/R; see Command Mode Commands) |
+| ✅ | <kbd>"</kbd> + reg | Select register (scoped to y/p/P/R/d/c/Q/q) |
 | ✅ | <kbd>></kbd> | Indent selection |
 | ✅ | <kbd><</kbd> | Unindent selection |
 | ❌ | <kbd>=</kbd> | Format selection (LSP) |
@@ -600,9 +609,10 @@ Track which commands have been implemented in the simulator:
 | ✅ | <kbd>&</kbd> | Align selections in columns |
 | ✅ | <kbd>_</kbd> | Trim whitespace from selections |
 | ✅ | <kbd>;</kbd> | Collapse selection to cursor |
-| ❌ | <kbd>Alt</kbd>+<kbd>;</kbd> | Flip selection direction |
+| ✅ | <kbd>Alt</kbd>+<kbd>;</kbd> | Flip selection direction |
 | ✅ | <kbd>,</kbd> | Keep only primary selection |
 | ✅ | <kbd>Alt</kbd>+<kbd>,</kbd> | Remove primary selection |
+| ✅ | <kbd>(</kbd> <kbd>)</kbd> | Rotate primary selection backward/forward |
 | ✅ | <kbd>C</kbd> | Copy selection to next line |
 | ✅ | <kbd>Alt</kbd>+<kbd>C</kbd> | Copy selection to previous line |
 | ✅ | <kbd>%</kbd> | Select entire file |
@@ -627,10 +637,10 @@ Track which commands have been implemented in the simulator:
 | ✅ | Arrow keys | Navigation in insert mode |
 | ✅ | Text input | Insert characters |
 | ❌ | <kbd>Ctrl</kbd>+<kbd>x</kbd> | Autocomplete |
-| ❌ | <kbd>Ctrl</kbd>+<kbd>w</kbd>, <kbd>Alt</kbd>+<kbd>Backspace</kbd> | Delete word backward |
-| ❌ | <kbd>Alt</kbd>+<kbd>d</kbd> | Delete word forward |
-| ❌ | <kbd>Ctrl</kbd>+<kbd>u</kbd> | Kill to line start |
-| ❌ | <kbd>Ctrl</kbd>+<kbd>k</kbd> | Kill to line end |
+| ✅ | <kbd>Ctrl</kbd>+<kbd>w</kbd>, <kbd>Alt</kbd>+<kbd>Backspace</kbd> | Delete word backward |
+| ✅ | <kbd>Alt</kbd>+<kbd>d</kbd> | Delete word forward |
+| ✅ | <kbd>Ctrl</kbd>+<kbd>u</kbd> | Kill to line start |
+| ✅ | <kbd>Ctrl</kbd>+<kbd>k</kbd> | Kill to line end |
 
 ### Search Commands
 
@@ -691,11 +701,11 @@ Track which commands have been implemented in the simulator:
 
 | Category | Count | Commands |
 |----------|:-----:|----------|
-| **Movement** | 23 | <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> <kbd>w</kbd> <kbd>b</kbd> <kbd>e</kbd> <kbd>W</kbd> <kbd>B</kbd> <kbd>E</kbd> <kbd>0</kbd> <kbd>$</kbd> <kbd>^</kbd> <kbd>gg</kbd> <kbd>ge</kbd> <kbd>gh</kbd> <kbd>gl</kbd> <kbd>gs</kbd> <kbd>G</kbd> <kbd>f</kbd> <kbd>F</kbd> <kbd>t</kbd> <kbd>T</kbd> |
+| **Movement** | 24 | <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> <kbd>w</kbd> <kbd>b</kbd> <kbd>e</kbd> <kbd>W</kbd> <kbd>B</kbd> <kbd>E</kbd> <kbd>0</kbd> <kbd>$</kbd> <kbd>^</kbd> <kbd>gg</kbd> <kbd>ge</kbd> <kbd>gh</kbd> <kbd>gl</kbd> <kbd>gs</kbd> <kbd>g.</kbd> <kbd>G</kbd> <kbd>f</kbd> <kbd>F</kbd> <kbd>t</kbd> <kbd>T</kbd> |
 | **Paragraph** | 2 | <kbd>[p</kbd> <kbd>]p</kbd> |
 | **Page** | 4 | <kbd>Ctrl+b</kbd> <kbd>Ctrl+f</kbd> <kbd>Ctrl+u</kbd> <kbd>Ctrl+d</kbd> |
 | **Editing** | 19 | <kbd>i</kbd> <kbd>a</kbd> <kbd>I</kbd> <kbd>A</kbd> <kbd>o</kbd> <kbd>O</kbd> <kbd>d</kbd> <kbd>c</kbd> <kbd>r</kbd> <kbd>R</kbd> <kbd>~</kbd> <kbd>`</kbd> <kbd>Alt+`</kbd> <kbd>Alt+d</kbd> <kbd>Alt+c</kbd> <kbd>.</kbd> <kbd>u</kbd> <kbd>U</kbd> |
-| **Selection** | 20 | <kbd>x</kbd> <kbd>X</kbd> <kbd>v</kbd> <kbd>;</kbd> <kbd>,</kbd> <kbd>%</kbd> <kbd>s</kbd> <kbd>S</kbd> <kbd>C</kbd> <kbd>K</kbd> <kbd>Alt+C</kbd> <kbd>Alt+K</kbd> <kbd>Alt+s</kbd> <kbd>Alt+x</kbd> <kbd>_</kbd> <kbd>&</kbd> <kbd>Alt+-</kbd> <kbd>Alt+_</kbd> <kbd>Alt+,</kbd> |
+| **Selection** | 21 | <kbd>x</kbd> <kbd>X</kbd> <kbd>v</kbd> <kbd>;</kbd> <kbd>,</kbd> <kbd>%</kbd> <kbd>s</kbd> <kbd>S</kbd> <kbd>C</kbd> <kbd>K</kbd> <kbd>Alt+C</kbd> <kbd>Alt+K</kbd> <kbd>Alt+s</kbd> <kbd>Alt+x</kbd> <kbd>_</kbd> <kbd>&</kbd> <kbd>Alt+-</kbd> <kbd>Alt+_</kbd> <kbd>Alt+,</kbd> <kbd>(</kbd> <kbd>)</kbd> |
 | **Search** | 6 | <kbd>/</kbd> <kbd>?</kbd> <kbd>n</kbd> <kbd>N</kbd> <kbd>*</kbd> <kbd>Alt+*</kbd> |
 | **View** | 6 | <kbd>z</kbd> <kbd>zz</kbd> <kbd>zt</kbd> <kbd>zb</kbd> <kbd>zm</kbd> <kbd>zj</kbd> <kbd>zk</kbd> |
 | **Match Mode** | 6 | <kbd>mm</kbd> <kbd>ms</kbd> <kbd>md</kbd> <kbd>mr</kbd> <kbd>ma</kbd> <kbd>mi</kbd> |
@@ -703,13 +713,13 @@ Track which commands have been implemented in the simulator:
 | **Indentation** | 2 | <kbd>></kbd> <kbd><</kbd> |
 | **Line ops** | 3 | <kbd>J</kbd> <kbd>Alt+J</kbd> <kbd>Ctrl+c</kbd> |
 | **Clipboard** | 3 | <kbd>y</kbd> <kbd>p</kbd> <kbd>P</kbd> |
-| **Registers** | 1 | <kbd>"</kbd> + reg (scopes y/p/P/R to a named register) |
+| **Registers** | 1 | <kbd>"</kbd> + reg (scopes y/p/P/R/d/c/Q/q to a register) |
 | **Command Mode** | 1 | <kbd>:goto</kbd> / <kbd>:g</kbd> |
 | **Repeat** | 2 | <kbd>.</kbd> <kbd>Alt+.</kbd> |
 
 ### Training Scenarios Coverage
 
-- ✅ 186 scenarios covering 95+ implemented commands
+- ✅ 191 scenarios covering 95+ implemented commands
 - ✅ All scenarios use realistic code (Rust, Python, Markdown)
 - ✅ Syntax highlighting for code display
 - ✅ Multiple difficulty levels per command

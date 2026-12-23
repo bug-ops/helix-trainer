@@ -7,8 +7,9 @@
 use crate::grammar::commands::{
     CMD_ALIGN_SELECTIONS, CMD_COLLAPSE_SELECTION, CMD_COPY_SELECTION_NEXT, CMD_COPY_SELECTION_PREV,
     CMD_EXTEND_LINE, CMD_KEEP_MATCHING, CMD_KEEP_PRIMARY_SELECTION, CMD_MERGE_CONSECUTIVE,
-    CMD_MERGE_SELECTIONS, CMD_REMOVE_MATCHING, CMD_REMOVE_PRIMARY_SELECTION, CMD_SELECT_ALL,
-    CMD_SELECT_LINE, CMD_SHRINK_TO_LINE_BOUNDS, CMD_SPLIT_SELECTION_NEWLINES, CMD_TOGGLE_COMMENTS,
+    CMD_MERGE_SELECTIONS, CMD_REMOVE_MATCHING, CMD_REMOVE_PRIMARY_SELECTION,
+    CMD_ROTATE_SELECTIONS_BACKWARD, CMD_ROTATE_SELECTIONS_FORWARD, CMD_SELECT_ALL, CMD_SELECT_LINE,
+    CMD_SHRINK_TO_LINE_BOUNDS, CMD_SPLIT_SELECTION_NEWLINES, CMD_TOGGLE_COMMENTS,
     CMD_TRIM_SELECTIONS,
 };
 use crate::helix::registry::command_registry::{Command, CommandRegistry};
@@ -193,6 +194,28 @@ pub fn register(registry: &mut CommandRegistry<NormalMode>) {
     ));
 
     // Primary selection management
+    registry.register(Command::counted(
+        CommandMetadata::new(
+            Binding::Helix(HelixName::new("rotate_selections_backward")),
+            CMD_ROTATE_SELECTIONS_BACKWARD,
+            Category::Selection,
+        )
+        .with_summary("Rotate primary backward")
+        .with_help("Make the previous selection the primary one."),
+        selection::rotate_selections_backward,
+    ));
+
+    registry.register(Command::new(
+        CommandMetadata::new(
+            Binding::Helix(HelixName::new("rotate_selections_forward")),
+            CMD_ROTATE_SELECTIONS_FORWARD,
+            Category::Selection,
+        )
+        .with_summary("Rotate primary forward")
+        .with_help("Make the next selection the primary one."),
+        selection::rotate_selections_forward,
+    ));
+
     registry.register(Command::new(
         CommandMetadata::new(
             Binding::Helix(HelixName::new("keep_primary_selection")),

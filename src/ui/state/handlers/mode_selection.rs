@@ -10,7 +10,6 @@ use crate::ui::state::{
     HandlerContext, HandlerOutcome, MenuData, MiniGameData, MiniGameModeSelection,
     ModeSelectionData, TopMode, TypedScreen,
 };
-use std::sync::Arc;
 
 /// Handle mode selection up navigation
 ///
@@ -162,7 +161,7 @@ pub(in crate::ui::state) fn handle_launch_minigame_mode(
 
     // Create session with the selected mode
     let mut session = MiniGameSession::with_clock(
-        Arc::new(scenarios),
+        scenarios,
         tracker_clone,
         mode,
         ctx.progress.monotonic_clock(),

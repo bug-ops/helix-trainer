@@ -44,7 +44,7 @@ pub fn speed_time_ratio(elapsed: Duration, difficulty: Option<Difficulty>) -> f6
 const SPECIALIST_MIN_COMMANDS: usize = 2;
 
 /// Unique achievement identifiers
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum AchievementId {
     // Streak achievements
     /// Seven consecutive practice days.

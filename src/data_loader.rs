@@ -130,6 +130,7 @@ pub fn spawn_data_loaders(tx: mpsc::Sender<DataLoadMessage>, storage: ProfileSto
 ///         .send(SaveRequest {
 ///             storage: ProfileStorage::with_path("/tmp/example-profile.json"),
 ///             profile: UserProfile::new(),
+///             reviews: Vec::new(),
 ///         })
 ///         .await
 ///         .unwrap();
@@ -147,8 +148,7 @@ pub fn spawn_save_writer(
     let handle = tokio::spawn(async move {
         let mut outcome = SaveWriterOutcome::NoRequestsProcessed;
         while let Some(request) = save_rx.recv().await {
-            let SaveRequest { storage, profile } = request;
-            let result = tokio::task::spawn_blocking(move || storage.save(&profile)).await;
+            let result = tokio::task::spawn_blocking(move || request.write()).await;
             let failure = match result {
                 Ok(Ok(())) => None,
                 Ok(Err(e)) => Some(SaveFailure::Storage(e)),
@@ -401,6 +401,7 @@ mod tests {
                     .send(SaveRequest {
                         storage,
                         profile: UserProfile::new(),
+                        reviews: Vec::new(),
                     })
                     .await
                     .unwrap();

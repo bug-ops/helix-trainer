@@ -109,11 +109,11 @@ fn test_count_then_g_carries_count_into_counted_goto() {
 }
 
 #[test]
-fn test_counted_goto_second_g_executes_goto_line() {
+fn test_counted_goto_second_g_keeps_the_typed_command() {
     let state = CountedGotoPending { count: nz(12) };
     assert_eq!(
         KeyHandler::handle_key(&state, key('g')),
-        HandlerResult::Execute(normal("12G"))
+        HandlerResult::Execute(normal("12gg"))
     );
     assert_eq!(
         KeyHandler::handle_key(&state, key('h')),
@@ -182,7 +182,7 @@ fn test_machine_counted_goto_and_find_sequences() {
     assert_eq!(press(&mut sm, "2G"), HandlerResult::Execute(normal("2G")));
     assert!(sm.state().is_base());
 
-    assert_eq!(press(&mut sm, "2gg"), HandlerResult::Execute(normal("2G")));
+    assert_eq!(press(&mut sm, "2gg"), HandlerResult::Execute(normal("2gg")));
     assert!(sm.state().is_base());
 
     assert_eq!(press(&mut sm, "3fa"), HandlerResult::Execute(normal("3fa")));

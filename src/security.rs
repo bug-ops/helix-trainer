@@ -346,6 +346,20 @@ pub mod private_fs {
         private_options(&mut options).open(path)
     }
 
+    /// Opens `path` for appending and reading, creating it owner-only (`0600` on Unix) when
+    /// missing.
+    ///
+    /// Existing content is left as it is.
+    ///
+    /// # Errors
+    ///
+    /// Returns the underlying I/O error if the file cannot be opened.
+    pub(crate) fn open_append_file(path: &Path) -> io::Result<fs::File> {
+        let mut options = fs::OpenOptions::new();
+        options.read(true).append(true).create(true);
+        private_options(&mut options).open(path)
+    }
+
     /// Opens `path` for locking, creating it owner-only (`0600` on Unix) when missing.
     ///
     /// Existing content is left as it is.

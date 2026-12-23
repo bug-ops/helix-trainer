@@ -64,6 +64,8 @@ pub enum SmartTab {
 pub enum PairSyntax {
     /// Brackets and quotes anywhere in the text
     Prose,
+    /// As [`PairSyntax::Prose`], read block by block
+    Markdown,
     /// String literals and comments are told from code
     Python,
     /// As [`PairSyntax::Python`], plus generic `<>` and `mm` on an indexed name
@@ -212,7 +214,7 @@ impl LanguageRules {
         block_comment_tokens: &[("<!--", "-->")],
         auto_pairs: PAIRS_WITH_SINGLE_QUOTE,
         newline: None,
-        pair_syntax: PairSyntax::Prose,
+        pair_syntax: PairSyntax::Markdown,
     };
 
     pub(crate) const PYTHON: Self = Self {

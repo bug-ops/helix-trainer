@@ -19,8 +19,8 @@ use super::registry::{normal_registry, parse_counted_command, parse_register_com
 use super::simulator::InsertEntryCommand;
 use super::simulator::command_line::CommandLine;
 use crate::grammar::commands::{
-    CMD_ESCAPE, CMD_GOTO_FILE_START, CMD_GOTO_LINE, CMD_KEEP_MATCHING, CMD_REMOVE_MATCHING,
-    CMD_REPEAT, CMD_REPLAY_MACRO, CMD_SEARCH_BACKWARD, CMD_SEARCH_FORWARD, CMD_SELECT_REGEX,
+    CMD_ESCAPE, CMD_GOTO_LINE, CMD_KEEP_MATCHING, CMD_REMOVE_MATCHING, CMD_REPEAT,
+    CMD_REPLAY_MACRO, CMD_SEARCH_BACKWARD, CMD_SEARCH_FORWARD, CMD_SELECT_REGEX,
     CMD_SELECT_REGISTER, CMD_SPLIT_SELECTION, CMD_TOGGLE_MACRO_RECORDING,
 };
 use crate::grammar::find::FindMotion;
@@ -56,13 +56,19 @@ impl RegisteredCommand {
     }
 }
 
-/// The `Q` / `q` macro commands.
+/// The `Q` / `q` macro commands, on the register named by a `"<reg>` prefix or
+/// [`Register::MACRO`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MacroOp {
     /// `Q`: start or stop recording.
-    ToggleRecording,
-    /// `q`: replay the recorded macro.
+    ToggleRecording {
+        /// Where a recording started here is stored.
+        register: Register,
+    },
+    /// `q`: replay a recorded macro.
     Replay {
+        /// The register holding the macro.
+        register: Register,
         /// How many times to replay it.
         count: Option<NonZeroUsize>,
     },
@@ -73,8 +79,25 @@ impl MacroOp {
     #[must_use]
     pub fn key(self) -> &'static str {
         match self {
-            Self::ToggleRecording => CMD_TOGGLE_MACRO_RECORDING,
+            Self::ToggleRecording { .. } => CMD_TOGGLE_MACRO_RECORDING,
             Self::Replay { .. } => CMD_REPLAY_MACRO,
+        }
+    }
+
+    /// The register the command records into or replays.
+    #[must_use]
+    pub fn register(self) -> Register {
+        match self {
+            Self::ToggleRecording { register } | Self::Replay { register, .. } => register,
+        }
+    }
+
+    /// The macro command the operation key after `"<reg>` names, if it is one.
+    fn on_register(key: char, register: Register, count: Option<NonZeroUsize>) -> Option<Self> {
+        match key.to_string().as_str() {
+            CMD_TOGGLE_MACRO_RECORDING => Some(Self::ToggleRecording { register }),
+            CMD_REPLAY_MACRO => Some(Self::Replay { register, count }),
+            _ => None,
         }
     }
 }
@@ -254,13 +277,6 @@ impl PromptKind {
         }
     }
 
-    /// Whether Enter forwards an invalid pattern to the simulator so its
-    /// `UserError` reaches the user (search prompts); the other prompts cancel.
-    #[must_use]
-    pub fn forwards_invalid_pattern(self) -> bool {
-        matches!(self, Self::Search | Self::SearchBackward)
-    }
-
     fn strip_from(cmd: &str) -> Option<(Self, &str)> {
         Self::ALL.into_iter().find_map(|kind| {
             cmd.strip_prefix(kind.command_id())
@@ -310,7 +326,8 @@ pub enum NormalCommand {
         /// Which occurrence to land on.
         count: Option<NonZeroUsize>,
     },
-    /// `G` / `gg` with a line: go to line `count` (bare `G` does nothing).
+    /// `G` with a line: go to line `count` (bare `G` does nothing). A counted
+    /// `gg` stays the registered `gg`, which extends in Select mode.
     GotoLine {
         /// The 1-based line.
         count: Option<NonZeroUsize>,
@@ -363,9 +380,13 @@ impl NormalCommand {
             return Ok(Self::InsertEntry(entry));
         }
         if let Some((register, count, op)) = parse_register_command(cmd) {
+            let register = Register::from(register);
+            if let Some(op) = MacroOp::on_register(op, register, count) {
+                return Ok(Self::Macro(op));
+            }
             let op = RegisterOp::from_key(op).ok_or(SimulatorError::UnknownRegisterOp { op })?;
             return Ok(Self::Register {
-                register: Register::from(register),
+                register,
                 op: op.with_count(count),
             });
         }
@@ -391,7 +412,7 @@ impl NormalCommand {
     /// use std::num::NonZeroUsize;
     ///
     /// let three = NonZeroUsize::new(3).unwrap();
-    /// assert_eq!(NormalCommand::parse("gg")?.with_count(three).to_string(), "3G");
+    /// assert_eq!(NormalCommand::parse("gg")?.with_count(three).to_string(), "3gg");
     /// assert_eq!(NormalCommand::parse("rx")?.with_count(three).to_string(), "rx");
     /// # Ok::<(), helix_trainer::helix::error::SimulatorError>(())
     /// ```
@@ -402,9 +423,6 @@ impl NormalCommand {
         }
         let count = Some(count);
         match self {
-            Self::Registered { command, .. } if command.key() == CMD_GOTO_FILE_START => {
-                Self::GotoLine { count }
-            }
             Self::Registered { command, .. } => Self::Registered { command, count },
             Self::Find { motion, ch, .. } => Self::Find { motion, ch, count },
             Self::GotoLine { .. } => Self::GotoLine { count },
@@ -426,9 +444,11 @@ impl NormalCommand {
                 register,
                 op: op.with_count(count),
             },
-            Self::Macro(MacroOp::Replay { .. }) => Self::Macro(MacroOp::Replay { count }),
+            Self::Macro(MacroOp::Replay { register, .. }) => {
+                Self::Macro(MacroOp::Replay { register, count })
+            }
             other @ (Self::InsertEntry(_)
-            | Self::Macro(MacroOp::ToggleRecording)
+            | Self::Macro(MacroOp::ToggleRecording { .. })
             | Self::Replace(_)
             | Self::Surround(SurroundOp::Add(_))
             | Self::TextObject { .. }
@@ -442,8 +462,17 @@ impl NormalCommand {
         match cmd {
             CMD_REPEAT => return Ok(Self::Repeat { count: None }),
             CMD_ESCAPE => return Ok(Self::Escape),
-            CMD_TOGGLE_MACRO_RECORDING => return Ok(Self::Macro(MacroOp::ToggleRecording)),
-            CMD_REPLAY_MACRO => return Ok(Self::Macro(MacroOp::Replay { count: None })),
+            CMD_TOGGLE_MACRO_RECORDING => {
+                return Ok(Self::Macro(MacroOp::ToggleRecording {
+                    register: Register::MACRO,
+                }));
+            }
+            CMD_REPLAY_MACRO => {
+                return Ok(Self::Macro(MacroOp::Replay {
+                    register: Register::MACRO,
+                    count: None,
+                }));
+            }
             CMD_GOTO_LINE => return Ok(Self::GotoLine { count: None }),
             _ => {}
         }
@@ -517,14 +546,14 @@ impl NormalCommand {
             | Self::Find { count, .. }
             | Self::GotoLine { count }
             | Self::Repeat { count }
-            | Self::Macro(MacroOp::Replay { count })
+            | Self::Macro(MacroOp::Replay { count, .. })
             | Self::Surround(
                 SurroundOp::Delete { count, .. } | SurroundOp::Replace { count, .. },
             )
             | Self::TextObject { count, .. } => *count,
             Self::InsertEntry(entry) => entry.count(),
             Self::Register { op, .. } => op.count(),
-            Self::Macro(MacroOp::ToggleRecording)
+            Self::Macro(MacroOp::ToggleRecording { .. })
             | Self::Replace(_)
             | Self::Surround(SurroundOp::Add(_))
             | Self::Prompt { .. }
@@ -549,7 +578,10 @@ impl NormalCommand {
             Self::GotoLine { .. } => Self::GotoLine { count: None },
             Self::InsertEntry(entry) => Self::InsertEntry(entry.uncounted()),
             Self::Repeat { .. } => Self::Repeat { count: None },
-            Self::Macro(MacroOp::Replay { .. }) => Self::Macro(MacroOp::Replay { count: None }),
+            Self::Macro(MacroOp::Replay { register, .. }) => Self::Macro(MacroOp::Replay {
+                register: *register,
+                count: None,
+            }),
             Self::Surround(SurroundOp::Delete { pair, .. }) => Self::Surround(SurroundOp::Delete {
                 pair: *pair,
                 count: None,
@@ -598,14 +630,14 @@ impl NormalCommand {
             Self::Registered { command, .. } => CommandId::from_action(command.key()),
             Self::InsertEntry(entry) => CommandId::from_action(&entry.uncounted().command()),
             Self::Repeat { .. } => CommandId::from_action(CMD_REPEAT),
-            Self::Macro(op) => CommandId::from_action(op.key()),
             Self::Find { motion, .. } => CommandId::from_action(&motion.key().to_string()),
             Self::GotoLine { .. } => CommandId::from_action(CMD_GOTO_LINE),
             Self::Replace(_) => CommandId::from_action("r"),
             // Their ids keep the argument, so the canonical spelling is the key.
-            Self::Surround(_) | Self::TextObject { .. } | Self::Register { .. } => {
-                CommandId::from_action(&self.uncounted().to_string())
-            }
+            Self::Surround(_)
+            | Self::TextObject { .. }
+            | Self::Register { .. }
+            | Self::Macro(_) => CommandId::from_action(&self.uncounted().to_string()),
             Self::Prompt { kind, .. } => CommandId::from_action(&format!("{} ", kind.command_id())),
             Self::CommandLine(CommandLine::Goto(_)) => CommandId::from_action(":goto"),
             Self::Escape => None,
@@ -644,8 +676,15 @@ impl NormalCommand {
             } => registered_keys(command.key()),
             Self::InsertEntry(entry) => insert_entry_keys(*entry),
             Self::Repeat { count: None } => typed(CMD_REPEAT),
-            Self::Macro(op @ (MacroOp::ToggleRecording | MacroOp::Replay { count: None })) => {
-                typed(op.key())
+            Self::Macro(
+                op @ (MacroOp::ToggleRecording { .. } | MacroOp::Replay { count: None, .. }),
+            ) => {
+                if op.register() == Register::MACRO {
+                    typed(op.key())
+                } else {
+                    let prefix = [plain('"'), plain(op.register().name())];
+                    prefix.into_iter().chain(typed(op.key())).collect()
+                }
             }
             Self::Escape => vec![KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)],
             Self::Find {
@@ -674,7 +713,7 @@ impl NormalCommand {
             }
             Self::Registered { count: Some(_), .. }
             | Self::Repeat { count: Some(_) }
-            | Self::Macro(MacroOp::Replay { count: Some(_) })
+            | Self::Macro(MacroOp::Replay { count: Some(_), .. })
             | Self::Find { count: Some(_), .. }
             | Self::GotoLine { count: Some(_) }
             | Self::Surround(
@@ -742,7 +781,10 @@ impl fmt::Display for NormalCommand {
                 f.write_str(CMD_REPEAT)
             }
             Self::Macro(op) => {
-                if let MacroOp::Replay { count } = op {
+                if op.register() != Register::MACRO {
+                    write!(f, "{CMD_SELECT_REGISTER}{}", op.register())?;
+                }
+                if let MacroOp::Replay { count, .. } = op {
                     write_count(f, *count)?;
                 }
                 f.write_str(op.key())
@@ -825,7 +867,7 @@ mod tests {
 
     #[test]
     fn non_canonical_spellings_parse_to_the_canonical_command() {
-        assert_eq!(NormalCommand::parse("3gg").unwrap().to_string(), "3G");
+        assert_eq!(NormalCommand::parse("3gg").unwrap().to_string(), "3gg");
         assert_eq!(NormalCommand::parse(":g 3").unwrap().to_string(), ":goto 3");
         assert_eq!(NormalCommand::parse("3i").unwrap().to_string(), "i");
     }
@@ -965,7 +1007,9 @@ mod tests {
     fn command() -> impl Strategy<Value = NormalCommand> {
         let count = prop::option::of((1usize..=999).prop_map(nz));
         let motion = prop::sample::select(vec!['f', 'F', 't', 'T']);
-        let key = prop::sample::select(vec!["h", "j", "w", "x", "d", "u", "Alt-d", "gh", "mm"]);
+        let key = prop::sample::select(vec![
+            "h", "j", "w", "x", "d", "u", "Alt-d", "gg", "gh", "mm",
+        ]);
         let register_op = prop::sample::select(register_ops().to_vec());
         let kind = prop::sample::select(PromptKind::ALL.to_vec());
         prop_oneof![
@@ -1032,8 +1076,20 @@ mod tests {
         let mut all = vec![
             NormalCommand::Repeat { count: None },
             NormalCommand::Escape,
-            NormalCommand::Macro(MacroOp::ToggleRecording),
-            NormalCommand::Macro(MacroOp::Replay { count: None }),
+            NormalCommand::Macro(MacroOp::ToggleRecording {
+                register: Register::MACRO,
+            }),
+            NormalCommand::Macro(MacroOp::Replay {
+                register: Register::MACRO,
+                count: None,
+            }),
+            NormalCommand::Macro(MacroOp::ToggleRecording {
+                register: Register::from('a'),
+            }),
+            NormalCommand::Macro(MacroOp::Replay {
+                register: Register::from('a'),
+                count: None,
+            }),
         ];
         for count in oracle_counts() {
             all.extend(

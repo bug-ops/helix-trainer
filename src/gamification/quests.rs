@@ -3,7 +3,7 @@
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
@@ -168,7 +168,7 @@ pub enum QuestType {
         /// Distinct commands required.
         target_commands: NonZeroU32,
         /// Distinct commands seen so far, at most `target_commands`.
-        commands_used: HashSet<NormalizedCommand>,
+        commands_used: BTreeSet<NormalizedCommand>,
     },
 }
 
@@ -196,7 +196,7 @@ enum QuestTypeWire {
     },
     Exploration {
         target_commands: u32,
-        commands_used: HashSet<NormalizedCommand>,
+        commands_used: BTreeSet<NormalizedCommand>,
     },
 }
 
@@ -476,7 +476,7 @@ impl From<&QuestTemplate> for Quest {
             },
             QuestSpec::Exploration { target_commands } => QuestType::Exploration {
                 target_commands: stored_target(*target_commands),
-                commands_used: HashSet::new(),
+                commands_used: BTreeSet::new(),
             },
         };
         let difficulty = match template.difficulty {
@@ -1266,7 +1266,7 @@ mod tests {
             qid("test"),
             QuestType::Exploration {
                 target_commands: std::num::NonZeroU32::new(3).unwrap(),
-                commands_used: HashSet::new(),
+                commands_used: BTreeSet::new(),
             },
             QuestDifficulty::Hard,
         )];

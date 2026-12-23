@@ -345,7 +345,7 @@ fn test_exploration_quest_tracking() {
         qid("exploration"),
         QuestType::Exploration {
             target_commands: std::num::NonZeroU32::new(5).unwrap(),
-            commands_used: std::collections::HashSet::new(),
+            commands_used: std::collections::BTreeSet::new(),
         },
         QuestDifficulty::Hard,
     )];

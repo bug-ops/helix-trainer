@@ -7,8 +7,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::nz;
 use crate::grammar::commands::*;
+use crate::helix::register::Register;
 use crate::input::typestate::{
-    HandlerResult, InputState, InputStateMachine, handlers::count::MAX_COUNT,
+    HandlerResult, InputState, InputStateMachine, RegisterPreview, handlers::count::MAX_COUNT,
 };
 
 #[test]
@@ -489,4 +490,22 @@ fn test_prompts_cancel_on_escape_without_executing() {
     for opener in ["K", "Alt-K", "?"] {
         assert_eq!(run_keys(&[opener, "a", "Escape"]), None, "{opener}");
     }
+}
+
+#[test]
+fn pending_register_follows_the_register_prefix() {
+    let mut sm = InputStateMachine::new();
+    let mut press = |key: char| {
+        sm.process_key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE));
+        sm.pending_register()
+    };
+
+    assert_eq!(press('g'), None);
+    assert_eq!(press('g'), None);
+    assert_eq!(press('"'), Some(RegisterPreview::SelectingRegister));
+    assert_eq!(
+        press('a'),
+        Some(RegisterPreview::AwaitingOperator(Register::from('a')))
+    );
+    assert_eq!(press('y'), None);
 }

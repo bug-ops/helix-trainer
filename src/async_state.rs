@@ -12,6 +12,7 @@ use crate::error::UserError;
 use crate::gamification::{
     PreviousCopy, ProfileStorage, QuarantineOutcome, QuestTemplateRegistry, UserProfile,
 };
+use crate::learning::review_log::ReviewEvent;
 
 /// Failure of a background content loader.
 #[derive(Debug, Error)]
@@ -102,6 +103,21 @@ pub struct SaveRequest {
 
     /// The profile snapshot to persist.
     pub profile: UserProfile,
+
+    /// Review events recorded since the previous request, appended to the review log.
+    pub reviews: Vec<ReviewEvent>,
+}
+
+impl SaveRequest {
+    /// Write the profile, then append the review events.
+    ///
+    /// The review log is best effort and independent of the profile: the attempts happened
+    /// even when the profile write fails, and a log failure never fails the save.
+    pub(crate) fn write(&self) -> Result<(), StorageError> {
+        let saved = self.storage.save(&self.profile);
+        self.storage.record_reviews(&self.reviews);
+        saved
+    }
 }
 
 /// Final outcome reported by [`crate::data_loader::spawn_save_writer`]'s

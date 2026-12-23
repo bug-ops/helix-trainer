@@ -65,6 +65,11 @@ required-features = ["test-util"]
 name = "gamification"
 required-features = ["test-util"]
 
+# Run by CI through `--tests`; examples are not tested by default
+[[example]]
+name = "fsrs_model_eval"
+test = true
+
 [[bench]]
 name = "xp_scaling"
 harness = false

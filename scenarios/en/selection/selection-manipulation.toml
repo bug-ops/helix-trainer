@@ -1,5 +1,5 @@
 # Selection Manipulation
-# Scenarios for ';', 'Alt-;', 'Alt-,', 'Alt--', 'Alt-_', '&', 'K' and 'Alt-K'.
+# Scenarios for ';', 'Alt-;', 'Alt-,', 'Alt--', 'Alt-_', '&', 'K', 'Alt-K', '(' and ')'.
 
 [[scenarios]]
 id = "collapse_selection_001"
@@ -270,3 +270,69 @@ category = "selection"
 difficulty = "intermediate"
 tags = ["selection", "remove", "regex", "multi-cursor"]
 commands_taught = ["Alt-K"]
+
+[[scenarios]]
+id = "rotate_selections_forward_001"
+name = "Keep the third term"
+description = "Five equal terms are selected and the first is primary. Keep only the third one"
+
+hints = [
+    "')' makes the next selection the primary one, and takes a count",
+    "',' keeps the primary selection and drops the others",
+]
+
+[scenarios.setup]
+file_content = """let sum = item + item + item + item + item + 1;"""
+selections = [[0, 10, 0, 14], [0, 17, 0, 21], [0, 24, 0, 28], [0, 31, 0, 35], [0, 38, 0, 42]]
+
+[scenarios.target]
+file_content = """let sum = item + item + item + item + item + 1;"""
+selection = [0, 24, 0, 28]
+
+[scenarios.solution]
+commands = ["2)", ","]
+description = "Press '2)' to make the third term primary, then ',' to keep it alone"
+
+[scenarios.scoring]
+optimal_count = 2
+max_points = 100
+tolerance = 0
+
+[scenarios.metadata]
+category = "selection"
+difficulty = "advanced"
+tags = ["selection", "multi-cursor", "primary", "rotate"]
+commands_taught = [")"]
+
+[[scenarios]]
+id = "rotate_selections_backward_001"
+name = "Keep the fourth term"
+description = "Five equal terms are selected and the first is primary. Keep only the fourth one"
+
+hints = [
+    "'(' makes the previous selection primary, wrapping from the first to the last, and takes a count",
+    "',' keeps the primary selection and drops the others",
+]
+
+[scenarios.setup]
+file_content = """let sum = item + item + item + item + item + 1;"""
+selections = [[0, 10, 0, 14], [0, 17, 0, 21], [0, 24, 0, 28], [0, 31, 0, 35], [0, 38, 0, 42]]
+
+[scenarios.target]
+file_content = """let sum = item + item + item + item + item + 1;"""
+selection = [0, 31, 0, 35]
+
+[scenarios.solution]
+commands = ["2(", ","]
+description = "Press '2(' to wrap back to the fourth term, then ',' to keep it alone"
+
+[scenarios.scoring]
+optimal_count = 2
+max_points = 100
+tolerance = 0
+
+[scenarios.metadata]
+category = "selection"
+difficulty = "advanced"
+tags = ["selection", "multi-cursor", "primary", "rotate"]
+commands_taught = ["("]

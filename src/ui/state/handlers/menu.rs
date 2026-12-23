@@ -73,6 +73,7 @@ fn apply_menu_command(
                 ("j", None) => handle_menu_down(data, ctx),
                 ("k", None) => handle_menu_up(data),
                 ("gg", None) => handle_menu_jump_to_first(data),
+                ("gg", Some(n)) => handle_menu_jump_to(data, ctx, n),
                 ("j", Some(n)) => handle_menu_down_by(data, ctx, n),
                 ("k", Some(n)) => handle_menu_up_by(data, n),
                 _ => HandlerOutcome::Stay,

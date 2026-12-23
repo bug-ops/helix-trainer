@@ -56,6 +56,7 @@ const MOVEMENT_MATCH_BRACKETS: &str =
 const MOVEMENT_PARAGRAPH: &str = include_str!("../../../scenarios/en/movement/paragraph.toml");
 const MOVEMENT_PRECISION: &str = include_str!("../../../scenarios/en/movement/precision.toml");
 const MOVEMENT_SCROLL: &str = include_str!("../../../scenarios/en/movement/scroll.toml");
+const MOVEMENT_VIEW: &str = include_str!("../../../scenarios/en/movement/view.toml");
 const MOVEMENT_WORD_BASICS: &str = include_str!("../../../scenarios/en/movement/word-basics.toml");
 const MOVEMENT_WORD: &str = include_str!("../../../scenarios/en/movement/word.toml");
 const MOVEMENT_WORD_PYTHON: &str = include_str!("../../../scenarios/en/movement/word-python.toml");
@@ -151,6 +152,7 @@ const EN_SCENARIOS: &[&str] = &[
     MOVEMENT_PARAGRAPH,
     MOVEMENT_PRECISION,
     MOVEMENT_SCROLL,
+    MOVEMENT_VIEW,
     MOVEMENT_WORD_BASICS,
     MOVEMENT_WORD,
     MOVEMENT_WORD_PYTHON,

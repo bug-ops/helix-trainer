@@ -9,10 +9,11 @@ use super::notify_progress;
 use super::quests::{QuestXpAward, quest_command};
 use crate::config::Scenario;
 use crate::error::UserError;
+use crate::game::PlayableScenario;
 use crate::game::services::{CompletionRecord, CompletionXp, ScenarioCompletionService};
 use crate::gamification::XPCalculator;
 use crate::helix::ModeKind;
-use crate::input::resolve::{Resolution, resolve_keys};
+use crate::input::resolve::{Resolution, check_pending_surround, resolve_keys};
 use crate::learning::PerformanceTracker;
 use crate::minigame::{MiniGameMode, MiniGameSession};
 use crate::sound::SoundEffect;
@@ -57,12 +58,8 @@ pub(in crate::ui::state) fn create_minigame_session(
         return None;
     }
 
-    let mut session = MiniGameSession::with_clock(
-        Arc::new(scenarios),
-        tracker.cloned(),
-        MiniGameMode::default(),
-        clock,
-    );
+    let mut session =
+        MiniGameSession::with_clock(scenarios, tracker.cloned(), MiniGameMode::default(), clock);
     session.start(); // Begin countdown
     Some(session)
 }
@@ -258,7 +255,14 @@ pub(in crate::ui::state) fn handle_minigame_command(
         Resolution::Execute { command, .. } => {
             execute_minigame_command(state, SessionInput::Command(&command))
         }
-        Resolution::Pending | Resolution::Discarded => Ok(()),
+        Resolution::Pending => {
+            let playing = minigame_data.session.state().is_playing();
+            if let Some(scenario) = minigame_data.session.current_scenario().filter(|_| playing) {
+                check_pending_surround(&mut minigame_data.input_state, scenario.live())?;
+            }
+            Ok(())
+        }
+        Resolution::Discarded => Ok(()),
     }
 }
 
@@ -1361,6 +1365,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_missing_surround_pair_ends_the_pending_replace_in_arcade() {
+        use crate::input::keymap::GameplayKey;
+
+        let mut state = create_test_state();
+        start_minigame(&mut state);
+        if let Some(session) = state.minigame_session_mut() {
+            session.tick_countdown();
+            session.tick_countdown();
+            session.tick_countdown();
+        }
+        let press = |state: &mut AppState, key: &'static str| {
+            handle_minigame_command(state, &GameplayKey::Keys(crate::testing::keys(key)), key)
+        };
+        press(&mut state, "m").unwrap();
+        press(&mut state, "r").unwrap();
+
+        assert_matches!(press(&mut state, "("), Err(UserError::CommandFailed { .. }));
+
+        let TypedScreen::MiniGame(ref data) = state.screen else {
+            panic!("expected MiniGame screen");
+        };
+        assert!(data.input_state().state().is_base());
+    }
+
     /// M7 regression test: with `KeymapOverlay::identity()` (the default -
     /// no remap active), the `was_base` display-label switch in
     /// `handle_minigame_command` must produce byte-identical `KeyHistory`
@@ -1850,7 +1879,7 @@ mod tests {
         let mut state = create_single_scenario_state(scenario.clone());
         let clock = Arc::new(crate::time::FakeMonotonicClock::new());
         let mut session = MiniGameSession::with_sources(
-            Arc::new(vec![scenario]),
+            vec![scenario],
             None,
             crate::minigame::MiniGameMode::default(),
             clock.clone(),
@@ -2160,7 +2189,7 @@ mod tests {
 
         // Swap in a short session-duration Arcade mode so the session timer can be
         // waited out with a short real-time sleep, using an injected fake clock.
-        let scenarios = Arc::new(vec![create_test_scenario("s1")]);
+        let scenarios = vec![create_test_scenario("s1")];
         let mode = MiniGameMode::Arcade(ArcadeConfig {
             session_duration: Duration::from_millis(200),
             ..ArcadeConfig::default()
@@ -2229,7 +2258,7 @@ mod tests {
         state.progress.storage = ProfileStorage::with_path(temp_dir.path().join("profile.json"));
         start_minigame(&mut state);
 
-        let scenarios = Arc::new(vec![create_test_scenario("s1")]);
+        let scenarios = vec![create_test_scenario("s1")];
         let mode = MiniGameMode::Arcade(ArcadeConfig {
             session_duration: Duration::from_millis(200),
             ..ArcadeConfig::default()

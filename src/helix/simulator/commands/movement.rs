@@ -146,13 +146,18 @@ type WordMotion = fn(RopeSlice, Range, usize) -> Range;
 /// Move every range with the word `motion`
 ///
 /// `hx` cursors are one grapheme wide, which is what stops a motion on the last
-/// character; a point cursor the motion does not move stays a point.
+/// character; a point cursor the motion does not move stays a point. The motion
+/// counts chars, so its result is aligned to keep a CRLF whole.
 fn move_words<M: EditorMode>(sim: &mut HelixSimulator<M>, count: usize, motion: WordMotion) {
     let slice = sim.doc.slice(..);
     sim.selection = sim.selection.clone().transform(|range| {
-        let widened = range.min_width_1(slice);
-        let moved = motion(slice, widened, count);
-        if moved == widened { range } else { moved }
+        let covered = range.min_width_1(slice).grapheme_aligned(slice);
+        let moved = motion(slice, covered, count);
+        if moved == covered {
+            range
+        } else {
+            moved.grapheme_aligned(slice)
+        }
     });
 }
 
@@ -269,7 +274,7 @@ pub fn move_line_end<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), S
     Ok(())
 }
 
-/// Move to start of document
+/// Move to line `count` (`gg` goes to the first line, `{n}gg` to line `n`)
 ///
 /// # Errors
 ///
@@ -277,8 +282,9 @@ pub fn move_line_end<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), S
 /// with the fallible commands that share the registry's function type.
 pub fn move_document_start<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
+    count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    sim.selection = Selection::point(0);
+    goto_line(sim, count);
     Ok(())
 }
 
@@ -446,6 +452,31 @@ pub fn goto_first_nonwhitespace<M: EditorMode>(
                 range.put_cursor(text, text.line_to_char(line) + column, false)
             })
     });
+    Ok(())
+}
+
+/// Go to where the last change ended (Helix `g.`, `goto_last_modification`)
+///
+/// The change is the one that made the current state, so after an undo it is
+/// the one before. Extends the selection in Select mode. Without a change to go
+/// to, nothing happens.
+///
+/// # Errors
+///
+/// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
+/// with the fallible commands that share the registry's function type.
+pub fn goto_last_modification<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+) -> Result<(), SimulatorError> {
+    let Some(at) = sim.history.last().and_then(|entry| entry.edit_end) else {
+        return Ok(());
+    };
+    let text = sim.doc.slice(..);
+    let extend = sim.select_mode;
+    sim.selection = sim
+        .selection
+        .clone()
+        .transform(|range| range.put_cursor(text, at, extend));
     Ok(())
 }
 

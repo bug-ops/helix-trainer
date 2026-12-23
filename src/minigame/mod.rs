@@ -19,7 +19,7 @@
 //! use helix_trainer::config::ScenarioLoader;
 //! use std::sync::Arc;
 //!
-//! let scenarios = Arc::new(ScenarioLoader::new().load_from_embedded("en")?);
+//! let scenarios = ScenarioLoader::new().load_from_embedded("en")?;
 //! let mut session = MiniGameSession::new(scenarios, None);
 //!
 //! session.start();
@@ -35,6 +35,7 @@
 mod challenge;
 mod difficulty;
 mod modes;
+mod pool;
 mod prioritizer;
 mod ratio;
 mod scoring;
@@ -49,8 +50,9 @@ mod tests;
 pub use challenge::select_challenge_scenarios;
 pub use difficulty::{DifficultyController, DifficultyLevel, LevelChange, PerformancePoint};
 pub use modes::{ArcadeConfig, ChallengeConfig, MiniGameMode, SurvivalConfig, TimeDecreaseMode};
+pub use pool::ScenarioPool;
 pub use prioritizer::ScenarioPrioritizer;
-pub use ratio::Ratio;
+pub use ratio::{Efficiency, Ratio};
 pub use scoring::{PerformanceTier, ScoreBreakdown, ScoreCalculator};
 pub use session::{ActiveMiniScenario, MiniGameSession};
 pub use state::{MiniGameState, RunEnd};

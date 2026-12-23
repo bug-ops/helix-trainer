@@ -8,10 +8,11 @@
 //! - Character replacement: r
 //! - Change command: c
 
-use super::sim_with_selection;
+use super::{sim_at_cursor, sim_with_selection};
 use crate::grammar::commands::*;
 use crate::helix::simulator::{AnyModeSimulator, Mode};
 use crate::helix::{CursorRange, Pos};
+use helix_core::{Range, Selection};
 
 // ============================================================================
 // Delete Tests
@@ -1079,4 +1080,30 @@ fn test_surround_add_and_closest_pair_match_hx() {
         }
         assert_eq!(sim.display().content(), expected, "keys: {commands:?}");
     }
+}
+
+// ============================================================================
+// A point cursor covers its grapheme (#780)
+// ============================================================================
+
+#[test]
+fn a_cursor_at_the_document_end_has_nothing_to_delete() {
+    let mut sim = sim_at_cursor("ab", 0, 2);
+
+    sim.execute_command("d").unwrap();
+
+    assert_eq!(sim.display().content(), "ab");
+}
+
+#[test]
+fn cursors_inside_one_grapheme_delete_it_once() {
+    let mut sim = sim_at_cursor("e\u{301}x\n", 0, 0);
+    let AnyModeSimulator::Normal(normal) = &mut sim else {
+        panic!("starts in Normal mode");
+    };
+    normal.selection = Selection::new([Range::point(0), Range::point(1)].into_iter().collect(), 0);
+
+    sim.execute_command("d").unwrap();
+
+    assert_eq!(sim.display().content(), "x\n");
 }

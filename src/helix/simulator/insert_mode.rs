@@ -2,7 +2,7 @@
 
 use super::commands::{
     self,
-    clipboard::yank_to_register,
+    clipboard::{select_pasted, yank_to_register},
     editing::{
         change_selection_linewise, check_change_cursors, delete_active_selection,
         is_selection_linewise,
@@ -607,9 +607,9 @@ impl HelixSimulator<NormalMode> {
 
     /// Replace every character of every selection range with `ch` (Helix `r`)
     ///
-    /// A point range is the character under the cursor; a cursor at the end
+    /// A point range is the grapheme under the cursor; a cursor at the end
     /// of the document changes nothing. Line endings inside a range are
-    /// replaced too, as in Helix. The selection is kept.
+    /// replaced too, as in Helix. The selection stays on the replaced text.
     ///
     /// # Errors
     ///
@@ -617,18 +617,18 @@ impl HelixSimulator<NormalMode> {
     /// size cap.
     pub fn replace_char(&mut self, ch: char) -> Result<(), SimulatorError> {
         let len_chars = self.doc.len_chars();
-        let transaction = Transaction::change_by_selection(&self.doc, &self.selection, |range| {
-            let (from, to) = if range.anchor == range.head {
-                (range.head, (range.head + 1).min(len_chars))
-            } else {
-                (range.from(), range.to())
-            };
-            if from >= to {
-                return (from, to, None);
-            }
+        let covered = self.covered_selection();
+        let mut replaced: Vec<Range> = Vec::with_capacity(covered.len());
+        let mut removed = 0;
+        let transaction = Transaction::change_by_selection(&self.doc, &covered, |range| {
+            let (from, to) = (range.from(), range.to());
             let replacement: String = self.doc.slice(from..to).graphemes().map(|_| ch).collect();
-            (from, to, Some(replacement.into()))
-        });
+            let len = replacement.chars().count();
+            replaced.push(select_pasted(from - removed, len, range));
+            removed += (to - from) - len;
+            (from, to, (from < to).then(|| replacement.into()))
+        })
+        .with_selection(Selection::new(replaced.into(), covered.primary_index()));
 
         let before = self.selection.clone();
         self.apply_transaction(&transaction)?;
@@ -707,11 +707,7 @@ impl HelixSimulator<NormalMode> {
         yank_into: Option<Register>,
         count: NonZeroUsize,
     ) -> Result<(), SimulatorError> {
-        let slice = self.doc.slice(..);
-        let widened = self
-            .selection
-            .clone()
-            .transform(|range| range.min_width_1(slice));
+        let widened = self.covered_selection();
         let linewise = is_selection_linewise(&self.doc, &widened);
         // A refused change must not leave a written register behind.
         if linewise {

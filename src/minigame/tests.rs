@@ -8,7 +8,6 @@ use crate::config::{
 };
 use crate::learning::AttemptOutcome;
 use crate::testing::sid;
-use std::sync::Arc;
 
 fn create_simple_scenario(id: &str) -> Scenario {
     Scenario {
@@ -43,11 +42,11 @@ fn create_simple_scenario(id: &str) -> Scenario {
 
 #[test]
 fn test_full_session_flow() {
-    let scenarios = Arc::new(vec![
+    let scenarios = vec![
         create_simple_scenario("s1"),
         create_simple_scenario("s2"),
         create_simple_scenario("s3"),
-    ]);
+    ];
 
     let mut session = MiniGameSession::new(scenarios, None);
 
@@ -70,11 +69,11 @@ fn test_full_session_flow() {
 
 #[test]
 fn test_difficulty_adapts_to_performance() {
-    let scenarios = Arc::new(vec![
+    let scenarios = vec![
         create_simple_scenario("s1"),
         create_simple_scenario("s2"),
         create_simple_scenario("s3"),
-    ]);
+    ];
 
     let mut session = MiniGameSession::new(scenarios, None);
 
@@ -98,11 +97,11 @@ fn test_difficulty_adapts_to_performance() {
 
 #[test]
 fn test_advance_to_next_drives_streak_and_multiplier() {
-    let scenarios = Arc::new(vec![
+    let scenarios = vec![
         create_simple_scenario("s1"),
         create_simple_scenario("s2"),
         create_simple_scenario("s3"),
-    ]);
+    ];
 
     let mut session = MiniGameSession::new(scenarios, None);
 
@@ -127,11 +126,11 @@ fn test_advance_to_next_drives_streak_and_multiplier() {
 
 #[test]
 fn test_handle_timeout_after_real_streak_uses_grace() {
-    let scenarios = Arc::new(vec![
+    let scenarios = vec![
         create_simple_scenario("s1"),
         create_simple_scenario("s2"),
         create_simple_scenario("s3"),
-    ]);
+    ];
 
     let mut session = MiniGameSession::new(scenarios, None);
 
@@ -159,7 +158,7 @@ fn test_handle_timeout_after_real_streak_uses_grace() {
 
 #[test]
 fn test_game_over_when_lives_depleted() {
-    let scenarios = Arc::new(vec![create_simple_scenario("s1")]);
+    let scenarios = vec![create_simple_scenario("s1")];
     let mut session = MiniGameSession::new(scenarios, None);
 
     // Start and countdown to playing
@@ -179,7 +178,7 @@ fn test_game_over_when_lives_depleted() {
 
 #[test]
 fn test_stats_track_completions_and_failures() {
-    let scenarios = Arc::new(vec![create_simple_scenario("s1")]);
+    let scenarios = vec![create_simple_scenario("s1")];
     let mut session = MiniGameSession::new(scenarios, None);
 
     // Start and countdown to playing
@@ -198,7 +197,7 @@ fn test_stats_track_completions_and_failures() {
 
 #[test]
 fn test_pause_and_resume() {
-    let scenarios = Arc::new(vec![create_simple_scenario("s1")]);
+    let scenarios = vec![create_simple_scenario("s1")];
     let mut session = MiniGameSession::new(scenarios, None);
 
     // Start and countdown to playing
@@ -271,8 +270,12 @@ fn test_difficulty_controller_adjust_up() {
 
     // Record multiple quick successes at different efficiency levels
     for _ in 0..15 {
-        let point =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.3, Difficulty::Beginner, 1.0);
+        let point = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.3),
+            Difficulty::Beginner,
+            Efficiency::new(1.0),
+        );
         controller.update_after_scenario(point);
     }
 
@@ -286,8 +289,12 @@ fn test_difficulty_controller_adjust_down() {
 
     // First increase level
     for _ in 0..20 {
-        let point =
-            PerformancePoint::new(AttemptOutcome::Succeeded, 0.3, Difficulty::Beginner, 1.0);
+        let point = PerformancePoint::new(
+            AttemptOutcome::Succeeded,
+            Ratio::new(0.3),
+            Difficulty::Beginner,
+            Efficiency::new(1.0),
+        );
         controller.update_after_scenario(point);
     }
 
@@ -295,7 +302,12 @@ fn test_difficulty_controller_adjust_down() {
 
     // Now record failures
     for _ in 0..15 {
-        let point = PerformancePoint::new(AttemptOutcome::Failed, 1.0, Difficulty::Beginner, 0.2);
+        let point = PerformancePoint::new(
+            AttemptOutcome::Failed,
+            Ratio::new(1.0),
+            Difficulty::Beginner,
+            Efficiency::new(0.2),
+        );
         controller.update_after_scenario(point);
     }
 
@@ -326,7 +338,7 @@ fn test_minigame_state_transitions() {
 
 #[test]
 fn test_session_with_empty_scenarios() {
-    let scenarios = Arc::new(Vec::new());
+    let scenarios = Vec::new();
     let session = MiniGameSession::new(scenarios, None);
 
     // Should handle empty scenario list gracefully
@@ -335,7 +347,7 @@ fn test_session_with_empty_scenarios() {
 
 #[test]
 fn test_countdown_ticks() {
-    let scenarios = Arc::new(vec![create_simple_scenario("s1")]);
+    let scenarios = vec![create_simple_scenario("s1")];
     let mut session = MiniGameSession::new(scenarios, None);
 
     session.start();
@@ -360,7 +372,7 @@ fn arcade_completion_step(commands: &[&str]) -> Option<usize> {
         .into_iter()
         .find(|s| s.id.as_str() == "undo_redo_001")
         .unwrap();
-    let mut session = MiniGameSession::new(Arc::new(vec![undo_redo]), None);
+    let mut session = MiniGameSession::new(vec![undo_redo], None);
     session.start();
     for _ in 0..3 {
         session.tick_countdown();

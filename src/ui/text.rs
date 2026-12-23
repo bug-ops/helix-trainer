@@ -85,6 +85,9 @@ pub fn simulator_error(error: &SimulatorError) -> String {
         SimulatorError::DocumentTooLarge { max } => {
             t!("errors.simulator.document_too_large", max = max)
         }
+        SimulatorError::ReplayBudgetExceeded { max } => {
+            t!("errors.simulator.replay_budget_exceeded", max = max)
+        }
         SimulatorError::CommandLineInInsertMode => {
             t!("errors.simulator.command_line_in_insert_mode")
         }
@@ -194,6 +197,7 @@ mod tests {
                 register: ReadOnlyRegister::FileName,
             },
             SimulatorError::DocumentTooLarge { max: 9 },
+            SimulatorError::ReplayBudgetExceeded { max: 9 },
             SimulatorError::CommandLineInInsertMode,
             CommandLineError::NotACommand {
                 input: "x".to_string(),

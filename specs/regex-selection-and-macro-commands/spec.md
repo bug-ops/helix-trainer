@@ -56,12 +56,8 @@ solutions.
 
 ### Out of Scope
 
-- Named macro registers (`"<reg>q`) — `RegisterFile` stores a single
-  `String` per register, not a `Vec<String>`; deferred, tracked as a
-  follow-up in `src/helix/macro_recorder.rs`'s module doc
-- Unifying the macro recorder with the existing `.`-repeat recorder — the
-  two capture fundamentally different shapes (raw `KeyEvent`s vs. resolved
-  command strings) for real reasons; deferred, not attempted here
+- Unifying the macro recorder with the `.`-repeat recorder: they stay
+  separate by decision (FR-136)
 - `Alt-K` / `K` (keep/remove selections matching regex) — not part of this
   change (tracked separately, see `docs/HELIX_KEYBINDINGS.md`)
 - Any change to the command-line `:goto`/`:g` scope already resolved by
@@ -119,9 +115,9 @@ Use EARS notation. Prefix with FR-NNN.
 | FR-002 | WHEN a valid regex pattern is confirmed after `s` THE SYSTEM SHALL narrow the current selection to all non-overlapping matches via `helix-core`'s `select_on_matches` | must |
 | FR-003 | WHEN a valid regex pattern is confirmed after `S` THE SYSTEM SHALL split the current selection at match boundaries via `helix-core`'s `split_on_matches` | must |
 | FR-004 | WHEN a regex pattern exceeds a maximum length or a match count exceeds `MAX_REGEX_SELECTION_MATCHES` (10,000) THE SYSTEM SHALL truncate/reject rather than panic or hang | must |
-| FR-005 | WHEN the user presses `Q` while idle THE SYSTEM SHALL begin recording successfully-executed command strings into a single unnamed macro slot | must |
-| FR-006 | WHEN the user presses `Q` while recording THE SYSTEM SHALL stop recording and overwrite the stored macro with what was just captured (unconditionally, even if empty) | must |
-| FR-007 | WHEN the user presses `q` and a macro is stored THE SYSTEM SHALL replay every stored command through `execute_command_any_mode`, the same dispatch path used for live input, bounded only by `MAX_MACRO_DEPTH` (10, replay recursion); the recording length is not capped (section 12, FR-127) | must |
+| FR-005 | WHEN the user presses `Q` while idle THE SYSTEM SHALL begin recording successfully-executed commands into the selected register, `@` by default (FR-133) | must |
+| FR-006 | WHEN the user presses `Q` while recording THE SYSTEM SHALL stop recording and overwrite that register's macro with what was just captured (unconditionally, even if empty) | must |
+| FR-007 | WHEN the user presses `q` and the selected register holds a macro THE SYSTEM SHALL replay every stored command through `execute_command_any_mode`, the same dispatch path used for live input, bounded only by `MAX_MACRO_DEPTH` (10, replay recursion); the recording length is not capped (section 12, FR-127) | must |
 | FR-008 | WHEN a command executes while a macro replay (`q`) is in progress THE SYSTEM SHALL NOT feed it back into the recording tap, even if recording is simultaneously active | must |
 | FR-009 | WHEN `s`/`S` scenario completions are recorded THE SYSTEM SHALL normalize the command id so scenario completions mint one FSRS card per skill (`select_regex`/`split_selection`) rather than one card per literal regex pattern typed | must |
 
@@ -138,7 +134,7 @@ Use EARS notation. Prefix with FR-NNN.
 
 | Entity | Description |
 |--------|-------------|
-| `MacroRecorder` (`src/helix/macro_recorder.rs`) | Owns `recording: Option<Vec<String>>`, `stored: Vec<String>`, `is_replaying: bool`, `replay_depth: usize` — records/replays a single unnamed `Q`/`q` macro on the simulator |
+| `MacroRecorder` (`src/helix/macro_recorder.rs`) | The recording in progress (destination register and actions) and the replay guard; the stored macro lives in the register file (FR-133) |
 | Regex prompt input | Transient typestate state collecting a pattern string, shared shape with the existing command-line prompt |
 
 No persistent (serialized) entities — macro state lives on `HelixSimulator`
@@ -178,8 +174,7 @@ transition that resets simulator state (see Edge Cases).
   introduce a parallel replay path that bypasses the registry
 
 ### Ask First
-- Introducing named macro registers (`"<reg>q`) — requires a `RegisterFile`
-  data-model change (single `String` per register → `Vec<String>`)
+- Raising the replay budget of FR-132
 - Raising `MAX_MACRO_DEPTH`/`MAX_REGEX_SELECTION_MATCHES`
 
 ### Never
@@ -190,9 +185,7 @@ transition that resets simulator state (see Edge Cases).
 
 ## 9. Open Questions
 
-- [NEEDS CLARIFICATION: should named macro registers (`"<reg>q`) be
-  prioritized as a follow-up, given named registers already exist for
-  yank/paste via [[../register-command-mode-support/spec|register-command-mode-support]]?]
+None. Named macro registers are specified in section 13.
 
 ## 10. Bug-Fix Batch: Input Chords, Counted Commands, Surround and Primary Selection (#487, #493, #502, #503, #455)
 
@@ -267,7 +260,6 @@ THEN  line 2 is `let sumum = a + b;` and line 3 is `    sumum`
 
 ### 10.4 Out of Scope (this batch)
 
-- Named macro registers (unchanged from section 1)
 - `Alt-K`, `K`, `&` and backward search `?` were deferred here and are specified in section 11 (#510, #513)
 
 ### 10.5 Success Criteria
@@ -377,7 +369,59 @@ THEN  both replay completely and end in Normal mode
 |----|--------|--------|
 | SC-113 | Regression test with 120 commands (and the 100/101 boundary) at recorder level and through `execute_command_any_mode`; `rg MAX_MACRO_LENGTH src/` | Pass; 0 matches |
 
-## 13. See Also
+## 13. Prompt Errors, Replay Budget, Named Macros and mr Lookup (#619, #620, #668, #672, #764)
+
+### FR-131 (#668)
+
+WHEN an invalid regular expression is confirmed in any regex or search prompt THE SYSTEM SHALL show a visible error message and leave text and selection unchanged; the failed command counts for nothing.
+
+**Priority**: must
+
+### FR-132 (#672)
+
+One `q` key press SHALL replay at most 10,000 recorded actions, counted as macro length times the count of the key. A replayed `.`, a counted command and a whole-document command are one action each, so the budget bounds actions, not time or memory. The check runs before anything is replayed: WHEN it fails THE SYSTEM SHALL report `ReplayBudgetExceeded` with a visible message and change nothing.
+
+**Priority**: must. Cases: a long macro with `999q`, a macro holding `.`, a macro just under the budget.
+
+### FR-133 (#619)
+
+`"<r>Q` SHALL record into register `<r>` and `"<r>q` SHALL replay it. A bare `Q`/`q` uses register `@`, the same slot as `"@Q`/`"@q`. A macro is stored as recorded commands, not key text.
+
+**Priority**: must
+
+### FR-134 (#619)
+
+`"<r>q` SHALL accept a count typed after the register name (`"a3q`, FR-077 of the helix-core spec) and SHALL go through the same replay path as `q`, so FR-132 and `MAX_MACRO_DEPTH` apply to it. Tests include a counted named replay that exceeds the budget.
+
+**Priority**: must
+
+### FR-135 (#619)
+
+WHEN register `<r>` holds no macro THE SYSTEM SHALL treat `"<r>q` as a no-op. A register holds text or a macro, last write wins ([[register-command-mode-support/spec]] FR-239).
+
+**Priority**: must
+
+### FR-136 (#620)
+
+THE `.` recorder and the macro recorder SHALL stay separate: `.` holds one Insert session, a macro holds commands. The module documentation states this and the `TODO` marker is removed. No behavior change.
+
+**Priority**: should
+
+### FR-137 (#764)
+
+WHEN `<from>` of `mr` is typed and no surrounding pair exists THE SYSTEM SHALL report the error at once and leave the pending state, so the next key is a new command. On `abc`: `mr(` then `d` reports the error and `d` runs (`bc`); `mr([` then `d` reports the error at `(`, then `[` starts a new key sequence that takes `d`, so the text stays `abc` (the #764 case). The check is read-only and fails exactly when `mr<from><to>` would fail. The abandoned `mr` is not a player action.
+
+**Priority**: must
+
+### Deviations
+
+- `"<r>p` does not paste a macro and yanked text does not run as one.
+- A macro cannot contain another `q`, because `q` is ignored while recording (`hx` blocks only the same register).
+- #764 applies to live input only: a macro holds commands, not keys, so replay of an `mr` whose pair is missing still differs from `hx`.
+- #672: the budget is checked before the replay instead of rolling back, and counts recorded actions, not work.
+- #668: the error notification is queued by the state update itself, so handlers do not push their own.
+
+## 14. See Also
 
 - [[constitution]] — project principles
 - [[../register-command-mode-support/spec]] — sibling feature; this spec

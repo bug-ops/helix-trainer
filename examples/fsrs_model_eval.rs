@@ -8,6 +8,10 @@
 //! FR-011). The verdict is stated for the elapsed form declared there,
 //! [`VERDICT_FORM`]; the other form is reported as a sensitivity.
 //!
+//! Every prediction is scored at the fractional gap. For FSRS-6 the crate rounds
+//! the gap to whole days, so the tool evaluates the curve itself and first checks
+//! it against the crate at whole-day gaps (section 11, #786).
+//!
 //! Without arguments the corpus is synthetic: the outcome generator is neither
 //! FSRS-6 nor FSRS-7, the learner's true recall follows a stretched-exponential
 //! forgetting curve with a hidden stability that grows on success, shrinks on
@@ -51,6 +55,10 @@ const REVIEWS_PER_CARD: usize = 10;
 const SKEW_PROBABILITY: f64 = 0.02;
 const DESIRED_RETENTION: f32 = 0.9;
 const LOG_LOSS_EPS: f64 = 1e-6;
+/// Where the FSRS-6 curve is compared with the crate, which is exact at whole days.
+const CHECK_STABILITIES: [f32; 6] = [0.1, 0.5, 2.0, 10.0, 100.0, 1000.0];
+const CHECK_DAYS: [f32; 6] = [0.0, 1.0, 2.0, 7.0, 30.0, 365.0];
+const CHECK_TOLERANCE: f32 = 1e-6;
 
 /// FR-006: the elapsed form declared before a run, the one the production scheduler feeds.
 const VERDICT_FORM: Elapsed = Elapsed::Whole;
@@ -161,10 +169,87 @@ impl Elapsed {
     }
 }
 
+/// The FSRS-6 forgetting curve at an unrounded gap.
+#[derive(Clone, Copy)]
+struct Fsrs6Curve {
+    decay: f32,
+    factor: f32,
+}
+
+impl Fsrs6Curve {
+    fn new(parameters: &[f32; 21]) -> Self {
+        let decay = -parameters[20];
+        Self {
+            decay,
+            factor: 0.9_f32.powf(1.0 / decay) - 1.0,
+        }
+    }
+
+    fn retrievability(self, stability: f32, days: f32) -> f32 {
+        (days / stability)
+            .mul_add(self.factor, 1.0)
+            .powf(self.decay)
+    }
+
+    /// Fail on the first whole-day point where the curve and `fsrs` differ.
+    fn check(self, fsrs: &FSRS) -> Result<(), CurveMismatch> {
+        for stability in CHECK_STABILITIES {
+            let memory = MemoryState {
+                stability,
+                difficulty: 5.0,
+                stability_fast: stability,
+            };
+            for days in CHECK_DAYS {
+                let ours = self.retrievability(stability, days);
+                let theirs = fsrs.current_retrievability(memory, days);
+                let agree = (ours - theirs).abs() <= CHECK_TOLERANCE;
+                agree.ok_or(CurveMismatch {
+                    stability,
+                    days,
+                    ours,
+                    theirs,
+                })?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the FSRS-6 curve differs from the crate at stability {stability}, gap {days} days: \
+     {ours} against {theirs}"
+)]
+struct CurveMismatch {
+    stability: f32,
+    days: f32,
+    ours: f32,
+    theirs: f32,
+}
+
+/// Where the recall prediction of a model comes from.
+#[derive(Clone, Copy)]
+enum Prediction {
+    /// `FSRS::current_retrievability`.
+    Crate,
+    /// Our curve: the crate rounds the FSRS-6 gap to whole days (#786).
+    Fsrs6(Fsrs6Curve),
+}
+
 struct Candidate {
     name: String,
     fsrs: FSRS,
     elapsed: Elapsed,
+    prediction: Prediction,
+}
+
+impl Candidate {
+    fn retrievability(&self, memory: MemoryState, days: f32) -> f32 {
+        match self.prediction {
+            Prediction::Crate => self.fsrs.current_retrievability(memory, days),
+            Prediction::Fsrs6(curve) => curve.retrievability(memory.stability, days),
+        }
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -224,11 +309,7 @@ fn replay(candidate: &Candidate, corpus: &Corpus) -> Report {
                 continue;
             }
             if let Some(memory) = state {
-                let predicted = f64::from(
-                    candidate
-                        .fsrs
-                        .current_retrievability(memory, elapsed as f32),
-                );
+                let predicted = f64::from(candidate.retrievability(memory, elapsed as f32));
                 let group = if elapsed < 1.0 {
                     &mut report.same_day
                 } else {
@@ -314,21 +395,26 @@ impl<T> Compared<T> {
     clippy::expect_used,
     reason = "developer tool over constant inputs; a broken one must abort the run"
 )]
-fn candidates() -> Compared<Candidate> {
+fn candidates() -> Result<Compared<Candidate>, CurveMismatch> {
     let fsrs7 = |elapsed: Elapsed| Candidate {
         name: format!("FSRS-7 default, {} elapsed", elapsed.label()),
         fsrs: FSRS::new(&DEFAULT_PARAMETERS).expect("FSRS-7 defaults"),
         elapsed,
+        prediction: Prediction::Crate,
     };
-    Compared {
+    let fsrs6 = FSRS::new(&FSRS6_DEFAULT_PARAMETERS).expect("FSRS-6 defaults");
+    let curve = Fsrs6Curve::new(&FSRS6_DEFAULT_PARAMETERS);
+    curve.check(&fsrs6)?;
+    Ok(Compared {
         baseline: Candidate {
             name: "FSRS-6 default, whole-day elapsed (as shipped)".to_string(),
-            fsrs: FSRS::new(&FSRS6_DEFAULT_PARAMETERS).expect("FSRS-6 defaults"),
+            fsrs: fsrs6,
             elapsed: Elapsed::Whole,
+            prediction: Prediction::Fsrs6(curve),
         },
         declared: fsrs7(VERDICT_FORM),
         sensitivity: fsrs7(SENSITIVITY_FORM),
-    }
+    })
 }
 
 /// Replay `corpus` through every model, printing one line each under `title`.
@@ -426,8 +512,8 @@ fn decide(
     println!("\nDECISION ({} elapsed): {outcome}", VERDICT_FORM.label());
 }
 
-fn run_synthetic() {
-    let candidates = candidates();
+fn run_synthetic() -> Result<(), CurveMismatch> {
+    let candidates = candidates()?;
     let mut totals = candidates.map(|_| Report::default());
     let mut verdicts = Vec::new();
 
@@ -459,6 +545,7 @@ fn run_synthetic() {
         &totals,
     );
     println!("synthetic evidence only: adoption needs the run on a recorded log (section 11)");
+    Ok(())
 }
 
 /// One card per command, its events in the order they were logged.
@@ -508,7 +595,7 @@ fn run_log(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     );
     println!("review timing was chosen by the FSRS-6 scheduler");
 
-    let candidates = candidates();
+    let candidates = candidates()?;
     let full = evaluate("full corpus", &candidates, &corpus);
     let expected = verdict(&full.baseline, &full.declared);
     let mut same_verdict = true;
@@ -534,25 +621,48 @@ fn run_log(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
-    match (args.next(), args.next(), args.next()) {
-        (None, ..) => run_synthetic(),
-        (Some(flag), Some(path), None) if flag == "--log" => {
-            if let Err(error) = run_log(Path::new(&path)) {
-                eprintln!("cannot evaluate the review log: {error}");
-                return ExitCode::FAILURE;
-            }
-        }
+    let result = match (args.next(), args.next(), args.next()) {
+        (None, ..) => run_synthetic().map_err(Into::into),
+        (Some(flag), Some(path), None) if flag == "--log" => run_log(Path::new(&path)),
         _ => {
             eprintln!("usage: fsrs_model_eval [--log <review_log.jsonl>]");
             return ExitCode::from(2);
         }
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("cannot evaluate: {error}");
+            ExitCode::FAILURE
+        }
     }
-    ExitCode::SUCCESS
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fsrs6() -> FSRS {
+        FSRS::new(&FSRS6_DEFAULT_PARAMETERS).unwrap()
+    }
+
+    #[test]
+    fn a_same_day_gap_is_not_certain_recall() {
+        let curve = Fsrs6Curve::new(&FSRS6_DEFAULT_PARAMETERS);
+
+        let predicted = curve.retrievability(1.0, 1.0 / 24.0);
+
+        assert!(predicted < 1.0, "{predicted}");
+        assert!(curve.check(&fsrs6()).is_ok());
+    }
+
+    #[test]
+    fn a_curve_that_differs_from_the_crate_is_refused() {
+        let mut parameters = FSRS6_DEFAULT_PARAMETERS;
+        parameters[20] += 0.01;
+
+        assert!(Fsrs6Curve::new(&parameters).check(&fsrs6()).is_err());
+    }
 
     #[test]
     fn a_line_torn_inside_a_character_is_one_malformed_line() {

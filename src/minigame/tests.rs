@@ -8,6 +8,8 @@ use crate::config::{
 };
 use crate::learning::AttemptOutcome;
 use crate::testing::sid;
+use crate::time::FakeMonotonicClock;
+use std::sync::Arc;
 
 fn create_simple_scenario(id: &str) -> Scenario {
     Scenario {
@@ -409,4 +411,38 @@ fn test_arcade_undo_redo_counted_taught_command_completes() {
 fn test_arcade_undo_redo_not_completed_by_noop_redo() {
     assert_eq!(arcade_completion_step(&["x", "d", "U"]), None);
     assert_eq!(arcade_completion_step(&["x", "d", "U", "u", "U"]), Some(5));
+}
+
+#[test]
+fn test_arcade_solve_with_extra_actions_earns_no_efficiency_bonus() {
+    let mut session = MiniGameSession::with_clock(
+        vec![create_simple_scenario("s1")],
+        None,
+        MiniGameMode::default(),
+        Arc::new(FakeMonotonicClock::new()),
+    );
+    session.start();
+    for _ in 0..3 {
+        session.tick_countdown();
+    }
+
+    for command in ["%", "d"] {
+        session.handle_command(command).unwrap();
+    }
+    assert!(session.check_completion());
+    session.advance_to_next();
+
+    assert_eq!(
+        session.last_score_breakdown(),
+        Some(&ScoreBreakdown {
+            base_points: 100,
+            time_bonus: 50,
+            efficiency_bonus: 0,
+            combo_bonus: 10,
+            difficulty_multiplier: 1.0,
+            streak_multiplier: 1.0,
+            subtotal: 160,
+            total: 160,
+        })
+    );
 }

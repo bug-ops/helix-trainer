@@ -5,6 +5,7 @@
 use crate::config::ConfigError;
 use crate::constants::{ADVANCED_TIME_LIMIT, BEGINNER_TIME_LIMIT, INTERMEDIATE_TIME_LIMIT};
 use crate::helix::Language;
+use crate::helix::simulator::view_state::ViewSize;
 use crate::ids::{CommandId, NormalizedCommand, ScenarioId};
 use crate::limits::{
     MAX_COMMAND_SEQUENCE_LENGTH, MAX_FILE_CONTENT_LENGTH, MAX_HINTS, MAX_SCENARIO_FILE_SIZE,
@@ -14,11 +15,12 @@ use crate::security::{SecurityError, path_validator, sanitizer};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs;
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU16, NonZeroUsize};
 use std::path::{Path, PathBuf};
 
 mod cursor;
 
+pub use crate::helix::simulator::view_state::ViewAlignment;
 pub use crate::helix::{CursorRange, Pos};
 pub use cursor::{BoundError, Bounded, CursorField, CursorSpec};
 
@@ -95,9 +97,25 @@ pub enum ScenarioValidationError {
         commands: usize,
     },
 
-    /// An `after_taught_commands` scenario names no taught command.
-    #[error("scenario '{id}': completion after_taught_commands needs a non-empty commands_taught")]
+    /// A rule that completes on a taught command has none to complete on.
+    #[error("scenario '{id}': this completion rule needs a non-empty commands_taught")]
     NoTaughtCommands {
+        /// The offending scenario.
+        id: ScenarioId,
+    },
+
+    /// `view.target` aligns lines but `view.rows` is not pinned.
+    #[error("scenario '{id}': view.target {target:?} needs view.rows")]
+    ViewTargetNeedsRows {
+        /// The offending scenario.
+        id: ScenarioId,
+        /// The alignment that depends on the view height.
+        target: ViewAlignment,
+    },
+
+    /// `view.target` aligns columns but `view.cols` is not pinned.
+    #[error("scenario '{id}': view.target middle needs view.cols")]
+    ViewTargetNeedsCols {
         /// The offending scenario.
         id: ScenarioId,
     },
@@ -133,6 +151,9 @@ pub enum CompletionRule {
     /// transition (the target did not already hold), so history navigation
     /// (`u`/`U`) cannot be satisfied by revisiting a state or by a no-op.
     AfterTaughtCommands,
+    /// As [`CompletionRule::AfterTaughtCommands`], and every one of the
+    /// scenario's `commands_taught` was used in this run.
+    AfterAllTaughtCommands,
 }
 
 /// The just-executed action as seen by [`CompletionRule::is_satisfied`].
@@ -148,12 +169,12 @@ pub struct LastAction<'a> {
 impl CompletionRule {
     /// The single completion predicate shared by training and arcade.
     ///
-    /// `target_reached` is the editor-versus-target comparison and
-    /// `last_action` the just-executed action. Commands are compared as review
-    /// card ids, so a count prefix is ignored (`2u` is the id `u`). An action
-    /// that found the target already satisfied (a no-op such as `U` on an empty
-    /// redo stack) never completes an [`CompletionRule::AfterTaughtCommands`]
-    /// scenario.
+    /// `target_reached` is the editor-versus-target comparison, `used` the
+    /// review card ids of the actions taken in this run and `last_action` the
+    /// just-executed action. Commands are compared as review card ids, so a
+    /// count prefix is ignored (`2u` is the id `u`). An action that found the
+    /// target already satisfied (a no-op such as `U` on an empty redo stack)
+    /// never completes a scenario that waits for a taught command.
     ///
     /// # Examples
     ///
@@ -162,38 +183,58 @@ impl CompletionRule {
     /// use helix_trainer::ids::CommandId;
     ///
     /// let id = |raw| CommandId::from_action(raw).unwrap();
-    /// let taught = [id("u")];
-    /// let rule = CompletionRule::AfterTaughtCommands;
+    /// let taught = [id("u"), id("U")];
     /// let (undo, delete) = (id("2u"), id("d"));
+    /// let used = [delete.clone(), undo.clone()];
     /// let action = |command, target_held_before| {
     ///     Some(LastAction { command: Some(command), target_held_before })
     /// };
-    /// assert!(rule.is_satisfied(true, &taught, action(&undo, false)));
-    /// assert!(!rule.is_satisfied(true, &taught, action(&undo, true)));
-    /// assert!(!rule.is_satisfied(true, &taught, action(&delete, false)));
-    /// assert!(CompletionRule::TargetState.is_satisfied(true, &taught, action(&delete, true)));
+    ///
+    /// let rule = CompletionRule::AfterTaughtCommands;
+    /// assert!(rule.is_satisfied(true, &taught, &used, action(&undo, false)));
+    /// assert!(!rule.is_satisfied(true, &taught, &used, action(&undo, true)));
+    /// assert!(!rule.is_satisfied(true, &taught, &used, action(&delete, false)));
+    /// assert!(CompletionRule::TargetState.is_satisfied(true, &taught, &used, action(&delete, true)));
+    ///
+    /// // `U` was never used
+    /// let all = CompletionRule::AfterAllTaughtCommands;
+    /// assert!(!all.is_satisfied(true, &taught, &used, action(&undo, false)));
     /// ```
     #[must_use]
-    pub fn is_satisfied(
+    pub fn is_satisfied<'a>(
         self,
         target_reached: bool,
         commands_taught: &[CommandId],
+        used: impl IntoIterator<Item = &'a CommandId>,
         last_action: Option<LastAction<'_>>,
     ) -> bool {
         if !target_reached {
             return false;
         }
+        let ends_with_taught = || {
+            last_action
+                .filter(|action| !action.target_held_before)
+                .and_then(|action| action.command)
+                .is_some_and(|last| commands_taught.contains(last))
+        };
         match self {
             Self::TargetState => true,
-            Self::AfterTaughtCommands => {
-                let Some(last_action) = last_action.filter(|a| !a.target_held_before) else {
-                    return false;
-                };
-                let Some(last) = last_action.command else {
-                    return false;
-                };
-                commands_taught.contains(last)
+            Self::AfterTaughtCommands => ends_with_taught(),
+            Self::AfterAllTaughtCommands => {
+                let mut unused: Vec<&CommandId> = commands_taught.iter().collect();
+                for id in used {
+                    unused.retain(|taught| *taught != id);
+                }
+                unused.is_empty() && ends_with_taught()
             }
+        }
+    }
+
+    /// Whether the rule is unsatisfiable without `commands_taught`
+    fn needs_taught_commands(self) -> bool {
+        match self {
+            Self::TargetState => false,
+            Self::AfterTaughtCommands | Self::AfterAllTaughtCommands => true,
         }
     }
 }
@@ -252,6 +293,41 @@ pub struct ScenarioMetadata {
     /// Prerequisite scenario IDs that should be completed first
     #[serde(default)]
     pub prerequisites: Vec<ScenarioId>,
+
+    /// Pinned view size and the alignment the scenario asks for
+    #[serde(default)]
+    pub view: ScenarioView,
+}
+
+/// The view of a scenario, `[scenarios.metadata.view]`
+///
+/// An axis left out follows the editor panel on screen. A scenario whose
+/// solution depends on the view size pins it, so that it plays the same on
+/// every terminal.
+#[derive(Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ScenarioView {
+    /// Pinned number of lines
+    #[serde(default)]
+    pub rows: Option<NonZeroU16>,
+
+    /// Pinned number of display columns
+    #[serde(default)]
+    pub cols: Option<NonZeroU16>,
+
+    /// Where the view must have the cursor, on top of the target state
+    #[serde(default)]
+    pub target: Option<ViewAlignment>,
+}
+
+impl ScenarioView {
+    /// The view size on a panel of `panel` cells: each pinned axis wins
+    pub(crate) fn size_in(self, panel: ViewSize) -> ViewSize {
+        ViewSize {
+            rows: self.rows.unwrap_or(panel.rows),
+            cols: self.cols.unwrap_or(panel.cols),
+        }
+    }
 }
 
 impl ScenarioMetadata {
@@ -734,6 +810,7 @@ impl ScenarioLoader {
         Self::validate_command_sequence(&scenario.solution.commands)?;
 
         Self::validate_scoring_invariants(scenario)?;
+        Self::validate_view(scenario)?;
 
         Ok(())
     }
@@ -750,7 +827,7 @@ impl ScenarioLoader {
                 commands,
             });
         }
-        if scenario.metadata.completion == CompletionRule::AfterTaughtCommands
+        if scenario.metadata.completion.needs_taught_commands()
             && scenario.metadata.taught_command_ids().next().is_none()
         {
             return Err(ScenarioValidationError::NoTaughtCommands {
@@ -758,6 +835,23 @@ impl ScenarioLoader {
             });
         }
         Ok(())
+    }
+
+    /// A view target is only reachable when the axis it aligns does not follow the panel.
+    fn validate_view(scenario: &Scenario) -> Result<(), ScenarioValidationError> {
+        let view = scenario.metadata.view;
+        let id = || scenario.id.clone();
+        match view.target {
+            Some(target @ (ViewAlignment::Top | ViewAlignment::Center | ViewAlignment::Bottom))
+                if view.rows.is_none() =>
+            {
+                Err(ScenarioValidationError::ViewTargetNeedsRows { id: id(), target })
+            }
+            Some(ViewAlignment::Middle) if view.cols.is_none() => {
+                Err(ScenarioValidationError::ViewTargetNeedsCols { id: id() })
+            }
+            _ => Ok(()),
+        }
     }
 }
 

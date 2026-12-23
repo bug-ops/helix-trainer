@@ -109,7 +109,7 @@ pub trait PlayableScenario {
         self.live().mode_kind()
     }
 
-    /// Get all cursor positions for multi-cursor scenarios; the first is the primary cursor.
+    /// Get all cursor positions for multi-cursor scenarios, in document order.
     fn all_cursors(&self) -> Vec<Pos> {
         self.live().all_cursors()
     }
@@ -119,7 +119,7 @@ pub trait PlayableScenario {
         self.live().all_selections()
     }
 
-    /// Get all target cursor positions for multi-cursor scenarios; the first is the primary cursor.
+    /// Get all target cursor positions for multi-cursor scenarios, in document order.
     fn all_target_cursors(&self) -> Vec<Pos> {
         self.live().all_target_cursors()
     }

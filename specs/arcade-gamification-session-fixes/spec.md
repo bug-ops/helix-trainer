@@ -404,7 +404,7 @@ THEN  the user stays on the selection screen and sees a notification
 | FR-020 | WHEN a scenario completes THE SYSTEM SHALL transition the screen data from the active to the completed state in one `update()` step, with no intermediate state where completion data lives outside the screen | #527 | must |
 | FR-021 | HANDLERS that cannot fail SHALL return a plain outcome value (state plus effects), not a `Result`; only handlers with a real failure path return `Result`. The dispatcher SHALL wrap both through one boundary that preserves the error policy of FR-050..FR-052, and the module-wide lint allowance for unnecessary `Result` wrapping is removed | #528 | must |
 | FR-022 | THE VIEW state that depends on the terminal size or on list contents (menu selection and scroll offset, achievements scroll offset) SHALL be clamped in state, not only at render time: `UIState` stores the terminal size as a typed viewport, updated from the terminal resize event and read at loop start; ONE normalization function over the application state runs after every `update()` call and after every background data message, so every path (navigation, filter change, scenarios loaded, resize, and every rebuild of menu data from the remembered selection) is covered without per-handler clamps | #529 | must |
-| FR-023 | THE LAYOUT arithmetic shared by state clamping and rendering (visible rows of the menu and the achievements list for a given viewport) SHALL be one pure function per list, used by both; the renderer keeps a read-only defensive clamp and takes the state by shared reference | #529 | must |
+| FR-023 | THE LAYOUT arithmetic shared by state clamping and rendering (visible rows of the menu and the achievements list for a given viewport) SHALL be one pure function per list, used by both; the renderer keeps a read-only defensive clamp and takes the state by shared reference. The editor panel follows the same rule: the inner panel size that the view follows and the size that is rendered come from the same pure layout functions (#629) | #529 | must |
 | FR-024 | THE RESULT of a finished task SHALL be one closed enum, `Optimal`, `Completed` or `Abandoned`, computed once; the boolean views `success` and `is_optimal` are derived from it. The tolerance rule that decides `Optimal` versus `Completed` is unchanged | #530 | must |
 
 ### 10.2 Acceptance Criteria
@@ -616,13 +616,18 @@ THE Arcade and Survival lineups SHALL hand out shared scenarios from a pool (`Sc
 
 ### FR-057 (#675)
 
-Metric constructors (`PerformancePoint::new`, `PerformanceTier::from_metrics`, `ScoreCalculator::calculate`) SHALL take distinct types for time ratio and efficiency, so swapped arguments do not compile. `Efficiency` is clamped to 0..=1 and maps NaN to 0. No scoring rule changes.
+Metric constructors (`PerformancePoint::new`, `PerformanceTier::from_metrics`, `ScoreCalculator::calculate`) SHALL take distinct types for time ratio and efficiency, so swapped arguments do not compile. The `PerformancePoint` fields `time_ratio` and `efficiency` are typed `Ratio` and `Efficiency`, and `new` stores them as given (#803). `Efficiency` is clamped to 0..=1 and maps NaN to 0. No scoring rule changes.
+
+**Priority**: should
+
+### FR-058 (#804)
+
+THE scenario-completion quest description SHALL use a singular form for a target of one and a plural form otherwise.
 
 **Priority**: should
 
 > [!note] Deviations
 > - Building the lineup pool still clones each scenario once per run.
-> - `PerformancePoint` still exposes `time_ratio` and `efficiency` as public `f64` fields (#803).
 
 ## 16. See Also
 

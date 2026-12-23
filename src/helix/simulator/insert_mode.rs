@@ -28,7 +28,7 @@ use crate::limits::MAX_REGEX_SELECTION_MATCHES;
 use helix_core::{
     Assoc, ChangeSet, Range, Selection, Transaction, auto_pairs,
     graphemes::{next_grapheme_boundary, prev_grapheme_boundary},
-    line_ending::{LineEnding, auto_detect_line_ending, line_end_char_index},
+    line_ending::line_end_char_index,
     movement,
 };
 use helix_stdx::rope::RopeSliceExt;
@@ -217,12 +217,9 @@ impl<M: super::EditorMode> HelixSimulator<M> {
         self.apply_transaction(&transaction.with_selection(Selection::new(cursors, primary)))
     }
 
-    /// The line ending Enter, `o` and `O` insert: the document's own, found as
-    /// Helix does from its first line break, LF when there is none.
+    /// The line ending Enter, `o` and `O` insert: the document's own.
     pub(super) fn line_ending(&self) -> &'static str {
-        auto_detect_line_ending(&self.doc)
-            .unwrap_or(LineEnding::LF)
-            .as_str()
+        self.line_ending.as_str()
     }
 
     /// Whether the cursor at `head` sits between the two halves of one of
@@ -366,20 +363,8 @@ impl HelixSimulator<NormalMode> {
     /// through the grapheme after its end (a point cursor is one grapheme wide)
     fn append_selection(&self) -> Selection {
         let slice = self.doc.slice(..);
-        let ranges = self
-            .selection
-            .ranges()
-            .iter()
-            .map(|range| {
-                let end = if range.is_empty() {
-                    next_grapheme_boundary(slice, range.head)
-                } else {
-                    range.to()
-                };
-                Range::new(range.from(), next_grapheme_boundary(slice, end))
-            })
-            .collect();
-        Selection::new(ranges, self.selection.primary_index())
+        self.covered_selection()
+            .transform(|range| Range::new(range.from(), next_grapheme_boundary(slice, range.to())))
     }
 
     /// Run the edit and selection move of `entry`.
@@ -409,10 +394,9 @@ impl HelixSimulator<NormalMode> {
     /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
     /// with the fallible commands that share the registry's function type.
     pub fn append(&mut self) -> Result<(), SimulatorError> {
-        let len = self.doc.len_chars();
-        let ranges = self.selection.ranges();
+        let covered = self.covered_selection();
         let merged = self.append_selection();
-        let mut members = ranges.iter().peekable();
+        let mut members = covered.ranges().iter().peekable();
         let cursors = merged
             .ranges()
             .iter()
@@ -422,14 +406,9 @@ impl HelixSimulator<NormalMode> {
                 while let Some(member) = members
                     .next_if(|member| member.from() < group.to() || member.from() == group.from())
                 {
-                    // A point is one character wide; a range appends after its last character.
-                    at = if member.is_empty() {
-                        member.head + 1
-                    } else {
-                        member.to()
-                    };
+                    at = member.to();
                 }
-                Range::point(at.min(len))
+                Range::point(at)
             })
             .collect();
         self.selection = Selection::new(cursors, merged.primary_index());

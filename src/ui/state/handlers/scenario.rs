@@ -902,7 +902,9 @@ mod tests {
         let mut state = create_test_state();
 
         let scenario = create_test_scenario(); // Difficulty::Beginner
-        let session = GameSession::new(scenario).unwrap();
+        // A frozen clock: a slow test run (Miri) must not spend the time budget
+        let clock = std::sync::Arc::new(crate::time::FakeMonotonicClock::new());
+        let session = GameSession::with_clock(scenario, clock).unwrap();
 
         let result = session.record_action("x").unwrap();
         let session = match result {

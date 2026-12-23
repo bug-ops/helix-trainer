@@ -217,7 +217,7 @@ fn test_paste_after_select_line_yank_paste_matches_helix() {
 
 #[test]
 fn test_paste_before_divergent_clipboard_matches_helix() {
-    // Critic finding S2 exact repro: `y Alt-x P` on "ab cd" must match real
+    // Critic finding S2: `y x P` on "ab cd" must match real
     // Helix ("aab cd"), not the old raw-head offset bug ("ab cda"). The
     // divergent clipboard ('a', yanked from a point selection) versus the
     // later whole-line selection unmasks a `paste_before` offset bug that a
@@ -225,7 +225,7 @@ fn test_paste_before_divergent_clipboard_matches_helix() {
     let mut sim = AnyModeSimulator::new("ab cd".to_string());
 
     sim.execute_command(CMD_YANK).unwrap();
-    sim.execute_command(CMD_SHRINK_TO_LINE_BOUNDS).unwrap();
+    sim.execute_command(CMD_SELECT_LINE).unwrap();
     sim.execute_command(CMD_PASTE_BEFORE).unwrap();
 
     let state = sim.display();

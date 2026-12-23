@@ -20,9 +20,9 @@ fn tab_after_text_leaves_python_and_markdown_untouched() {
     }
 }
 
-/// At depth 0 a first word that starts no item is a node of its own (#722).
+/// A first word that starts no item is a node of its own (#722), also in a\n/// block opened on an earlier line.
 #[test]
-fn tab_in_the_first_word_stops_at_its_end_outside_brackets_and_items() {
+fn tab_in_the_first_word_stops_at_its_end() {
     for (text, keys, expected) in [
         ("foo bar {\n}\n", &["a"][..], "foo@ bar {\n}\n"),
         ("    foo bar\n", &["fo", ";", "i"], "    foo@ bar\n"),
@@ -32,7 +32,7 @@ fn tab_in_the_first_word_stops_at_its_end_outside_brackets_and_items() {
         (
             "{\n    foo bar\n}\n",
             &["j", "fo", ";", "i"],
-            "{\n    foo bar\n}@\n",
+            "{\n    foo@ bar\n}\n",
         ),
     ] {
         let mut sim = AnyModeSimulator::new(text.to_string()).with_language(Language::Rs);
@@ -44,5 +44,54 @@ fn tab_in_the_first_word_stops_at_its_end_outside_brackets_and_items() {
             sim.execute_command(key).unwrap();
         }
         assert_eq!(sim.display().content(), expected, "{text:?} {keys:?}");
+    }
+}
+
+/// Recorded in `hx` 25.07.1 (#794)
+#[test]
+fn tab_in_a_one_line_statement_goes_to_its_end() {
+    for (text, column, expected) in [
+        ("use a::b;\n", 1, "use a::b;@\n"),
+        ("use a::b;\n", 4, "use a@::b;\n"),
+        ("use a::b;\n", 5, "use a::b@;\n"),
+        ("let sum = a + b;\n", 1, "let sum = a + b;@\n"),
+        ("let sum = a + b;\n", 4, "let sum@ = a + b;\n"),
+        ("let sum = a + b;\n", 9, "let sum = a + b;@\n"),
+        ("let sum = a + b;\n", 10, "let sum = a@ + b;\n"),
+        ("let sum = a + b;\n", 11, "let sum = a + b@;\n"),
+        ("let sum = a + b;\n", 15, "let sum = a + b;@\n"),
+        ("let x = \"a;b\";\n", 8, "let x = \"a;b\"@;\n"),
+        ("let x: u8 = 1;\n", 9, "let x: u8 = 1;@\n"),
+        ("x += 1; {}\n", 1, "x += 1@; {}\n"),
+        ("x += 1; {}\n", 6, "x += 1;@ {}\n"),
+        ("foo() {}\n", 3, "foo()@ {}\n"),
+        ("foo bar(a) {}\n", 3, "foo bar(a)@ {}\n"),
+        ("foo bar {}\n", 3, "foo bar {}@\n"),
+        ("    return x;\n", 6, "    return x@;\n"),
+        (
+            "fn f() {\n    x = y + 1;\n}\n",
+            5,
+            "fn f() {\n    x = y + 1@;\n}\n",
+        ),
+        (
+            "fn f() {\n    x += 1; y\n}\n",
+            11,
+            "fn f() {\n    x += 1; y\n}@\n",
+        ),
+        (
+            "fn f() {\n    foo bar\n}\n",
+            7,
+            "fn f() {\n    foo bar\n}@\n",
+        ),
+    ] {
+        let mut sim = AnyModeSimulator::new(text.to_string()).with_language(Language::Rs);
+        let down = usize::from(text.starts_with("fn"));
+        let keys = std::iter::repeat_n("j", down)
+            .chain(std::iter::repeat_n("l", column))
+            .chain(["i", CMD_INSERT_TAB, "@", CMD_ESCAPE]);
+        for key in keys {
+            sim.execute_command(key).unwrap();
+        }
+        assert_eq!(sim.display().content(), expected, "{text:?} {column}");
     }
 }

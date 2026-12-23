@@ -8,8 +8,8 @@ use helix_trainer::config::{
 };
 use helix_trainer::error::UserError;
 use helix_trainer::gamification::{ProfileStorage, UserProfile};
+use helix_trainer::helix::keys::InputState;
 use helix_trainer::input::keymap::CanonicalKeys;
-use helix_trainer::input::typestate::InputState;
 use helix_trainer::learning::PerformanceTracker;
 use helix_trainer::ui::state::{InputStateAccess, MenuData, TypedScreen};
 use helix_trainer::ui::{AppState, Message};
@@ -417,7 +417,7 @@ fn test_register_yank_paste_multi_key() {
     if let TypedScreen::Task(task_data) = &state.screen {
         assert_matches!(
             task_data.input_state().state(),
-            helix_trainer::input::typestate::InputState::RegisterPending
+            helix_trainer::helix::keys::InputState::RegisterPending
         );
     } else {
         panic!("Should be on Task screen");
@@ -428,7 +428,7 @@ fn test_register_yank_paste_multi_key() {
     if let TypedScreen::Task(task_data) = &state.screen {
         assert_matches!(
             task_data.input_state().state(),
-            helix_trainer::input::typestate::InputState::RegisterOpPending { register, .. }
+            helix_trainer::helix::keys::InputState::RegisterOpPending { register, .. }
                 if *register == helix_trainer::helix::Register::from('a')
         );
         // Nothing executed yet

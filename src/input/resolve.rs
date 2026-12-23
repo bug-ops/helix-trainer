@@ -7,12 +7,10 @@
 //! screens interpret keys identically; each screen keeps its own key-history
 //! and last-command bookkeeping around it.
 
-use std::num::NonZeroUsize;
-
 use super::keymap::GameplayKey;
-use super::typestate::{HandlerResult, InputState, InputStateMachine};
 use crate::game::LiveScenario;
 use crate::helix::error::SimulatorError;
+use crate::helix::keys::{HandlerResult, InputStateMachine};
 use crate::helix::normal_command::NormalCommand;
 use crate::helix::{InsertInput, ModeKind};
 
@@ -113,12 +111,7 @@ pub(crate) fn check_pending_surround(
     input: &mut InputStateMachine,
     scenario: &LiveScenario,
 ) -> Result<(), SimulatorError> {
-    let &InputState::SurroundReplaceToPending { from_char, count } = input.state() else {
-        return Ok(());
-    };
-    scenario
-        .check_surround_pairs(from_char, count.unwrap_or(NonZeroUsize::MIN))
-        .inspect_err(|_| input.reset())
+    input.end_unmatched_replace(|from, count| scenario.check_surround_pairs(from, count))
 }
 
 #[cfg(test)]

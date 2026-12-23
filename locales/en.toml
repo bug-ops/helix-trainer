@@ -386,6 +386,11 @@ description = "Complete 1000 scenarios"
 
 # Quest texts, keyed by template id (quests/en/daily.toml)
 
+# Scenario completion quests share one description
+[quests.scenario_completion]
+one = "Complete %{target} scenario"
+other = "Complete %{target} scenarios"
+
 [quests.cmd_h_easy]
 name = "Move Left Practice"
 description = "Move cursor left %{target} times using '%{command}'"
@@ -436,7 +441,6 @@ description = "Yank the selection %{target} times using '%{command}'"
 
 [quests.scenario_1_easy]
 name = "First Scenario"
-description = "Complete %{target} scenario"
 
 [quests.time_2_easy]
 name = "Quick Practice"
@@ -516,11 +520,9 @@ description = "Use redo %{target} times"
 
 [quests.scenario_2_medium]
 name = "Scenario Practice"
-description = "Complete %{target} scenarios"
 
 [quests.scenario_3_medium]
 name = "Scenario Trio"
-description = "Complete %{target} scenarios"
 
 [quests.time_5_medium]
 name = "Consistent Practice"
@@ -560,15 +562,12 @@ description = "Use insert mode %{target} times"
 
 [quests.scenario_5_hard]
 name = "Scenario Marathon"
-description = "Complete %{target} scenarios"
 
 [quests.scenario_7_hard]
 name = "Scenario Champion"
-description = "Complete %{target} scenarios"
 
 [quests.scenario_10_hard]
 name = "Scenario Legend"
-description = "Complete %{target} scenarios"
 
 [quests.speed_delete_hard]
 name = "Speed Run: Delete Line"
@@ -691,6 +690,7 @@ unknown_register_op = "unknown register operation '%{op}'"
 read_only_register = "Register %{register} does not support writing"
 document_too_large = "document would exceed %{max} characters"
 replay_budget_exceeded = "replay would run more than %{max} operations"
+invalid_macro = "invalid key text in the macro"
 command_line_in_insert_mode = "command-line is not available in insert mode"
 not_a_command = "not a command: '%{input}'"
 empty_command_line = "empty command"

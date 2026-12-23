@@ -10,12 +10,14 @@ pub mod view;
 
 use std::num::NonZeroUsize;
 
+use crossterm::event::KeyEvent;
+
 use super::{AnyModeSimulator, HelixSimulator, InsertEntryCommand, InsertMode, NormalMode};
 use crate::grammar::commands::CMD_COMMAND_LINE;
 use crate::grammar::find::{FindDirection, FindKind};
 use crate::helix::InsertInput;
-use crate::helix::RecordedAction;
 use crate::helix::error::SimulatorError;
+use crate::helix::keys::macro_text;
 use crate::helix::macro_recorder::check_replay_budget;
 use crate::helix::normal_command::{
     MacroOp, NormalCommand, PromptKind, RegisterOp, SurroundOp, TextObjectScope,
@@ -297,29 +299,15 @@ fn run_normal(
             return (result, AnyModeSimulator::Normal(normal_sim));
         }
         NormalCommand::Macro(MacroOp::Replay { register, count }) => {
-            // `q` while recording is a no-op, not a replay: the recording tap
-            // below is skipped while `execute_macro_replay` sets
-            // `is_replaying`, so replayed effects would apply to the document
-            // while silently NOT being captured into the macro currently being
-            // recorded - a training tool producing a macro that doesn't match
-            // what the user watched happen on screen. See `macro_recorder.rs`
-            // module docs.
+            // As in `hx`, `q` does nothing while recording.
             if normal_sim.is_recording_macro() {
                 return (Ok(()), AnyModeSimulator::Normal(normal_sim));
             }
-            // Read once, so every repetition runs what the key press found.
-            let actions = normal_sim
-                .registers
-                .get_macro(*register)
-                .unwrap_or_default()
-                .to_vec();
-            // Checked once for the whole key press, so a refusal changes nothing.
-            if let Err(error) = check_replay_budget(actions.len(), *count) {
-                return (Err(error), AnyModeSimulator::Normal(normal_sim));
-            }
-            return on_any_mode(normal_sim, |sim| {
-                repeat_times(*count, || sim.execute_macro_replay(&actions))
-            });
+            // Read once, so every repetition types what the key press found.
+            return match macro_keys(&normal_sim, *register, *count) {
+                Ok(keys) => on_any_mode(normal_sim, |sim| sim.type_macro(&keys, *count)),
+                Err(error) => (Err(error), AnyModeSimulator::Normal(normal_sim)),
+            };
         }
         NormalCommand::Registered {
             command: registered,
@@ -353,7 +341,10 @@ fn run_normal(
         _ => {}
     }
 
-    let (result, mut new_sim) = if let NormalCommand::InsertEntry(entry) = command {
+    if let Err(error) = normal_sim.macro_recorder.charge_step() {
+        return (Err(error), AnyModeSimulator::Normal(normal_sim));
+    }
+    if let NormalCommand::InsertEntry(entry) = command {
         match normal_sim.begin_insert(*entry) {
             Ok(insert_sim) => (Ok(()), AnyModeSimulator::Insert(insert_sim)),
             Err(failed) => {
@@ -364,24 +355,27 @@ fn run_normal(
     } else {
         let result = select_mode::execute(&mut normal_sim, command);
         (result, AnyModeSimulator::Normal(normal_sim))
-    };
-
-    // A failed command is not recorded, except where hx carries on: the pair may exist on replay.
-    // `record_macro_action` is a no-op unless recording and not itself replaying.
-    if result.as_ref().err().is_none_or(macro_carries_on) {
-        new_sim.record_macro_action(|| RecordedAction::Command(command.clone()));
     }
-    (result, new_sim)
 }
 
-/// Whether hx only reports `error` in its status line, so a macro records and replays past it.
-pub(super) fn macro_carries_on(error: &SimulatorError) -> bool {
-    matches!(
-        error,
-        SimulatorError::SurroundPairNotFound
-            | SimulatorError::SurroundAmbiguousCursor
-            | SimulatorError::SurroundCursorOverlap
-    )
+/// The keys `q` types from `register`: none unless it holds exactly one value.
+///
+/// # Errors
+///
+/// [`SimulatorError::InvalidMacro`] for unreadable key text and
+/// [`SimulatorError::ReplayBudgetExceeded`] for too many keys, `count` included.
+fn macro_keys(
+    sim: &HelixSimulator<NormalMode>,
+    register: Register,
+    count: Option<NonZeroUsize>,
+) -> Result<Vec<KeyEvent>, SimulatorError> {
+    let values = clipboard::read_register(sim, register);
+    let Some([text]) = values.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let keys = macro_text::parse(text)?;
+    check_replay_budget(keys.len(), count)?;
+    Ok(keys)
 }
 
 /// Run `input` against an Insert-mode simulator.
@@ -389,11 +383,11 @@ pub(super) fn run_insert(
     mut insert_sim: HelixSimulator<InsertMode>,
     input: &InsertInput,
 ) -> (Result<(), SimulatorError>, AnyModeSimulator) {
+    if let Err(error) = insert_sim.macro_recorder.charge_step() {
+        return (Err(error), AnyModeSimulator::Insert(insert_sim));
+    }
     let cmd = input.command();
-    let (result, mut new_sim) = if matches!(input, InsertInput::Text(_))
-        && cmd.len() > 1
-        && cmd.starts_with(CMD_COMMAND_LINE)
-    {
+    if matches!(input, InsertInput::Text(_)) && cmd.len() > 1 && cmd.starts_with(CMD_COMMAND_LINE) {
         // Command-line strings are assembled by `CommandLinePending` in
         // Normal mode only; guarded here too so an *assembled* `:`-prefixed
         // string (e.g. ":goto 3") can never be inserted as literal text.
@@ -415,12 +409,7 @@ pub(super) fn run_insert(
         } else {
             (result, AnyModeSimulator::Insert(insert_sim))
         }
-    };
-
-    if result.is_ok() {
-        new_sim.record_macro_action(|| RecordedAction::Insert(input.clone()));
     }
-    (result, new_sim)
 }
 
 #[cfg(test)]

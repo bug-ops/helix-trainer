@@ -145,7 +145,7 @@ each.
 
 | ID | Category | Requirement |
 |----|----------|-------------|
-| NFR-001 | Architectural consistency | New register-selection and command-line states MUST use the existing typestate pattern in `src/input/typestate/` |
+| NFR-001 | Architectural consistency | New register-selection and command-line states MUST use the existing typestate pattern in `src/helix/keys/` |
 | NFR-002 | Architectural consistency | Command-line mode MUST be added to `EditorMode` (`src/helix/simulator/mode.rs`) following the sealed-trait typestate pattern |
 | NFR-003 | Scope discipline | Vim-style marks MUST NOT be introduced under any name — see issue #104 |
 | NFR-004 | Safety | `unsafe_code = "forbid"` (Cargo lint) MUST be preserved |
@@ -192,7 +192,7 @@ concrete as-built types.
 ### Always (without asking)
 - Run `cargo nextest run --workspace --all-features --lib --bins` and
   `cargo nextest run scenario` after any implementation change here
-- Follow the existing typestate pattern in `src/input/typestate/`
+- Follow the existing typestate pattern in `src/helix/keys/`
 - Add doc comments (`///`) to all new `pub` items
 
 ### Ask First
@@ -443,7 +443,7 @@ WHEN `s`, `S`, `K` or `Alt-K` is confirmed THE SYSTEM SHALL also write the patte
 
 ### FR-239 (#619)
 
-A register SHALL hold either text values or a macro; the last write wins. `"<r>p` does not paste a macro, and `"<r>q` does not run yanked text. Recording and replay: [[regex-selection-and-macro-commands/spec]].
+A register SHALL hold text values only; the last write wins. A recorded macro is one text value in key format, so `"<r>p` pastes it, and `"<r>q` runs any single text value as keys (#795). Recording and replay: [[regex-selection-and-macro-commands/spec]].
 
 **Priority**: must
 

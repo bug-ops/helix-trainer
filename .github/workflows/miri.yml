@@ -15,7 +15,9 @@ env:
   CARGO_INCREMENTAL: 0
   # A new nightly lint must not fail the UB check
   CARGO_BUILD_WARNINGS: warn
-  MIRIFLAGS: "-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-disable-isolation"
+  # deterministic-floats: Miri otherwise adds a random error to `exp`, `powf` and the like,
+  # which breaks the FSRS determinism property
+  MIRIFLAGS: "-Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-disable-isolation -Zmiri-deterministic-floats"
   # Miri is orders of magnitude slower than native code, and more cases of one property add little UB coverage
   PROPTEST_CASES: 8
 
@@ -23,13 +25,13 @@ jobs:
   # nextest starts one Miri process per test and each start analyses the whole crate again,
   # so the suite does not fit one job
   miri:
-    name: Miri tests (${{ matrix.shard }}/6)
+    name: Miri tests (${{ matrix.shard }}/10)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,10 +70,23 @@ jobs:
       # - the rest, except layering_tests, parse the whole bundled scenario corpus,
       #   5-40 minutes each, over the same code the single-scenario tests run
       # - layering_tests: static analysis of the source text
+      # - ui::render: full frames and syntax sets, the editor and highlight tests were killed
+      # - hx_golden_table_tests: the whole golden table per test, 14-33 minutes each
+      # - live_cap_tests: cursor and selection caps, up to 46 minutes each or killed
+      # - the any-length macro test: killed after 57 minutes
+      # - the regex match cap test: 17 minutes
+      # - the sibling-run match, the two replay budget tests and the long dot replay: each
+      #   still running after 66-73 minutes, when the job was cancelled
+      # - the maximum cursor count session: 68 minutes
+      # - the counted open beyond the cursor cap: 38 minutes
+      # - the scenario history bound test: 21 minutes
+      # - the selection bounds property: Miri reports undefined behaviour inside smartstring
+      #   1.0.1 (a dependency of helix-core), which grows a `String` buffer through a pointer
+      #   that covers only its length (#818)
       - name: Run tests with Miri
         run: >-
           cargo miri nextest run --lib --no-default-features --no-fail-fast
-          --partition slice:${{ matrix.shard }}/6
+          --partition slice:${{ matrix.shard }}/10
           -E "$MIRI_FILTER"
         env:
           MIRI_FILTER: >-
@@ -93,6 +108,19 @@ jobs:
             | test(/^minigame::tests::test_arcade_undo_redo_/)
             | test(/^testing::play_through::/)
             | test(/^layering_tests::/)
+            | test(/^ui::render::/)
+            | test(/::hx_golden_table_tests::/)
+            | test(/::live_cap_tests::/)
+            | test(=helix::simulator::tests::macro_tests::test_stored_macro_is_closed_in_normal_mode_for_any_length)
+            | test(=helix::simulator::commands::selection::tests::test_select_regex_truncates_to_max_matches)
+            | test(=helix::simulator::tests::match_mode_tests::closest_pair_walks_a_long_run_of_siblings_in_linear_time)
+            | test(=helix::simulator::tests::macro_tests::a_replay_of_exactly_the_budget_runs_and_one_repetition_more_is_refused)
+            | test(=helix::simulator::tests::macro_tests::the_budget_counts_what_a_dot_repeat_runs)
+            | test(=helix::simulator::tests::insert_keys_tests::dot_replays_a_long_insert_session_with_many_keys_in_order)
+            | test(=helix::simulator::tests::multi_cursor_insert_tests::a_session_with_the_maximum_cursor_count_applies_to_every_cursor)
+            | test(=helix::simulator::tests::multi_cursor_insert_tests::counted_open_beyond_the_cursor_cap_is_rejected_and_changes_nothing)
+            | test(=learning::scenario_history::tests::test_bounded_hashmap_respects_limit)
+            | test(=helix::simulator::tests::selection_bounds_tests::no_command_sequence_panics_or_leaves_the_selection_out_of_bounds)
             )
 
   doctests:

@@ -7,6 +7,7 @@
 //! the cases it still does not match.
 
 pub(crate) mod lexer;
+mod statement;
 
 use super::indent::IndentUnit;
 use super::language::{LanguageRules, NewlineRules};
@@ -232,21 +233,30 @@ impl NewlineIndent<'_> {
 
     /// Number of brackets still open just before `(line, col)`
     fn bracket_depth(lexed: &Lexed, line: usize, col: usize) -> usize {
+        Self::open_brackets(lexed, line, col).len()
+    }
+
+    /// The brackets still open just before `(line, col)`, outermost first, with
+    /// the line of each
+    fn open_brackets(lexed: &Lexed, line: usize, col: usize) -> Vec<(Shape, usize)> {
         let split = lexed
             .brackets
             .partition_point(|b| (b.line, b.col) < (line, col));
-        let mut stack: Vec<Shape> = Vec::new();
+        let mut stack: Vec<(Shape, usize)> = Vec::new();
         for bracket in &lexed.brackets[..split] {
             match bracket.side {
-                Side::Open => stack.push(bracket.shape),
+                Side::Open => stack.push((bracket.shape, bracket.line)),
                 Side::Close => {
-                    if stack.last() == Some(&bracket.shape) {
+                    if stack
+                        .last()
+                        .is_some_and(|&(shape, _)| shape == bracket.shape)
+                    {
                         stack.pop();
                     }
                 }
             }
         }
-        stack.len()
+        stack
     }
 
     /// Whether the text before `(line, cut)` leaves a bracket opened on this
@@ -292,18 +302,22 @@ impl NewlineIndent<'_> {
         (false, base_line)
     }
 
-    /// Where `Tab` after text sends a cursor at char index `pos`: just after
-    /// the closer of the innermost bracket pair around it or, with none, after
-    /// the closing brace of the first block opened later on its line (outside
-    /// every bracket). Outside every bracket, a cursor inside a first word that
-    /// starts no item goes to the end of that word. `None` when the
-    /// language has no rule or nothing closes.
+    /// Where `Tab` after text sends a cursor at char index `pos`: in a `let`,
+    /// `use` or expression statement on one line, where [`statement`] says;
+    /// else just after the closer of the innermost bracket pair around it or,
+    /// with none, after the closing brace of the first block opened later on
+    /// its line (outside every bracket). Outside every bracket, a cursor inside
+    /// a first word that starts no item goes to the end of that word. `None`
+    /// when the language has no rule or nothing closes.
     pub(crate) fn bracket_closer_after(&self, pos: usize) -> Option<usize> {
         let rules = self.language.newline.as_ref()?;
         let lexed = Lexed::new(self.doc, self.language, rules);
         let line = self.doc.char_to_line(pos);
         let col = pos - self.doc.line_to_char(line);
         let enclosed = Self::bracket_depth(&lexed, line, col) > 0;
+        if let Some(end) = self.statement_tab_target(&lexed, line, col) {
+            return Some(self.doc.line_to_char(line) + end);
+        }
         // `hx` reads such a word as a node of its own, not as the start of the block.
         if !enclosed && let Some(end) = self.plain_first_word_end(line, col) {
             return Some(self.doc.line_to_char(line) + end);
@@ -340,6 +354,58 @@ impl NewlineIndent<'_> {
             }
         }
         None
+    }
+
+    /// The column of [`statement::tab_target`] for the cursor at `(line,
+    /// col)`, when the statement there starts and ends on `line`
+    fn statement_tab_target(&self, lexed: &Lexed, line: usize, col: usize) -> Option<usize> {
+        let innermost = Self::open_brackets(lexed, line, col).pop();
+        if innermost.is_some_and(|(shape, opened)| shape != Shape::Brace || opened == line) {
+            return None;
+        }
+        let pos = self.doc.line_to_char(line) + col;
+        if lexed
+            .spans()
+            .iter()
+            .any(|span| span.kind != Kind::Code && span.start < pos && pos < span.end)
+        {
+            return None;
+        }
+        let continues = (0..line)
+            .rev()
+            .map(|above| self.code_of(lexed, above))
+            .find_map(|code| code.iter().rfind(|ch| !ch.is_whitespace()).copied())
+            // In a block a `,` ends an item of a list, not half of a statement.
+            .is_some_and(|last| {
+                !matches!(last, ';' | '{' | '}' | ']') && (last != ',' || innermost.is_none())
+            });
+        if continues {
+            return None;
+        }
+        statement::tab_target(&self.code_of(lexed, line), col, innermost.is_some())
+    }
+
+    /// The text of `line` with comments blanked and every char of a literal
+    /// read as a quote
+    fn code_of(&self, lexed: &Lexed, line: usize) -> Vec<char> {
+        let start = self.doc.line_to_char(line);
+        let spans = lexed.spans();
+        let mut next = spans.partition_point(|span| span.end <= start);
+        self.line_text(line)
+            .chars()
+            .enumerate()
+            .map(|(col, ch)| {
+                let pos = start + col;
+                while spans.get(next).is_some_and(|span| span.end <= pos) {
+                    next += 1;
+                }
+                match spans.get(next).filter(|span| span.start <= pos) {
+                    Some(span) if span.kind == Kind::Comment => ' ',
+                    Some(span) if span.kind == Kind::Str => '"',
+                    _ => ch,
+                }
+            })
+            .collect()
     }
 
     /// The column past the first word of `line`, when `col` is inside that word
@@ -499,5 +565,37 @@ mod tests {
     fn closing_line_is_relative_to_the_line_that_opened_the_bracket() {
         let text = "fn f() {\n    let a = foo(1,\n        2);\n}\n";
         assert_eq!(below(Language::Rs, text, 2), "    ");
+    }
+
+    fn statement_target(text: &str, line: usize, col: usize) -> Option<usize> {
+        let doc = Rope::from_str(text);
+        let language = Language::Rs.rules();
+        let rules = language.newline.as_ref().expect("Rust has newline rules");
+        let rule = NewlineIndent {
+            doc: &doc,
+            language,
+            unit: FOUR_SPACES,
+        };
+        rule.statement_tab_target(&Lexed::new(&doc, language, rules), line, col)
+    }
+
+    #[test]
+    fn statement_tab_rule_leaves_literals_and_comments_alone() {
+        assert_eq!(statement_target("let s = ab + cd;\n", 0, 13), Some(15));
+        assert_eq!(statement_target("let s = \"ab cd\";\n", 0, 13), None);
+        assert_eq!(statement_target("let s = /* ab cd */ e;\n", 0, 14), None);
+    }
+
+    #[test]
+    fn statement_tab_rule_skips_a_line_continuing_a_statement() {
+        assert_eq!(statement_target("f();\n    bb;\n", 1, 5), Some(6));
+        assert_eq!(statement_target("let x = a\n    + bb;\n", 1, 7), None);
+    }
+
+    #[test]
+    fn statement_tab_rule_skips_brackets_that_are_not_an_earlier_block() {
+        assert_eq!(statement_target("fn f() {\n    bb;\n}\n", 1, 5), Some(6));
+        assert_eq!(statement_target("let v = [a, b];\n", 0, 10), None);
+        assert_eq!(statement_target("if a { bb; }\n", 0, 8), None);
     }
 }

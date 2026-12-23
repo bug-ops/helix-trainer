@@ -26,5 +26,6 @@ pub use quests::{
 pub use scenarios::{
     BoundError, Bounded, CompletionRule, CursorField, CursorRange, CursorSpec, DEFAULT_LANGUAGE,
     Difficulty, LastAction, Pos, Scenario, ScenarioCategory, ScenarioLoader, ScenarioMetadata,
-    ScenarioTag, ScenariosFile, ScoringConfig, Setup, Solution, TargetState,
+    ScenarioTag, ScenarioView, ScenariosFile, ScoringConfig, Setup, Solution, TargetState,
+    ViewAlignment,
 };

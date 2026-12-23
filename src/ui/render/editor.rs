@@ -2,11 +2,15 @@
 
 use super::helpers::find_surrounding_brackets;
 use crate::game::PlayableScenario;
+use crate::helix::indent::TabWidth;
+use crate::helix::simulator::view_state::{CursorCell, ViewState};
 use crate::helix::{Pos, SelectionBounds};
+use crate::ui::layout::{drawn_cells, editor_panels};
+use helix_core::graphemes::grapheme_width;
 use helix_core::unicode::segmentation::UnicodeSegmentation;
 use ratatui::{
     Frame,
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph},
@@ -44,6 +48,18 @@ pub(crate) struct CursorInfo {
     pub pos: Pos,
     /// Whether this is the primary cursor
     pub is_primary: bool,
+}
+
+/// The cursors at `positions`, of which the first is the primary one.
+fn cursor_infos(positions: &[Pos]) -> Vec<CursorInfo> {
+    positions
+        .iter()
+        .enumerate()
+        .map(|(idx, &pos)| CursorInfo {
+            pos,
+            is_primary: idx == 0,
+        })
+        .collect()
 }
 
 impl CursorInfo {
@@ -135,16 +151,20 @@ fn render_line_with_multi_cursor(
         spans.push(Span::styled(cluster.to_string(), style));
     }
 
-    // Cursors at end of line
-    let line_len = line_text.chars().count();
-    for cursor in cursors.iter().filter(|c| c.pos.col() >= line_len) {
-        spans.push(Span::styled("\u{2588}".to_string(), cursor.style()));
-    }
+    push_line_end_cursors(&mut spans, line_text, cursors);
 
     Line::from(spans)
 }
 
-/// Render a line with multiple selections.
+/// Append a block for every cursor past the last character of `line_text`.
+fn push_line_end_cursors(spans: &mut Vec<Span<'static>>, line_text: &str, cursors: &[CursorInfo]) {
+    let line_len = line_text.chars().count();
+    for cursor in cursors.iter().filter(|c| c.pos.col() >= line_len) {
+        spans.push(Span::styled("\u{2588}".to_string(), cursor.style()));
+    }
+}
+
+/// Render a line with multiple selections and the cursors drawn over them.
 ///
 /// Handles overlapping selections by using a `HashSet` to track highlighted columns.
 fn render_line_with_multi_selection(
@@ -152,6 +172,7 @@ fn render_line_with_multi_selection(
     line_idx: usize,
     line_color: Color,
     selections: &[SelectionBounds],
+    cursors: &[CursorInfo],
 ) -> Line<'static> {
     // Build a set of highlighted columns from all selections
     let mut highlighted_cols: std::collections::HashSet<usize> = std::collections::HashSet::new();
@@ -177,9 +198,11 @@ fn render_line_with_multi_selection(
         }
     }
 
-    let spans: Vec<Span<'static>> = clusters(line_text)
+    let mut spans: Vec<Span<'static>> = clusters(line_text)
         .map(|(mut cols, cluster)| {
-            let style = if cols.any(|col| highlighted_cols.contains(&col)) {
+            let style = if let Some(cursor) = cursors.iter().find(|c| cols.contains(&c.pos.col())) {
+                cursor.style()
+            } else if cols.any(|col| highlighted_cols.contains(&col)) {
                 Style::default()
                     .bg(super::SELECTION_BG_COLOR)
                     .fg(Color::White)
@@ -189,6 +212,7 @@ fn render_line_with_multi_selection(
             Span::styled(cluster.to_string(), style)
         })
         .collect();
+    push_line_end_cursors(&mut spans, line_text, cursors);
 
     Line::from(spans)
 }
@@ -218,6 +242,98 @@ fn line_has_selection(line_idx: usize, sel: &SelectionBounds) -> bool {
     line_idx >= sel.start().row() && line_idx <= sel.end().row()
 }
 
+/// The lines a panel draws: those of `content`, followed by the empty line that
+/// `str::lines` leaves out (an empty document, or after a final line break) when
+/// a cursor is on it.
+pub(super) fn panel_lines<'a>(
+    content: &'a str,
+    cursors: &[CursorInfo],
+) -> impl Iterator<Item = &'a str> {
+    let empty_last_line = (content.is_empty() || content.ends_with('\n')) && {
+        let count = content.lines().count();
+        cursors.iter().any(|c| c.pos.row() >= count)
+    };
+    content.lines().chain(empty_last_line.then_some(""))
+}
+
+/// `line` as a panel draws it from display column `skip` on: a tab is spaces up
+/// to its stop, and a wide character cut by the edge leaves blank cells.
+///
+/// Columns are counted as the simulator's view counts them.
+fn visible_cells(line: Line<'static>, tab_width: TabWidth, skip: usize) -> Line<'static> {
+    let mut col = 0;
+    let spans: Vec<Span<'static>> = line
+        .spans
+        .into_iter()
+        .map(|span| {
+            let mut text = String::new();
+            for grapheme in span.content.graphemes(true) {
+                let is_tab = grapheme == "\t";
+                let end = if is_tab {
+                    tab_width.next_stop(col)
+                } else {
+                    col + grapheme_width(grapheme)
+                };
+                if col >= skip && !is_tab {
+                    text.push_str(grapheme);
+                } else {
+                    let blanks = end.saturating_sub(col.max(skip));
+                    text.extend(std::iter::repeat_n(' ', blanks));
+                }
+                col = end;
+            }
+            Span::styled(text, span.style)
+        })
+        .collect();
+    Line::from(spans)
+}
+
+/// The rows and columns of `view` that a panel of `inner` cells draws around `cursor`.
+fn drawn_window(view: &ViewState, cursor: CursorCell, inner: Rect) -> (Range<usize>, Range<usize>) {
+    let rows = drawn_cells(
+        view.top_line(),
+        cursor.row,
+        view.visible_lines(),
+        inner.height.into(),
+    );
+    let cols = drawn_cells(
+        view.left_col(),
+        cursor.col,
+        view.visible_cols(),
+        inner.width.into(),
+    );
+    (rows, cols)
+}
+
+/// Draw one editor panel: the part of `view` it has room for, around `cursor`.
+fn render_panel(
+    frame: &mut Frame,
+    area: Rect,
+    block: Block<'_>,
+    lines: Vec<Line<'static>>,
+    (view, cursor): (&ViewState, CursorCell),
+    tab_width: TabWidth,
+) {
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let (rows, cols) = drawn_window(view, cursor, inner);
+    let text_area = Rect {
+        width: u16::try_from(cols.len()).map_or(inner.width, |w| w.min(inner.width)),
+        height: u16::try_from(rows.len()).map_or(inner.height, |h| h.min(inner.height)),
+        ..inner
+    };
+    let visible: Vec<Line<'static>> = lines
+        .into_iter()
+        .skip(rows.start)
+        .take(rows.len())
+        .map(|line| visible_cells(line, tab_width, cols.start))
+        .collect();
+    // No `.wrap()`: a row that fills the panel exactly, plus a past-EOL cursor block, would
+    // soft-wrap in one panel only and desync the two (#333).
+    frame.render_widget(Paragraph::new(visible), text_area);
+}
+
 /// Render editor text with multi-cursor, multi-selection and diff highlighting.
 ///
 /// Compares current state with target state and colors lines:
@@ -236,7 +352,7 @@ pub(super) fn render_editor_with_diff(
 ) -> Vec<Line<'static>> {
     let preview_color = preview.map_or(Color::Yellow, |p| p.color());
 
-    let current_lines: Vec<&str> = current_content.lines().collect();
+    let current_lines: Vec<&str> = panel_lines(current_content, cursors).collect();
     let target_lines: Vec<&str> = target_content.lines().collect();
 
     current_lines
@@ -251,22 +367,26 @@ pub(super) fn render_editor_with_diff(
                 Color::Red
             };
 
-            // Multi-selection takes priority
-            let line_has_any_selection = selections
-                .iter()
-                .any(|sel| line_has_selection(line_idx, sel));
-            if line_has_any_selection {
-                return render_line_with_multi_selection(
-                    line_text, line_idx, line_color, selections,
-                );
-            }
-
             // Gather cursors on this line
             let cursors_on_line: Vec<CursorInfo> = cursors
                 .iter()
                 .filter(|c| c.pos.row() == line_idx)
                 .copied()
                 .collect();
+
+            // Multi-selection takes priority over the preview
+            let line_has_any_selection = selections
+                .iter()
+                .any(|sel| line_has_selection(line_idx, sel));
+            if line_has_any_selection {
+                return render_line_with_multi_selection(
+                    line_text,
+                    line_idx,
+                    line_color,
+                    selections,
+                    &cursors_on_line,
+                );
+            }
 
             let preview_positions = get_preview_positions(preview, line_idx);
             let has_cursors = !cursors_on_line.is_empty();
@@ -321,52 +441,20 @@ pub(super) fn render_editor_pair<S: PlayableScenario + ?Sized>(
     let current_content = scenario.current_content();
     let target_content = scenario.target_content();
 
-    // Get all current cursors and build CursorInfo list
-    let all_cursor_positions = scenario.all_cursors();
-    let cursors: Vec<CursorInfo> = all_cursor_positions
-        .iter()
-        .enumerate()
-        .map(|(idx, &pos)| CursorInfo {
-            pos,
-            is_primary: idx == 0, // First cursor is primary
-        })
-        .collect();
+    let live = scenario.live();
+    let cursors = cursor_infos(&live.drawn_cursors());
 
     // Get all current selections
     let selections = scenario.all_selections();
 
-    // Get all target cursors and build CursorInfo list
-    let all_target_cursor_positions = scenario.all_target_cursors();
-    let target_cursors: Vec<CursorInfo> = all_target_cursor_positions
-        .iter()
-        .enumerate()
-        .map(|(idx, &pos)| CursorInfo {
-            pos,
-            is_primary: idx == 0, // First cursor is primary
-        })
-        .collect();
+    let target_cursors = cursor_infos(&live.drawn_target_cursors());
 
     // Get all target selections
     let target_selections = scenario.all_target_selections();
 
-    // Split into two columns of guaranteed-equal width. Percentage(50)/Percentage(50)
-    // hands the leftover column to one side unpredictably on odd widths (#192). Equal
-    // widths still matter with no wrapping (see below): they keep the truncation cutoff
-    // and the horizontal-scroll offset identical in both panels, so columns stay aligned
-    // between Current and Target. A middle spacer of the (0 or 1) leftover column keeps
-    // both sides equal instead.
-    let half_width = area.width / 2;
-    let spare_width = area.width - half_width * 2;
-    let editor_chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Length(half_width),
-            Constraint::Length(spare_width),
-            Constraint::Length(half_width),
-        ])
-        .split(area);
-    let current_area = editor_chunks[0];
-    let target_area = editor_chunks[2];
+    let [current_area, target_area] = editor_panels(area);
+    let tab_width = live.language().rules().tab_width;
+    let (view, cursor) = live.view_and_cursor();
 
     // Current state with multi-cursor and diff highlighting
     let current_lines = render_editor_with_diff(
@@ -376,57 +464,17 @@ pub(super) fn render_editor_pair<S: PlayableScenario + ?Sized>(
         &selections,
         preview,
     );
-    // No `.wrap()`: Current/Target cursors sit on different rows by construction, so a row
-    // whose length (including an appended past-EOL cursor block, see
-    // `render_line_with_multi_cursor`) exactly fills the panel's inner width would soft-wrap
-    // in one panel but not the other, desyncing every subsequent row between the two panels
-    // (#333). Truncating instead guarantees one rendered row per logical line in both panels;
-    // the horizontal scroll below keeps the truncated part reachable instead of hiding it
-    // (and the cursor with it) with no indicator.
-    //
-    // `h_off` is derived from the Current panel's primary cursor column and applied to BOTH
-    // panels identically, so a line that runs past the panel's inner width scrolls into view
-    // around the cursor while keeping Current/Target columns aligned.
-    let panel_inner_width = current_area.width.saturating_sub(2) as usize;
-    let primary_cursor_col = cursors
-        .iter()
-        .find(|c| c.is_primary)
-        .map_or(0, |c| c.pos.col());
-    let h_off: u16 = if primary_cursor_col < panel_inner_width {
-        0
-    } else {
-        let raw = primary_cursor_col.saturating_sub(panel_inner_width) + 1;
-        u16::try_from(raw).unwrap_or(u16::MAX)
-    };
-
-    // `v_off` centers the Current panel's primary cursor row in the viewport (rather than
-    // pinning it to the pane's last row), so scrolling past a page boundary moves the cursor
-    // within the pane the way a real editor does instead of gluing it to the bottom edge while
-    // text slides underneath (#339). Applied to BOTH panels so their line indices stay aligned,
-    // mirroring `h_off`. Clamped to `total_lines.saturating_sub(inner_height)` - the cursor row
-    // reported by the simulator can be one past the last line rendered by `current_lines()`
-    // (a trailing `\n` makes `Rope::char_to_line` report a phantom final row that `str::lines()`
-    // drops), so this clamp is required for correctness, not just polish.
-    let panel_inner_height = current_area.height.saturating_sub(2) as usize;
-    let primary_cursor_row = cursors
-        .iter()
-        .find(|c| c.is_primary)
-        .map_or(0, |c| c.pos.row());
-    let max_v_offset = current_lines.len().saturating_sub(panel_inner_height);
-    let v_off_raw = primary_cursor_row
-        .saturating_sub(panel_inner_height / 2)
-        .min(max_v_offset);
-    let v_off: u16 = u16::try_from(v_off_raw).unwrap_or(u16::MAX);
-
-    let current = Paragraph::new(current_lines)
-        .block(
-            Block::default()
-                .title(current_title)
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Cyan)),
-        )
-        .scroll((v_off, h_off));
-    frame.render_widget(current, current_area);
+    render_panel(
+        frame,
+        current_area,
+        Block::default()
+            .title(current_title)
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(Color::Cyan)),
+        current_lines,
+        (view, cursor),
+        tab_width,
+    );
 
     // Target state with syntax highlighting and multi-cursor
     let target_lines = super::highlight::highlight_code_with_multi_cursor(
@@ -435,15 +483,32 @@ pub(super) fn render_editor_pair<S: PlayableScenario + ?Sized>(
         &target_selections,
         scenario.language(),
     );
-    let target = Paragraph::new(target_lines)
-        .block(
-            Block::default()
-                .title(target_title)
-                .borders(Borders::ALL)
-                .border_style(Style::default().fg(Color::Green)),
-        )
-        .scroll((v_off, h_off));
-    frame.render_widget(target, target_area);
+    let target_block = Block::default()
+        .title(target_title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Green));
+    // Both panels draw the same window, so that their lines and columns stay aligned, unless
+    // the Target panel has a view of its own or that window leaves its cursor out.
+    let target_cell = live.target_cursor_cell();
+    let own_view = live.target_view();
+    let target_window = own_view.as_ref().map_or_else(
+        || {
+            let (rows, cols) = drawn_window(view, cursor, target_block.inner(target_area));
+            let shown = rows.contains(&target_cell.row)
+                && cols.contains(&target_cell.col)
+                && cols.contains(&target_cell.last_col);
+            (view, if shown { cursor } else { target_cell })
+        },
+        |own| (own, target_cell),
+    );
+    render_panel(
+        frame,
+        target_area,
+        target_block,
+        target_lines,
+        target_window,
+        tab_width,
+    );
 
     target_area
 }
@@ -451,6 +516,41 @@ pub(super) fn render_editor_pair<S: PlayableScenario + ?Sized>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ==================== visible_cells and panel_lines ====================
+
+    fn cells(line: &str, skip: usize) -> String {
+        visible_cells(Line::from(line.to_string()), TabWidth::FOUR, skip).to_string()
+    }
+
+    #[test]
+    fn visible_cells_expands_tabs_to_their_stop() {
+        assert_eq!(cells("\tab\tc", 0), "    ab  c");
+        assert_eq!(cells("\tab", 2), "  ab");
+    }
+
+    #[test]
+    fn visible_cells_blanks_a_wide_character_cut_by_the_edge() {
+        assert_eq!(cells("\u{4e2d}\u{4e2d}a", 1), " \u{4e2d}a");
+        assert_eq!(cells("\u{4e2d}a", 2), "a");
+        assert_eq!(cells("ab", 5), "");
+    }
+
+    #[test]
+    fn panel_lines_adds_the_empty_last_line_only_under_a_cursor() {
+        let at = |row| {
+            [CursorInfo {
+                pos: Pos::new(row, 0),
+                is_primary: true,
+            }]
+        };
+        let lines = |content, row| panel_lines(content, &at(row)).collect::<Vec<_>>();
+
+        assert_eq!(lines("a\n", 1), ["a", ""]);
+        assert_eq!(lines("a\n", 0), ["a"]);
+        assert_eq!(lines("", 0), [""]);
+        assert_eq!(panel_lines("", &[]).count(), 0);
+    }
 
     // ==================== PreviewHighlight::color tests ====================
 
@@ -734,7 +834,8 @@ mod tests {
     )]
     fn test_render_line_with_multi_selection_single() {
         let selections = vec![SelectionBounds::new(Pos::new(0, 2), Pos::new(0, 5))];
-        let line = render_line_with_multi_selection("hello world", 0, Color::Green, &selections);
+        let line =
+            render_line_with_multi_selection("hello world", 0, Color::Green, &selections, &[]);
         // Should highlight chars at indices 2, 3, 4
         assert!(!line.spans.is_empty());
     }
@@ -749,7 +850,8 @@ mod tests {
             SelectionBounds::new(Pos::new(0, 0), Pos::new(0, 5)),
             SelectionBounds::new(Pos::new(0, 3), Pos::new(0, 8)),
         ];
-        let line = render_line_with_multi_selection("hello world", 0, Color::Green, &selections);
+        let line =
+            render_line_with_multi_selection("hello world", 0, Color::Green, &selections, &[]);
         // Overlapping selections (0-5 and 3-8) should merge to highlight 0-8
         // Check that we have spans with proper styling
         assert!(!line.spans.is_empty());
@@ -765,15 +867,15 @@ mod tests {
         let selections = vec![SelectionBounds::new(Pos::new(0, 3), Pos::new(2, 5))];
 
         // Line 0: should highlight from col 3 to end
-        let line0 = render_line_with_multi_selection("hello", 0, Color::Green, &selections);
+        let line0 = render_line_with_multi_selection("hello", 0, Color::Green, &selections, &[]);
         assert!(!line0.spans.is_empty());
 
         // Line 1: should highlight entire line (0 to end)
-        let line1 = render_line_with_multi_selection("world", 1, Color::Green, &selections);
+        let line1 = render_line_with_multi_selection("world", 1, Color::Green, &selections, &[]);
         assert!(!line1.spans.is_empty());
 
         // Line 2: should highlight from 0 to col 5
-        let line2 = render_line_with_multi_selection("test", 2, Color::Green, &selections);
+        let line2 = render_line_with_multi_selection("test", 2, Color::Green, &selections, &[]);
         assert!(!line2.spans.is_empty());
     }
 
@@ -785,7 +887,7 @@ mod tests {
     fn test_render_line_with_multi_selection_no_selection_on_line() {
         let selections = vec![SelectionBounds::new(Pos::new(2, 0), Pos::new(3, 5))];
         // Line 0 is not in the selection range (2-3)
-        let line = render_line_with_multi_selection("hello", 0, Color::Green, &selections);
+        let line = render_line_with_multi_selection("hello", 0, Color::Green, &selections, &[]);
         // Should render with normal styling (no selection highlight)
         assert!(!line.spans.is_empty());
         // All spans should have green foreground (no selection background)
@@ -855,7 +957,7 @@ mod tests {
     #[test]
     fn a_selection_of_part_of_a_cluster_styles_the_whole_cluster() {
         let selections = [SelectionBounds::new(Pos::new(0, 1), Pos::new(0, 2))];
-        let line = render_line_with_multi_selection("e\u{301}x", 0, Color::Red, &selections);
+        let line = render_line_with_multi_selection("e\u{301}x", 0, Color::Red, &selections, &[]);
         assert_eq!(
             drawn(&line),
             [
@@ -965,13 +1067,33 @@ mod tests {
         );
     }
 
+    /// Draw the pair as the app does: the view sized to the panel first.
+    fn draw_fitted(
+        mut session: crate::game::GameSession,
+        width: u16,
+        height: u16,
+    ) -> ratatui::buffer::Buffer {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        if let Some(panel) = crate::ui::layout::editor_panel_size(Rect::new(0, 0, width, height)) {
+            session.fit_view(panel);
+        }
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                render_editor_pair(frame, area, &session, " Current ", " Target ", None);
+            })
+            .unwrap();
+        terminal.backend().buffer().clone()
+    }
+
     // ==================== render_editor_pair cursor-past-EOL wrap desync regression (#333) ====================
 
     #[test]
     fn test_render_editor_pair_cursor_past_eol_at_panel_width_does_not_desync_rows() {
         use crate::game::{GameSession, SessionAfterAction};
         use crate::testing::ScenarioBuilder;
-        use ratatui::{Terminal, backend::TestBackend};
 
         // Even area width so half_width divides exactly; inner content width per panel is
         // half_width - 2 (borders). Craft the first line to exactly fill that inner width so
@@ -981,7 +1103,10 @@ mod tests {
         let area_width = 42u16;
         let inner_width = (area_width / 2 - 2) as usize;
         let first_line = "x".repeat(inner_width);
-        let content = format!("{first_line}\nsecond\n");
+        // The past-EOL cursor keeps the 5-column margin, which scrolls 6 columns here; the
+        // second line is padded so that its marker survives the shared scroll.
+        let second_line = format!("{}second", "-".repeat(6));
+        let content = format!("{first_line}\n{second_line}\n");
 
         let scenario = ScenarioBuilder::new()
             .id("panel_wrap_desync_test")
@@ -997,15 +1122,7 @@ mod tests {
         };
         assert_eq!(session.all_cursors(), vec![Pos::new(0, inner_width)]);
 
-        let backend = TestBackend::new(area_width, 10);
-        let mut terminal = Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| {
-                let area = frame.area();
-                render_editor_pair(frame, area, &session, " Current ", " Target ", None);
-            })
-            .unwrap();
-        let buffer = terminal.backend().buffer().clone();
+        let buffer = draw_fitted(session, area_width, 10);
 
         // Row 0 is the top border, row 1 is the first content line; "second" must land on
         // row 2 in BOTH panels. Before the fix, Current's soft-wrapped first line pushed
@@ -1019,17 +1136,11 @@ mod tests {
             })
         };
 
-        // At this exact-fit boundary the cursor sits one column past the visible window
-        // (see the S1 horizontal-scroll fix below), so h_off == 1 here. The shared scroll
-        // shifts every row uniformly, including "second", which loses its leading "s".
-        let h_off = inner_width.saturating_sub(inner_width) + 1;
-        let expected_second = &"second"[h_off.min("second".len())..];
-
         let half_width = area_width / 2;
-        let current_second_row = row_containing(0, half_width, expected_second)
-            .unwrap_or_else(|| panic!("{expected_second:?} not found in Current panel"));
-        let target_second_row = row_containing(half_width, area_width, expected_second)
-            .unwrap_or_else(|| panic!("{expected_second:?} not found in Target panel"));
+        let current_second_row =
+            row_containing(0, half_width, "second").expect("\"second\" not found in Current panel");
+        let target_second_row = row_containing(half_width, area_width, "second")
+            .expect("\"second\" not found in Target panel");
 
         assert_eq!(
             current_second_row, 2,
@@ -1048,7 +1159,6 @@ mod tests {
     fn test_render_editor_pair_long_line_scrolls_to_keep_cursor_visible() {
         use crate::game::{GameSession, SessionAfterAction};
         use crate::testing::ScenarioBuilder;
-        use ratatui::{Terminal, backend::TestBackend};
 
         // First line is longer than the panel's inner width, so without horizontal scroll
         // the truncated tail (including a past-EOL cursor placed there) would be invisible.
@@ -1064,6 +1174,8 @@ mod tests {
             .id("panel_long_line_scroll_test")
             .setup_content(content.clone())
             .target_content(content)
+            // Inside the scrolled view, so that both panels draw one window.
+            .target_cursor(0, inner_width)
             .build();
         let session = GameSession::new(scenario).unwrap();
 
@@ -1075,21 +1187,13 @@ mod tests {
         let cursor_col = inner_width + 8;
         assert_eq!(session.all_cursors(), vec![Pos::new(0, cursor_col)]);
 
-        let backend = TestBackend::new(area_width, 10);
-        let mut terminal = Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| {
-                let area = frame.area();
-                render_editor_pair(frame, area, &session, " Current ", " Target ", None);
-            })
-            .unwrap();
-        let buffer = terminal.backend().buffer().clone();
+        let buffer = draw_fitted(session, area_width, 10);
 
         // Rows must still stay in sync between the two panels even though the first line
         // overruns the panel width - no wrap means row count is unaffected by scrolling.
         // The shared h_off shifts the second line too, so search for its visible remainder
         // rather than the full marker text.
-        let h_off = cursor_col - inner_width + 1;
+        let h_off = cursor_col - (inner_width - 1 - 5);
         // Clip to the visible window: content past `inner_width` columns from `h_off` is
         // truncated (no wrap), so searching for more than that would never be found.
         let visible_end = (h_off + inner_width).min(second_line.len());
@@ -1118,11 +1222,10 @@ mod tests {
              {current_second_row}, target row {target_second_row}"
         );
 
-        // The past-EOL cursor block must actually be rendered on screen: with h_off =
-        // cursor_col - inner_width + 1, its local column inside the panel is
-        // cursor_col - h_off = inner_width - 1, the last visible column.
+        // The past-EOL cursor block must actually be rendered on screen, 5 columns short of
+        // the right edge.
         let local_col = cursor_col - h_off;
-        assert_eq!(local_col, inner_width - 1);
+        assert_eq!(local_col, inner_width - 6);
         let cursor_x = 1 + u16::try_from(local_col).expect("column fits in u16"); // +1 for the left border
         let cursor_y = 1u16; // row 0 is the top border, row 1 is the first content line
         assert_eq!(
@@ -1131,6 +1234,177 @@ mod tests {
             "past-EOL cursor block not visible at expected column {cursor_x} - \
              horizontal scroll did not bring it into view"
         );
+    }
+
+    /// The cell of the Current panel drawn as the primary cursor.
+    fn current_cursor_cell(buffer: &ratatui::buffer::Buffer) -> Option<&str> {
+        (0..buffer.area.height)
+            .flat_map(|y| (0..buffer.area.width / 2).map(move |x| (x, y)))
+            .find(|&cell| buffer[cell].bg == Color::White)
+            .map(|cell| buffer[cell].symbol())
+    }
+
+    #[test]
+    fn test_render_editor_pair_shows_the_cursor_in_the_middle_of_a_wide_line() {
+        use crate::game::{GameSession, SessionAfterAction};
+        use crate::testing::ScenarioBuilder;
+
+        // Motions that leave a point cursor and motions that leave a selection, both ways.
+        let wide = "\u{4e2d}".repeat(50);
+        for (keys, expected) in [
+            ("50l", "Z"),
+            ("fZ", "Z"),
+            ("tZ", "\u{4e2d}"),
+            ("vfZ", "Z"),
+            ("glFZ", "Z"),
+        ] {
+            for prefix in ["", "a"] {
+                let content = format!("{prefix}{wide}Z{wide}");
+                let scenario = ScenarioBuilder::new()
+                    .id("panel_wide_line_cursor_test")
+                    .setup_content(content)
+                    .target_content("never reached")
+                    .build();
+                let mut session = GameSession::new(scenario).unwrap();
+                let steps: &[&str] = match (keys, prefix) {
+                    ("50l", "a") => &["51l"],
+                    ("vfZ", _) => &["v", "fZ"],
+                    ("glFZ", _) => &["gl", "FZ"],
+                    _ => &[keys],
+                };
+                for step in steps {
+                    session = match session.record_action(*step).unwrap() {
+                        SessionAfterAction::StillActive(session) => session,
+                        SessionAfterAction::Completed(_) => panic!("{keys} completed"),
+                    };
+                }
+
+                let buffer = draw_fitted(session, 80, 10);
+
+                assert_eq!(
+                    current_cursor_cell(&buffer),
+                    Some(expected),
+                    "{prefix:?} {keys}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_render_editor_pair_shows_the_cursor_of_an_emptied_document() {
+        use crate::game::{GameSession, SessionAfterAction};
+        use crate::testing::ScenarioBuilder;
+
+        let scenario = ScenarioBuilder::new()
+            .id("panel_empty_document_cursor_test")
+            .setup_content("abc")
+            .target_content("never reached")
+            .build();
+        let mut session = GameSession::new(scenario).unwrap();
+        for keys in ["%", "d"] {
+            session = match session.record_action(keys).unwrap() {
+                SessionAfterAction::StillActive(session) => session,
+                SessionAfterAction::Completed(_) => panic!("{keys} completed"),
+            };
+        }
+        assert_eq!(session.current_content(), "");
+
+        let buffer = draw_fitted(session, 80, 10);
+
+        assert_eq!(current_cursor_cell(&buffer), Some("\u{2588}"));
+    }
+
+    /// The Target panel row holding the primary cursor, and the panel's whole text.
+    fn target_panel(buffer: &ratatui::buffer::Buffer) -> (Option<String>, String) {
+        let columns = buffer.area.width / 2..buffer.area.width;
+        let text = |y| {
+            columns
+                .clone()
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        };
+        let cursor_row = (0..buffer.area.height)
+            .find(|&y| columns.clone().any(|x| buffer[(x, y)].bg == Color::White))
+            .map(text);
+        (
+            cursor_row,
+            (0..buffer.area.height)
+                .map(text)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    }
+
+    #[test]
+    fn test_render_editor_pair_target_window_follows_a_target_cursor_outside_the_view() {
+        use crate::game::GameSession;
+        use crate::testing::ScenarioBuilder;
+
+        let tall = (0..30)
+            .map(|i| format!("line{i:02}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let wide = format!("start{}mark", "-".repeat(150));
+        let draw = |content: &str, target: (usize, usize)| {
+            let mut scenario = ScenarioBuilder::new()
+                .id("panel_target_window_test")
+                .setup_content(content)
+                .target_content(content)
+                .target_cursor(target.0, target.1)
+                .build();
+            scenario.metadata.view.rows = std::num::NonZeroU16::new(24);
+            draw_fitted(GameSession::new(scenario).unwrap(), 80, 40)
+        };
+
+        // Below the pinned 24 rows of a taller panel.
+        let (cursor_row, _) = target_panel(&draw(&tall, (29, 0)));
+        assert!(cursor_row.is_some_and(|row| row.contains("line29")));
+
+        // Past the right edge.
+        let (cursor_row, _) = target_panel(&draw(&wide, (0, 155)));
+        assert!(cursor_row.is_some_and(|row| row.contains("mark")));
+
+        // Inside the view, in its bottom margin: both panels keep one window.
+        let (cursor_row, text) = target_panel(&draw(&tall, (22, 0)));
+        assert!(cursor_row.is_some_and(|row| row.contains("line22")));
+        assert!(text.contains("line00") && !text.contains("line24"));
+    }
+
+    #[test]
+    fn test_render_editor_pair_target_window_holds_a_target_cursor_the_shared_one_leaves_out() {
+        use crate::game::GameSession;
+        use crate::testing::ScenarioBuilder;
+
+        let tall = (0..30)
+            .map(|i| format!("line{i:02}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let long = format!("start{}mark", "-".repeat(150));
+        let wide = "\u{4e2d}".repeat(40);
+        // 7 rows and 37 columns, as on the Task screen at 80x24.
+        let draw = |content: &str, target: (usize, usize), rows, cols| {
+            let mut scenario = ScenarioBuilder::new()
+                .id("panel_target_drawn_window_test")
+                .setup_content(content)
+                .target_content(content)
+                .target_cursor(target.0, target.1)
+                .build();
+            scenario.metadata.view.rows = std::num::NonZeroU16::new(rows);
+            scenario.metadata.view.cols = std::num::NonZeroU16::new(cols);
+            draw_fitted(GameSession::new(scenario).unwrap(), 78, 9)
+        };
+
+        // Inside the 24 rows of the view, below the 7 the Current cursor selects.
+        let (cursor_row, _) = target_panel(&draw(&tall, (15, 0), 24, 37));
+        assert!(cursor_row.is_some_and(|row| row.contains("line15")));
+
+        // Inside the 200 columns of the view, right of the 37 drawn.
+        let (cursor_row, _) = target_panel(&draw(&long, (0, 155), 24, 200));
+        assert!(cursor_row.is_some_and(|row| row.contains("mark")));
+
+        // A wide character whose second cell is past the last drawn column.
+        let (cursor_row, _) = target_panel(&draw(&wide, (0, 18), 24, 37));
+        assert!(cursor_row.is_some());
     }
 
     // ==================== render_editor_pair vertical follow-cursor scroll (#339) ====================
@@ -1166,7 +1440,6 @@ mod tests {
         area_height: u16,
     ) -> ratatui::buffer::Buffer {
         use crate::testing::ScenarioBuilder;
-        use ratatui::{Terminal, backend::TestBackend};
 
         let content = lines
             .iter()
@@ -1178,18 +1451,12 @@ mod tests {
             .setup_content(content.clone())
             .setup_cursor(cursor.row(), cursor.col())
             .target_content(content)
+            // Inside the view, so that both panels draw one window.
+            .target_cursor(cursor.row(), cursor.col() + 1)
             .build();
         let session = crate::game::GameSession::new(scenario).unwrap();
 
-        let backend = TestBackend::new(area_width, area_height);
-        let mut terminal = Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| {
-                let area = frame.area();
-                render_editor_pair(frame, area, &session, " Current ", " Target ", None);
-            })
-            .unwrap();
-        terminal.backend().buffer().clone()
+        draw_fitted(session, area_width, area_height)
     }
 
     #[test]
@@ -1203,62 +1470,47 @@ mod tests {
 
     #[test]
     fn test_render_editor_pair_tall_document_scrolls_down_to_follow_cursor() {
-        // area_height 12 -> panel_inner_height 10, half-height 5. Cursor at row 25 of 30 is
-        // far past the first screen, and clamped against the document's last page: v_off =
-        // min(25 - 5, 30 - 10) = 20, so line20 must be the exact top visible line (line19
-        // just above it must have scrolled out) with the cursor's line25 visible below it.
+        // 10 inner rows keep 5 lines below the cursor: row 25 puts line21 at the top.
         let area_width = 60u16;
         let area_height = 12u16;
         let buffer = render_tall_document_buffer(30, 25, area_width, area_height);
         let half_width = area_width / 2;
 
         assert!(
-            !line_visible(&buffer, 0, half_width, "line19"),
-            "line19 must have scrolled out of view"
+            !line_visible(&buffer, 0, half_width, "line20"),
+            "line20 must have scrolled out of view"
         );
         assert!(
-            line_visible(&buffer, 0, half_width, "line20"),
-            "line20 must be the exact top visible line (v_off == 20)"
+            line_visible(&buffer, 0, half_width, "line21"),
+            "line21 must be the top visible line"
         );
         assert!(
             line_visible(&buffer, 0, half_width, "line25"),
             "cursor's line (line25) must be visible after scrolling"
         );
         assert!(
-            line_visible(&buffer, half_width, area_width, "line20"),
+            line_visible(&buffer, half_width, area_width, "line21"),
             "Target panel must scroll in sync with Current"
         );
     }
 
     #[test]
-    fn test_render_editor_pair_cursor_at_last_line_does_not_overscroll() {
-        // area_height 12 -> panel_inner_height 10, half-height 5. Cursor on the last line
-        // (row 14 of 15) must not push the offset past the document's end: v_off =
-        // min(14 - 5, 15 - 10) = 5, so line5 is the exact top visible line (line4 just above
-        // it must have scrolled out) and the last line lands within the pane.
+    fn test_render_editor_pair_cursor_at_last_line_leaves_blank_rows_below() {
+        // As in hx, the view is not clamped to the document: the margin above row 14 is 4
+        // lines, so line10 is at the top and the rows after line14 stay blank.
         let area_width = 60u16;
         let area_height = 12u16;
         let buffer = render_tall_document_buffer(15, 14, area_width, area_height);
         let half_width = area_width / 2;
 
-        assert!(
-            line_visible(&buffer, 0, half_width, "line14"),
-            "last line must be visible when the cursor sits on it"
-        );
-        assert!(
-            line_visible(&buffer, 0, half_width, "line5"),
-            "line5 must be the exact top visible line (v_off == 5)"
-        );
-        assert!(
-            !line_visible(&buffer, 0, half_width, "line4"),
-            "scroll must not run past the point needed to reveal the last line"
-        );
+        assert!(line_visible(&buffer, 0, half_width, "line14"));
+        assert!(line_visible(&buffer, 0, half_width, "line10"));
+        assert!(!line_visible(&buffer, 0, half_width, "line9"));
     }
 
     #[test]
     fn test_render_editor_pair_cursor_within_first_screen_has_no_offset() {
-        // Cursor sits within the first visible screen (row 3 <= inner_height/2 == 5), so no
-        // vertical scroll should occur and line0 must remain visible at the top.
+        // Row 3 keeps the margins without scrolling, so line0 must remain at the top.
         let buffer = render_tall_document_buffer(30, 3, 60, 12);
         let half_width = 60 / 2;
         assert!(line_visible(&buffer, 0, half_width, "line0"));
@@ -1267,25 +1519,21 @@ mod tests {
 
     #[test]
     fn test_render_editor_pair_vertical_scroll_boundary_stays_at_zero() {
-        // inner_height 10, half-height 5: row == half-height is the last row that must NOT
-        // trigger any scroll (v_off = row.saturating_sub(5) == 0).
-        let buffer = render_tall_document_buffer(30, 5, 60, 12);
+        // 10 inner rows, 5 kept below the cursor: row 4 is the last that does not scroll.
+        let buffer = render_tall_document_buffer(30, 4, 60, 12);
         let half_width = 60 / 2;
         assert!(line_visible(&buffer, 0, half_width, "line0"));
     }
 
     #[test]
     fn test_render_editor_pair_vertical_scroll_boundary_flips_to_one() {
-        // inner_height 10, half-height 5: row == half-height + 1 is the first row that must
-        // trigger a one-line scroll (v_off = row.saturating_sub(5) == 1), so the visible
-        // window is exactly rows [1, 10] - line0 scrolled out, line11 not yet in view. "line10"
-        // (not "line1") pins the top edge unambiguously: "line1" is also a substring of
-        // "line10"/"line11", so it wouldn't distinguish v_off == 1 from v_off == 2.
-        let buffer = render_tall_document_buffer(30, 6, 60, 12);
+        // Row 5 is the first that scrolls, by one line: rows [1, 10]. "line10" (not "line1",
+        // a substring of it) pins the top edge.
+        let buffer = render_tall_document_buffer(30, 5, 60, 12);
         let half_width = 60 / 2;
         assert!(
             !line_visible(&buffer, 0, half_width, "line0"),
-            "line0 must have scrolled out of view at the v_off == 1 boundary"
+            "line0 must have scrolled out of view"
         );
         assert!(
             line_visible(&buffer, 0, half_width, "line10"),

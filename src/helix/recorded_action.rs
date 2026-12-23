@@ -1,7 +1,7 @@
 //! A simulator action kept typed
 //!
-//! The macro recorder stores these and a session records them, so nothing that
-//! was parsed once is rendered and parsed again.
+//! A session records these, so nothing that was parsed once is rendered and
+//! parsed again.
 
 use std::borrow::Cow;
 

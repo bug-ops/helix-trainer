@@ -11,17 +11,19 @@
 use std::fmt;
 use std::num::NonZeroUsize;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::KeyEvent;
 
 use super::error::{SimulatorError, bound};
 use super::register::Register;
 use super::registry::{normal_registry, parse_counted_command, parse_register_command};
 use super::simulator::InsertEntryCommand;
 use super::simulator::command_line::CommandLine;
+use super::typed_keys::{char_key, command_keys};
 use crate::grammar::commands::{
-    CMD_ESCAPE, CMD_GOTO_LINE, CMD_KEEP_MATCHING, CMD_REMOVE_MATCHING, CMD_REPEAT,
-    CMD_REPLAY_MACRO, CMD_SEARCH_BACKWARD, CMD_SEARCH_FORWARD, CMD_SELECT_REGEX,
-    CMD_SELECT_REGISTER, CMD_SPLIT_SELECTION, CMD_TOGGLE_MACRO_RECORDING,
+    CMD_CHANGE, CMD_ESCAPE, CMD_GOTO_FIRST_NONBLANK, CMD_GOTO_FIRST_NONWHITESPACE, CMD_GOTO_LINE,
+    CMD_KEEP_MATCHING, CMD_REMOVE_MATCHING, CMD_REPEAT, CMD_REPLACE, CMD_REPLAY_MACRO,
+    CMD_SEARCH_BACKWARD, CMD_SEARCH_FORWARD, CMD_SELECT_REGEX, CMD_SELECT_REGISTER,
+    CMD_SPLIT_SELECTION, CMD_TOGGLE_MACRO_RECORDING,
 };
 use crate::grammar::find::FindMotion;
 use crate::ids::{CommandId, IdError, NormalizedCommand};
@@ -459,6 +461,12 @@ impl NormalCommand {
     }
 
     fn parse_uncounted(cmd: &str) -> Result<Self, SimulatorError> {
+        // `^` is the trainer's own spelling of `gs`, and only `gs` can be typed.
+        let cmd = if cmd == CMD_GOTO_FIRST_NONBLANK {
+            CMD_GOTO_FIRST_NONWHITESPACE
+        } else {
+            cmd
+        };
         match cmd {
             CMD_REPEAT => return Ok(Self::Repeat { count: None }),
             CMD_ESCAPE => return Ok(Self::Escape),
@@ -528,7 +536,13 @@ impl NormalCommand {
                 pattern: pattern.to_string(),
             });
         }
+        if PromptKind::ALL.iter().any(|kind| kind.command_id() == cmd) {
+            return Err(SimulatorError::PatternRequired);
+        }
+        let awaits_argument = cmd == CMD_REPLACE
+            || matches!(chars.as_slice(), [key] if FindMotion::from_key(*key).is_some());
         RegisteredCommand::lookup(cmd)
+            .filter(|_| !awaits_argument)
             .map(|command| Self::Registered {
                 command,
                 count: None,
@@ -663,108 +677,111 @@ impl NormalCommand {
         NormalizedCommand::from_raw(&self.to_string())
     }
 
-    /// The keys that type this command, for `.` to replay; empty for a
-    /// command `.` does not replay (counted commands, prompts, command lines).
+    /// The keys that type this command: what a macro records for it.
+    ///
+    /// Typing them into an [`InputStateMachine`](crate::helix::keys::InputStateMachine)
+    /// runs the same command.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::helix::keys::macro_text;
+    /// use helix_trainer::helix::normal_command::NormalCommand;
+    ///
+    /// let keys = NormalCommand::parse("\"a3p")?.keys();
+    /// assert_eq!(macro_text::encode(&keys), "\"a3p");
+    /// # Ok::<(), helix_trainer::helix::error::SimulatorError>(())
+    /// ```
     #[must_use]
     pub fn keys(&self) -> Vec<KeyEvent> {
-        let plain = |ch: char| KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE);
-        let typed = |text: &str| text.chars().map(plain).collect::<Vec<_>>();
+        let mut keys = Vec::new();
         match self {
-            Self::Registered {
-                command,
-                count: None,
-            } => registered_keys(command.key()),
-            Self::InsertEntry(entry) => insert_entry_keys(*entry),
-            Self::Repeat { count: None } => typed(CMD_REPEAT),
-            Self::Macro(
-                op @ (MacroOp::ToggleRecording { .. } | MacroOp::Replay { count: None, .. }),
-            ) => {
-                if op.register() == Register::MACRO {
-                    typed(op.key())
-                } else {
-                    let prefix = [plain('"'), plain(op.register().name())];
-                    prefix.into_iter().chain(typed(op.key())).collect()
+            Self::Registered { command, count } => {
+                push_count(&mut keys, *count);
+                keys.extend(command_keys(command.key()));
+            }
+            Self::InsertEntry(entry) => push_insert_entry(&mut keys, *entry),
+            Self::Repeat { count } => {
+                push_count(&mut keys, *count);
+                keys.extend(command_keys(CMD_REPEAT));
+            }
+            Self::Macro(op) => {
+                push_register(&mut keys, op.register(), Register::MACRO);
+                if let MacroOp::Replay { count, .. } = op {
+                    push_count(&mut keys, *count);
                 }
+                keys.extend(command_keys(op.key()));
             }
-            Self::Escape => vec![KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)],
-            Self::Find {
-                motion,
-                ch,
-                count: None,
-            } => vec![plain(motion.key()), plain(*ch)],
-            Self::GotoLine { count: None } => typed(CMD_GOTO_LINE),
-            Self::Replace(ch) => vec![plain('r'), plain(*ch)],
-            Self::Surround(SurroundOp::Add(ch)) => vec![plain('m'), plain('s'), plain(*ch)],
-            Self::Surround(SurroundOp::Delete { pair, count: None }) => {
-                vec![plain('m'), plain('d'), plain(*pair)]
+            Self::Find { motion, ch, count } => {
+                push_count(&mut keys, *count);
+                keys.extend([char_key(motion.key()), char_key(*ch)]);
             }
-            Self::Surround(SurroundOp::Replace {
-                from,
-                to,
-                count: None,
-            }) => vec![plain('m'), plain('r'), plain(*from), plain(*to)],
+            Self::GotoLine { count } => {
+                push_count(&mut keys, *count);
+                keys.extend(command_keys(CMD_GOTO_LINE));
+            }
+            Self::Replace(ch) => keys.extend([char_key('r'), char_key(*ch)]),
+            Self::Surround(SurroundOp::Add(ch)) => {
+                keys.extend(['m', 's', *ch].map(char_key));
+            }
+            Self::Surround(SurroundOp::Delete { pair, count }) => {
+                push_count(&mut keys, *count);
+                keys.extend(['m', 'd', *pair].map(char_key));
+            }
+            Self::Surround(SurroundOp::Replace { from, to, count }) => {
+                push_count(&mut keys, *count);
+                keys.extend(['m', 'r', *from, *to].map(char_key));
+            }
             Self::TextObject {
                 scope,
                 object,
-                count: None,
-            } => vec![plain('m'), plain(scope.key()), plain(*object)],
-            Self::Register { register, op } if op.count().is_none() => {
-                vec![plain('"'), plain(register.name()), plain(op.key())]
+                count,
+            } => {
+                push_count(&mut keys, *count);
+                keys.extend(['m', scope.key(), *object].map(char_key));
             }
-            Self::Registered { count: Some(_), .. }
-            | Self::Repeat { count: Some(_) }
-            | Self::Macro(MacroOp::Replay { count: Some(_), .. })
-            | Self::Find { count: Some(_), .. }
-            | Self::GotoLine { count: Some(_) }
-            | Self::Surround(
-                SurroundOp::Delete { count: Some(_), .. }
-                | SurroundOp::Replace { count: Some(_), .. },
-            )
-            | Self::TextObject { count: Some(_), .. }
-            | Self::Register { .. }
-            | Self::Prompt { .. }
-            | Self::CommandLine(_) => Vec::new(),
+            Self::Register { register, op } => {
+                keys.extend(['"', register.name()].map(char_key));
+                push_count(&mut keys, op.count());
+                keys.push(char_key(op.key()));
+            }
+            Self::Prompt { kind, pattern } => {
+                keys.extend(command_keys(kind.command_id()));
+                keys.extend(pattern.chars().map(char_key));
+                keys.push(char_key('\n'));
+            }
+            Self::CommandLine(CommandLine::Goto(line)) => {
+                keys.extend(format!(":goto {line}\n").chars().map(char_key));
+            }
+            Self::Escape => keys.extend(command_keys(CMD_ESCAPE)),
         }
+        keys
     }
 }
 
-/// The keys that type an Insert entry: one key, or `"<reg>c`; the counted and
-/// modified forms are not replayed.
-fn insert_entry_keys(entry: InsertEntryCommand) -> Vec<KeyEvent> {
-    let plain = |ch: char| KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE);
-    match entry {
-        InsertEntryCommand::Insert => vec![plain('i')],
-        InsertEntryCommand::Append => vec![plain('a')],
-        InsertEntryCommand::InsertLineStart => vec![plain('I')],
-        InsertEntryCommand::AppendLineEnd => vec![plain('A')],
-        InsertEntryCommand::OpenBelow { count } if count == NonZeroUsize::MIN => vec![plain('o')],
-        InsertEntryCommand::OpenAbove { count } if count == NonZeroUsize::MIN => vec![plain('O')],
-        InsertEntryCommand::Change {
-            register: Register::Unnamed,
-            count,
-        } if count == NonZeroUsize::MIN => vec![plain('c')],
-        InsertEntryCommand::Change { register, count } if count == NonZeroUsize::MIN => {
-            vec![plain('"'), plain(register.name()), plain('c')]
-        }
-        InsertEntryCommand::OpenBelow { .. }
-        | InsertEntryCommand::OpenAbove { .. }
-        | InsertEntryCommand::Change { .. }
-        | InsertEntryCommand::ChangeNoYank { .. } => Vec::new(),
+fn push_count(keys: &mut Vec<KeyEvent>, count: Option<NonZeroUsize>) {
+    if let Some(count) = count {
+        keys.extend(count.to_string().chars().map(char_key));
     }
 }
 
-/// The keys that type a registered command: `gg`, `Alt-;`, `mm`, or a single
-/// character; the other multi-key and modified commands are not replayed.
-fn registered_keys(key: &str) -> Vec<KeyEvent> {
-    let plain = |ch: char| KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE);
-    if key == crate::grammar::commands::CMD_FLIP_SELECTIONS {
-        return vec![KeyEvent::new(KeyCode::Char(';'), KeyModifiers::ALT)];
+/// `"<reg>`, unless `register` is the one the bare command already uses.
+fn push_register(keys: &mut Vec<KeyEvent>, register: Register, bare: Register) {
+    if register != bare {
+        keys.extend(['"', register.name()].map(char_key));
     }
-    let chars: Vec<char> = key.chars().collect();
-    match chars.as_slice() {
-        [first, second] if matches!(first, 'g' | 'm') => vec![plain(*first), plain(*second)],
-        [ch] => vec![plain(*ch)],
-        _ => Vec::new(),
+}
+
+/// `[count]key`, a change into a named register as `"<reg>[count]c`.
+fn push_insert_entry(keys: &mut Vec<KeyEvent>, entry: InsertEntryCommand) {
+    let count = entry.count().filter(|&count| count != NonZeroUsize::MIN);
+    if let InsertEntryCommand::Change { register, .. } = entry {
+        push_register(keys, register, Register::Unnamed);
+        push_count(keys, count);
+        keys.extend(command_keys(CMD_CHANGE));
+    } else {
+        push_count(keys, count);
+        keys.extend(command_keys(&entry.uncounted().command()));
     }
 }
 
@@ -837,6 +854,7 @@ fn write_count(f: &mut fmt::Formatter<'_>, count: Option<NonZeroUsize>) -> fmt::
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::helix::keys::{HandlerResult, InputStateMachine, macro_text};
     use proptest::prelude::*;
     use std::assert_matches;
 
@@ -911,44 +929,95 @@ mod tests {
         assert!(NormalCommand::parse("s").is_err());
     }
 
+    /// The command a fresh machine runs for `keys`, at the last key and no earlier.
+    fn retype(keys: &[KeyEvent]) -> Option<NormalCommand> {
+        let mut machine = InputStateMachine::new();
+        let (&last, prefix) = keys.split_last()?;
+        for &key in prefix {
+            if !matches!(machine.process_key(key), HandlerResult::Transition(_)) {
+                return None;
+            }
+        }
+        match machine.process_key(last) {
+            HandlerResult::Execute(command) => Some(command),
+            _ => None,
+        }
+    }
+
     #[test]
-    fn keys_match_the_keystrokes_dot_replays() {
-        let codes = |command: &NormalCommand| -> Vec<KeyCode> {
-            command.keys().iter().map(|key| key.code).collect()
-        };
-        assert_eq!(
-            codes(&NormalCommand::parse("gg").unwrap()),
-            [KeyCode::Char('g'), KeyCode::Char('g')]
-        );
-        assert_eq!(
-            codes(&NormalCommand::parse("\"ay").unwrap()),
-            [KeyCode::Char('"'), KeyCode::Char('a'), KeyCode::Char('y')]
-        );
-        assert_eq!(
-            codes(&NormalCommand::parse("mr\u{e9}\u{1f600}").unwrap()),
-            [
-                KeyCode::Char('m'),
-                KeyCode::Char('r'),
-                KeyCode::Char('\u{e9}'),
-                KeyCode::Char('\u{1f600}')
-            ]
-        );
-        assert_eq!(
-            codes(&NormalCommand::parse("Escape").unwrap()),
-            [KeyCode::Esc]
-        );
-        let flip = NormalCommand::parse("Alt-;").unwrap().keys();
-        assert_eq!(flip.len(), 1);
-        assert_eq!(flip[0].modifiers, KeyModifiers::ALT);
-        for not_replayed in ["3h", "3fa", ":goto 3", "s foo", "2o", "Alt-d"] {
-            assert!(
-                NormalCommand::parse(not_replayed)
-                    .unwrap()
-                    .keys()
-                    .is_empty(),
-                "{not_replayed}"
+    fn keys_spell_counts_registers_and_prompts() {
+        for (command, spelled) in [
+            ("3gg", "3gg"),
+            ("Alt-;", "<A-;>"),
+            ("2\"ac", "\"a2c"),
+            ("3Alt-c", "3<A-c>"),
+            ("\"a3q", "\"a3q"),
+            ("s a b", "sa<space>b<ret>"),
+            ("Alt-K x", "<A-K>x<ret>"),
+            (":goto 3", ":goto<space>3<ret>"),
+            ("r\t", "r<tab>"),
+            ("Ctrl-r", "<C-r>"),
+        ] {
+            let keys = NormalCommand::parse(command).unwrap().keys();
+            assert_eq!(macro_text::encode(&keys), spelled, "{command:?}");
+        }
+    }
+
+    #[test]
+    fn typing_the_keys_of_every_registry_command_runs_it() {
+        for meta in normal_registry().all_commands() {
+            if let Ok(command @ NormalCommand::Registered { .. }) = NormalCommand::parse(meta.key())
+            {
+                assert_eq!(retype(&command.keys()), Some(command), "{:?}", meta.key());
+            }
+        }
+    }
+
+    /// Commands a player can type: only a find or `r` takes `Enter` and `Tab` as its
+    /// argument, a text object is no letter or digit but `w`, `W`, `p` and `m`, and
+    /// bare `G` is bound to nothing.
+    fn is_typeable(command: &NormalCommand) -> bool {
+        let printable = |chars: &[char]| !chars.iter().any(|c| c.is_control());
+        match command {
+            NormalCommand::Register { register, .. } => printable(&[register.name()]),
+            NormalCommand::Macro(op) => printable(&[op.register().name()]),
+            NormalCommand::InsertEntry(InsertEntryCommand::Change { register, .. }) => {
+                printable(&[register.name()])
+            }
+            NormalCommand::Surround(SurroundOp::Add(ch)) => printable(&[*ch]),
+            NormalCommand::Surround(SurroundOp::Delete { pair, .. }) => printable(&[*pair]),
+            NormalCommand::Surround(SurroundOp::Replace { from, to, .. }) => {
+                printable(&[*from, *to])
+            }
+            NormalCommand::TextObject { object, .. } => {
+                matches!(object, 'w' | 'W' | 'p' | 'm')
+                    || (printable(&[*object]) && !object.is_ascii_alphanumeric())
+            }
+            NormalCommand::Prompt { pattern, .. } => {
+                printable(&pattern.chars().collect::<Vec<_>>())
+            }
+            NormalCommand::GotoLine { count } => count.is_some(),
+            _ => true,
+        }
+    }
+
+    #[test]
+    fn a_key_that_waits_for_more_input_is_not_a_command() {
+        for key in ["f", "F", "t", "T", "r"] {
+            assert_matches!(
+                NormalCommand::parse(key),
+                Err(SimulatorError::UnknownCommand { .. }),
+                "{key}"
             );
         }
+        for key in ["/", "?", "K", "Alt-K"] {
+            assert_matches!(
+                NormalCommand::parse(key),
+                Err(SimulatorError::PatternRequired),
+                "{key}"
+            );
+        }
+        assert_eq!(NormalCommand::parse("^"), NormalCommand::parse("gs"));
     }
 
     #[test]
@@ -984,6 +1053,7 @@ mod tests {
             Just('\u{1f600}'),
             Just(' '),
             Just('\n'),
+            Just('\t'),
         ]
     }
 
@@ -1233,21 +1303,11 @@ mod tests {
     }
 
     proptest! {
-        /// Every replayed key is a plain character, so a command that `.`
-        /// replays types its own canonical spelling.
         #[test]
-        fn plain_keys_spell_the_display_text(command in replayable_forms()) {
-            let keys = command.keys();
-            let plain: Option<String> = keys
-                .iter()
-                .map(|key| match (key.code, key.modifiers) {
-                    (KeyCode::Char(ch), KeyModifiers::NONE) => Some(ch),
-                    _ => None,
-                })
-                .collect();
-            if let Some(typed) = plain.filter(|typed| !typed.is_empty()) {
-                prop_assert_eq!(typed, command.to_string());
-            }
+        fn typing_the_keys_runs_the_same_command(
+            command in replayable_forms().prop_filter("typeable", is_typeable)
+        ) {
+            prop_assert_eq!(retype(&command.keys()), Some(command.clone()), "{}", command);
         }
 
         /// Canonical spellings only (`:g 3` or `3gg` are not canonical): the

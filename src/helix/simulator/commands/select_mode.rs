@@ -5,18 +5,15 @@ use super::execute_normal_mode_command;
 use super::movement;
 use crate::grammar::commands::{
     CMD_ALIGN_SELECTIONS, CMD_DEDENT, CMD_DELETE_SELECTION, CMD_DELETE_SELECTION_NOYANK,
-    CMD_ESCAPE, CMD_GOTO_FILE_START, CMD_GOTO_FIRST_NONWHITESPACE, CMD_GOTO_LAST_LINE,
-    CMD_GOTO_LINE_END, CMD_GOTO_LINE_START, CMD_INDENT, CMD_MATCH_BRACKETS, CMD_MOVE_DOWN,
-    CMD_MOVE_LEFT, CMD_MOVE_LONG_WORD_BACKWARD, CMD_MOVE_LONG_WORD_END, CMD_MOVE_LONG_WORD_FORWARD,
-    CMD_MOVE_RIGHT, CMD_MOVE_UP, CMD_MOVE_WORD_BACKWARD, CMD_MOVE_WORD_END, CMD_MOVE_WORD_FORWARD,
-    CMD_PASTE_AFTER, CMD_PASTE_BEFORE, CMD_REPLACE_WITH_YANKED, CMD_SWITCH_CASE,
-    CMD_SWITCH_CASE_ALT, CMD_SWITCH_TO_UPPERCASE, CMD_TOGGLE_COMMENTS, CMD_YANK, argument_command,
+    CMD_ESCAPE, CMD_INDENT, CMD_MOVE_DOWN, CMD_MOVE_UP, CMD_PASTE_AFTER, CMD_PASTE_BEFORE,
+    CMD_REPLACE_WITH_YANKED, CMD_SWITCH_CASE, CMD_SWITCH_CASE_ALT, CMD_SWITCH_TO_UPPERCASE,
+    CMD_TOGGLE_COMMENTS, CMD_YANK, argument_command,
 };
 use crate::helix::error::SimulatorError;
 use crate::helix::normal_command::NormalCommand;
 use crate::helix::simulator::{EditorMode, HelixSimulator, NormalMode};
+use helix_core::Range;
 use helix_core::graphemes::prev_grapheme_boundary;
-use helix_core::{Range, Selection, ropey::RopeSlice};
 use std::num::NonZeroUsize;
 
 /// Toggle Select mode (`v` command)
@@ -45,9 +42,9 @@ pub fn toggle<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), Simulato
 
 /// Run a Normal-mode command, applying the Select-mode rules around it
 ///
-/// In Select mode a motion keeps the old anchor and moves only the head, as
-/// the `extend_*` commands of `hx` do (`v l l` covers the characters moved
-/// over). Commands that call `exit_select_mode` in `hx` return to Normal mode.
+/// Motions read `select_mode` themselves and extend instead of moving, as the
+/// `extend_*` commands of `hx` do (`v l l` covers the characters moved over).
+/// Commands that call `exit_select_mode` in `hx` return to Normal mode.
 pub(super) fn execute(
     sim: &mut HelixSimulator<NormalMode>,
     command: &NormalCommand,
@@ -60,15 +57,9 @@ pub(super) fn execute(
         return motion(sim, count.get());
     }
 
-    let base = command.uncounted().to_string();
-    let before = is_extending_motion(&base).then(|| sim.selection.clone());
     let result = execute_normal_mode_command(sim, command);
-    if result.is_ok() {
-        if let Some(before) = before {
-            extend_from(sim, &before);
-        } else if leaves_select_mode(&base) {
-            sim.select_mode = false;
-        }
+    if result.is_ok() && leaves_select_mode(&command.uncounted().to_string()) {
+        sim.select_mode = false;
     }
     result
 }
@@ -94,45 +85,6 @@ pub(super) fn counted_vertical_motion(
         _ => return None,
     };
     Some((motion, *count))
-}
-
-fn extend_from(sim: &mut HelixSimulator<NormalMode>, before: &Selection) {
-    if before.len() != sim.selection.len() {
-        return;
-    }
-    let slice: RopeSlice = sim.doc.slice(..);
-    let ranges = before
-        .ranges()
-        .iter()
-        .zip(sim.selection.ranges())
-        .map(|(old, moved)| old.put_cursor(slice, moved.cursor(slice), true))
-        .collect();
-    sim.selection = Selection::new(ranges, sim.selection.primary_index());
-}
-
-fn is_extending_motion(base: &str) -> bool {
-    matches!(
-        base,
-        CMD_MOVE_LEFT
-            | CMD_MOVE_RIGHT
-            | CMD_MOVE_WORD_FORWARD
-            | CMD_MOVE_WORD_BACKWARD
-            | CMD_MOVE_WORD_END
-            | CMD_MOVE_LONG_WORD_FORWARD
-            | CMD_MOVE_LONG_WORD_BACKWARD
-            | CMD_MOVE_LONG_WORD_END
-            | CMD_GOTO_FILE_START
-            | CMD_GOTO_LAST_LINE
-            | CMD_GOTO_LINE_START
-            | CMD_GOTO_LINE_END
-            | CMD_GOTO_FIRST_NONWHITESPACE
-            | CMD_MATCH_BRACKETS
-    ) || is_find_command(base)
-}
-
-fn is_find_command(base: &str) -> bool {
-    let mut chars = base.chars();
-    matches!(chars.next(), Some('f' | 't' | 'F' | 'T')) && chars.count() == 1
 }
 
 fn leaves_select_mode(base: &str) -> bool {

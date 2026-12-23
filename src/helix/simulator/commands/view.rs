@@ -1,11 +1,20 @@
 //! View commands (z, zt, zb, zm, zj, zk) and the paging keys (Ctrl-b, Ctrl-f,
-//! Ctrl-u, Ctrl-d), which share one scroll of a fixed logical view
+//! Ctrl-u, Ctrl-d), which share one scroll of the view
+//!
+//! The view is sized by whoever draws it and follows the cursor after every key.
 
 use super::movement::{move_vertically_all, vertical_movement};
+use super::selection::visual_position;
 use crate::helix::error::SimulatorError;
-use crate::helix::simulator::{EditorMode, HelixSimulator};
-use helix_core::Range;
+use crate::helix::indent::TabWidth;
+use crate::helix::simulator::snapshot::EditorSnapshot;
+use crate::helix::simulator::view_state::{CursorCell, ViewAlignment, ViewSize, ViewState};
+use crate::helix::simulator::{AnyModeSimulator, EditorMode, HelixSimulator};
+use crate::helix::{EditorDisplay, Pos};
+use helix_core::graphemes::{grapheme_width, next_grapheme_boundary};
 use helix_core::movement::Direction;
+use helix_core::{Range, Rope, Selection};
+use std::borrow::Cow;
 
 /// Whether a scroll takes the cursor along (`hx` `sync_cursor`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,11 +84,108 @@ fn primary_cursor_line<M: EditorMode>(sim: &HelixSimulator<M>) -> usize {
     sim.doc.char_to_line(cursor)
 }
 
+/// The display cell of the primary cursor of `selection` in `doc`
+fn cell_of(doc: &Rope, selection: &Selection, tab_width: TabWidth) -> CursorCell {
+    let text = doc.slice(..);
+    let cursor = selection.primary().cursor(text);
+    let (row, col) = visual_position(text, cursor, tab_width);
+    let under = Cow::from(text.slice(cursor..next_grapheme_boundary(text, cursor)));
+    // Past the end of the document there is no grapheme to measure.
+    let width = if under.is_empty() {
+        1
+    } else {
+        grapheme_width(&under)
+    };
+    CursorCell {
+        row,
+        col,
+        last_col: col + width.saturating_sub(1),
+    }
+}
+
+fn primary_cursor_cell<M: EditorMode>(sim: &HelixSimulator<M>) -> CursorCell {
+    cell_of(&sim.doc, &sim.selection, sim.language.tab_width)
+}
+
+/// Where `hx` draws the cursors of `selection`: on the grapheme under each one,
+/// which for a forward selection is its last and not its `head`; primary first
+fn drawn_cursors(doc: &Rope, selection: &Selection) -> Vec<Pos> {
+    let text = doc.slice(..);
+    let points = selection
+        .clone()
+        .transform(|range| Range::point(range.cursor(text)));
+    let mut cursors = EditorDisplay::new(doc, &points).all_cursor_positions();
+    cursors.swap(0, points.primary_index());
+    cursors
+}
+
+/// [`drawn_cursors`] of the selection a snapshot describes
+pub(crate) fn snapshot_drawn_cursors(snapshot: &EditorSnapshot) -> Vec<Pos> {
+    drawn_cursors(
+        &Rope::from(snapshot.content()),
+        &snapshot.to_helix_selection(),
+    )
+}
+
+/// The display cell of the primary cursor a snapshot describes
+pub(crate) fn snapshot_cursor_cell(snapshot: &EditorSnapshot, tab_width: TabWidth) -> CursorCell {
+    let doc = Rope::from(snapshot.content());
+    cell_of(&doc, &snapshot.to_helix_selection(), tab_width)
+}
+
 /// Move the view, never the cursor, until the cursor is inside the `scrolloff`
 /// margins: what `hx` does after every key
-pub(super) fn ensure_cursor_in_view<M: EditorMode>(sim: &mut HelixSimulator<M>) {
-    let line = primary_cursor_line(sim);
-    sim.view_state.ensure_cursor_in_view(line);
+pub(in crate::helix::simulator) fn ensure_cursor_in_view<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+) {
+    let cell = primary_cursor_cell(sim);
+    sim.view_state.follow(cell);
+}
+
+fn fit<M: EditorMode>(sim: &mut HelixSimulator<M>, size: ViewSize) {
+    sim.view_state.resize(size);
+    ensure_cursor_in_view(sim);
+}
+
+impl AnyModeSimulator {
+    /// Resize the view and keep the cursor in it; text and selection stay as they are
+    pub(crate) fn fit_view(&mut self, size: ViewSize) {
+        match self {
+            Self::Normal(sim) => fit(sim, size),
+            Self::Insert(sim) => fit(sim, size),
+        }
+    }
+
+    /// Fit the view as for a file just opened: from the first line and column
+    pub(crate) fn open_view(&mut self, size: ViewSize) {
+        match self {
+            Self::Normal(sim) => sim.view_state.rewind(),
+            Self::Insert(sim) => sim.view_state.rewind(),
+        }
+        self.fit_view(size);
+    }
+
+    /// The view and the cell its cursor is in
+    pub(crate) fn view_and_cursor(&self) -> (&ViewState, CursorCell) {
+        match self {
+            Self::Normal(sim) => (&sim.view_state, primary_cursor_cell(sim)),
+            Self::Insert(sim) => (&sim.view_state, primary_cursor_cell(sim)),
+        }
+    }
+
+    /// The positions the cursors are drawn on, primary first
+    pub(crate) fn drawn_cursors(&self) -> Vec<Pos> {
+        match self {
+            Self::Normal(sim) => drawn_cursors(&sim.doc, &sim.selection),
+            Self::Insert(sim) => drawn_cursors(&sim.doc, &sim.selection),
+        }
+    }
+
+    /// Whether the view is what the command of `alignment` would leave here
+    pub(crate) fn view_is_aligned(&self, alignment: ViewAlignment) -> bool {
+        let (view, cursor) = self.view_and_cursor();
+        view.aligned(alignment, cursor) == *view
+    }
 }
 
 /// Center the view on the cursor when a search put it outside the view
@@ -165,9 +271,8 @@ pub fn view_align_top<M: crate::helix::simulator::EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
     let cursor_line = primary_cursor_line(sim);
-    let total_lines = sim.doc.len_lines();
 
-    sim.view_state.align_top(cursor_line, total_lines);
+    sim.view_state.align_top(cursor_line);
     Ok(())
 }
 
@@ -181,9 +286,8 @@ pub fn view_align_bottom<M: crate::helix::simulator::EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
     let cursor_line = primary_cursor_line(sim);
-    let total_lines = sim.doc.len_lines();
 
-    sim.view_state.align_bottom(cursor_line, total_lines);
+    sim.view_state.align_bottom(cursor_line);
     Ok(())
 }
 
@@ -196,18 +300,9 @@ pub fn view_align_bottom<M: crate::helix::simulator::EditorMode>(
 pub fn view_center_horizontal<M: crate::helix::simulator::EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
-    let head = sim.selection.primary().head;
-    let cursor_line = sim.doc.char_to_line(head);
-    let line_start = sim.doc.line_to_char(cursor_line);
-    let cursor_col = head - line_start;
-    let line_end = if cursor_line + 1 < sim.doc.len_lines() {
-        sim.doc.line_to_char(cursor_line + 1)
-    } else {
-        sim.doc.len_chars()
-    };
-    let line_width = line_end - line_start;
+    let cursor_col = primary_cursor_cell(sim).col;
 
-    sim.view_state.center_on_col(cursor_col, line_width);
+    sim.view_state.center_on_col(cursor_col);
     Ok(())
 }
 

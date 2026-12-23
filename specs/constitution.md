@@ -35,7 +35,7 @@ status: permanent
   codebase and is referenced by every feature spec that touches input.
 - Multi-key input sequences (counts, `g`/`z`/`m` leader keys, registers,
   command-line mode) are modeled with the **typestate pattern**
-  (`src/input/typestate/`) — zero-sized marker structs plus
+  (`src/helix/keys/`) — zero-sized marker structs plus
   `InputStateMachine::process_key` dispatch. New pending-input states MUST
   follow this pattern; no parallel/ad-hoc state-tracking mechanism is
   permitted.
@@ -75,7 +75,8 @@ status: permanent
 
   `input` sits BELOW `ui`: key-event dispatch (`handle_key_event` and the
   screen handlers) is part of `ui` (`src/ui/key_dispatch/`), while `input`
-  keeps only the typestate machine, keymap overlay and key resolution. A
+  keeps only keymap overlay and key resolution (the key state machine is in
+  `src/helix/keys/`). A
   permanent test (`src/layering_tests.rs`, run by `cargo nextest` locally
   and in CI) parses the sources and fails on any upward or same-rank edge or
   on a module missing from the table; new modules MUST be added to the
@@ -131,7 +132,7 @@ status: permanent
 ## IV. Code Style
 
 - Follow existing patterns in the codebase before introducing new ones —
-  check `src/minigame/`, `src/game/`, `src/input/typestate/` for the
+  check `src/minigame/`, `src/game/`, `src/helix/keys/` for the
   established idiom (typestate, sealed traits, exhaustive `match`) before
   adding a parallel mechanism.
 - `[lints.rust] unsafe_code = "forbid"` in `Cargo.toml` (replacing the former

@@ -41,11 +41,11 @@ pub(crate) const STREAK_MILESTONE_QUARTER: u32 = 90;
 /// Year streak milestone (365 days)
 pub(crate) const STREAK_MILESTONE_YEAR: u32 = 365;
 
-/// Maximum gap (in days since last activity) a single streak freeze can cover.
+/// Maximum gap (in days since the last streak day) a single streak freeze can cover.
 ///
 /// Set to 3 so a freeze covers a Friday-to-Monday weekend absence
-/// (`days_since_active == 3`, i.e. two missed days) without protecting an
-/// arbitrarily long absence: if `days_since_active` exceeds this cap, the
+/// (`days_since_streak_day == 3`, i.e. two missed days) without protecting an
+/// arbitrarily long absence: if `days_since_streak_day` exceeds this cap, the
 /// streak breaks normally even when a freeze is available.
 pub const STREAK_FREEZE_MAX_GAP_DAYS: i64 = 3;
 

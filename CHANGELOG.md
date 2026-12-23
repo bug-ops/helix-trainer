@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Scenarios for `zz`, `zt`, `zb` and `zm`, and a `[scenarios.metadata.view]` field that pins the view and requires an alignment (#821)
+- `f`, `F`, `t` and `T` accept `Tab` and `Enter`, as in Helix (#821)
 - Two scenarios teach `zj` and `zk` (#806)
 - `fsrs_model_eval` takes its verdict from the whole-day elapsed form and reads a recorded review log with `--log <path>` (#806)
 - `(` and `)` rotate the primary selection and `g.` goes to the last change, each taught by a scenario (#806)
@@ -38,6 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking**: The key state machine moved from `input::typestate` to `helix::keys`, together with `KeyContext` (#821)
+- **Breaking**: Macros are stored as key text and replayed key by key; `NormalCommand::keys` returns the keys of every command (#821)
+- **Breaking**: `NormalCommand::parse` rejects a bare `f`, `F`, `t`, `T`, `r`, `/`, `?`, `K` or `Alt-K` and reads `^` as `gs` (#821)
+- **Breaking**: The editor panel follows the simulator view and pages by its own height; `ScenarioMetadata` gains `view` and `ScenarioValidationError` two variants (#821)
+- **Breaking**: `CompletionRule::is_satisfied` takes the command ids used; new `AfterAllTaughtCommands` rule (#821)
+- **Breaking**: `PerformancePoint::time_ratio` and `efficiency` are typed `Ratio` and `Efficiency` (#821)
+- **Breaking**: `ViewState::align_top`, `align_bottom` and `center_on_col` lost a parameter, and `ScenarioState` can no longer be built with a struct literal (#821)
 - **Breaking**: `PerformancePoint::new`, `PerformanceTier::from_metrics` and `ScoreCalculator::calculate` take `Ratio` and the new `Efficiency` instead of two `f64` (#806)
 - **Breaking**: An invalid regex in the `s`, `S`, `K` and `Alt-K` prompts now shows an error; `PromptKind::forwards_invalid_pattern` is removed (#806)
 - **Breaking**: Arcade, Survival and Challenge share scenarios from a `ScenarioPool` instead of copying one per pick (#806)
@@ -153,6 +162,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A scenario cursor below the first screen starts inside the view (#821)
+- `a`, `` ` ``, `Alt-backtick`, `K` and `Alt-K` act on the whole grapheme under a point cursor (#821)
+- Goto motions in Select mode extend every cursor, and `Alt-x` shrinks each selection to its own line bounds (#821)
+- Emptying a CRLF document keeps its line ending (#821)
+- `mm`, `mim` and `mdm` match Helix in more comment, quote, fence, tag and link cases, and Insert-mode `Tab` in single-line statements (#821)
+- Command arguments accept modified and AltGr characters, and `r` `Tab` inserts a tab (#821)
+- Horizontal scrolling counts display cells (#821)
+- The editor panel shows the cursor inside selections and in an empty document, on the character Helix puts it on (#821)
+- The Target panel scrolls to its cursor when that is outside the shown view (#821)
+- `search_selection_001` can no longer be completed without `Alt-*` (#821)
+- Quest descriptions use the plural for targets above one (#821)
+- `fsrs_model_eval` scores FSRS-6 same-day reviews at the fractional gap, and `hx_differential` uses a private tmux server (#821)
+- The Miri workflow skips tests too slow to finish within the job limit (#821)
 - A failed terminal setup no longer leaves the shell in raw mode (#806)
 - `s`, `S`, `K` and `Alt-K` no longer leave a selection splitting a combining mark or CRLF (#806)
 - A UTF-8 byte order mark no longer makes `profile.json` or `config.json` unreadable (#806)

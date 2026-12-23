@@ -3,12 +3,11 @@
 //! Mirrors Helix's register model for the writable registers: the unnamed
 //! register (what plain `y`/`p`/`P`/`R` use, and `""`) and the named ones.
 //! Callers address them with a [`Register`], so `""y` and `y` are the same
-//! operation by construction. A register holds text or a macro, whichever was
-//! written last.
+//! operation by construction. A register holds text only: a macro is the key
+//! text `Q` wrote.
 
 use std::collections::HashMap;
 
-use crate::helix::RecordedAction;
 use crate::helix::register::{Register, WriteTarget};
 
 /// Storage for every writable register, including the unnamed default.
@@ -34,16 +33,7 @@ use crate::helix::register::{Register, WriteTarget};
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct RegisterFile {
-    registers: HashMap<Register, Content>,
-}
-
-/// What a register holds; the last write wins.
-#[derive(Debug, Clone)]
-enum Content {
-    /// Yanked text, one value per selection range.
-    Text(Vec<String>),
-    /// The actions `Q` recorded.
-    Macro(Vec<RecordedAction>),
+    registers: HashMap<Register, Vec<String>>,
 }
 
 impl RegisterFile {
@@ -66,21 +56,9 @@ impl RegisterFile {
     /// Read every stored value of a register, one per yanked selection range.
     ///
     /// The blackhole and the read-only registers hold nothing here; the
-    /// simulator computes the latter on read. A register holding a macro has
-    /// no text.
+    /// simulator computes the latter on read.
     pub fn get_values(&self, register: Register) -> Option<&[String]> {
-        match self.registers.get(&register) {
-            Some(Content::Text(values)) => Some(values),
-            Some(Content::Macro(_)) | None => None,
-        }
-    }
-
-    /// The macro a register holds, if the last write to it was a recording.
-    pub(crate) fn get_macro(&self, register: Register) -> Option<&[RecordedAction]> {
-        match self.registers.get(&register) {
-            Some(Content::Macro(actions)) => Some(actions),
-            Some(Content::Text(_)) | None => None,
-        }
+        self.registers.get(&register).map(Vec::as_slice)
     }
 
     /// Write a single value into a register, overwriting any previous content.
@@ -93,21 +71,12 @@ impl RegisterFile {
     /// Write one value per yanked selection range, overwriting any previous
     /// content. A write to the blackhole is discarded.
     pub fn set_values(&mut self, target: WriteTarget, values: Vec<String>) {
-        self.store(target, Content::Text(values));
-    }
-
-    /// Store a recorded macro, overwriting any previous content.
-    pub(crate) fn set_macro(&mut self, target: WriteTarget, actions: Vec<RecordedAction>) {
-        self.store(target, Content::Macro(actions));
-    }
-
-    fn store(&mut self, target: WriteTarget, content: Content) {
         let register = match target {
             WriteTarget::Unnamed => Register::Unnamed,
             WriteTarget::Named(named) => Register::Named(named),
             WriteTarget::Blackhole => return,
         };
-        self.registers.insert(register, content);
+        self.registers.insert(register, values);
     }
 }
 
@@ -161,24 +130,6 @@ mod tests {
             Some(["a".to_string(), "b".to_string()].as_slice())
         );
         assert_eq!(registers.get(Register::Unnamed), Some("a"));
-    }
-
-    #[test]
-    fn text_and_macro_overwrite_each_other() {
-        let mut registers = RegisterFile::new();
-        let action = RecordedAction::Insert(crate::helix::InsertInput::parse("x"));
-
-        registers.set(target('a'), "text".to_string());
-        registers.set_macro(target('a'), vec![action.clone()]);
-        assert_eq!(registers.get(Register::from('a')), None);
-        assert_eq!(
-            registers.get_macro(Register::from('a')),
-            Some([action].as_slice())
-        );
-
-        registers.set(target('a'), "again".to_string());
-        assert_eq!(registers.get_macro(Register::from('a')), None);
-        assert_eq!(registers.get(Register::from('a')), Some("again"));
     }
 
     #[test]

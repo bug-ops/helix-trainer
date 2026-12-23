@@ -531,6 +531,28 @@ mod tests {
         crate::ui::state::apply_outcome(state, outcome);
     }
 
+    /// Starts a run on `scenario`, past the countdown, whose timer moves only with the
+    /// returned clock: a slow test run (Miri) must not spend the time budget.
+    fn start_frozen_minigame(
+        state: &mut AppState,
+        scenario: Scenario,
+    ) -> Arc<crate::time::FakeMonotonicClock> {
+        let clock = Arc::new(crate::time::FakeMonotonicClock::new());
+        let mut session = MiniGameSession::with_sources(
+            vec![scenario],
+            None,
+            crate::minigame::MiniGameMode::default(),
+            clock.clone(),
+            rand::SeedableRng::seed_from_u64(1),
+        );
+        session.start();
+        for _ in 0..3 {
+            session.tick_countdown();
+        }
+        state.screen = TypedScreen::MiniGame(MiniGameData::new(session));
+        clock
+    }
+
     #[test]
     fn test_start_minigame() {
         let mut state = create_test_state();
@@ -1768,18 +1790,11 @@ mod tests {
 
         let scenario =
             create_completable_scenario_with_difficulty("speed_test", Difficulty::Beginner);
-        let mut state = create_single_scenario_state(scenario);
-        start_minigame(&mut state);
+        let mut state = create_single_scenario_state(scenario.clone());
+        start_frozen_minigame(&mut state, scenario);
 
-        // Transition to playing
-        if let Some(session) = state.minigame_session_mut() {
-            session.tick_countdown();
-            session.tick_countdown();
-            session.tick_countdown();
-        }
-
-        // Complete the scenario ("x" selects the line, "d" deletes it) essentially
-        // immediately, so time_ratio stays near 0.0.
+        // Complete the scenario ("x" selects the line, "d" deletes it) in no time,
+        // so time_ratio is 0.0.
         let _ = execute_minigame_command(
             &mut state,
             SessionInput::Command(&crate::testing::normal("x")),
@@ -1826,17 +1841,11 @@ mod tests {
 
         let scenario =
             create_completable_scenario_with_difficulty("speed_test", Difficulty::Beginner);
-        let mut state = create_single_scenario_state(scenario);
+        let mut state = create_single_scenario_state(scenario.clone());
         let temp_dir = TempDir::new().unwrap();
         let profile_path = temp_dir.path().join("profile.json");
         state.progress.storage = ProfileStorage::with_path(&profile_path);
-        start_minigame(&mut state);
-
-        if let Some(session) = state.minigame_session_mut() {
-            session.tick_countdown();
-            session.tick_countdown();
-            session.tick_countdown();
-        }
+        start_frozen_minigame(&mut state, scenario);
 
         let _ = execute_minigame_command(
             &mut state,
@@ -1877,19 +1886,7 @@ mod tests {
         let scenario =
             create_completable_scenario_with_difficulty("advanced1", Difficulty::Advanced);
         let mut state = create_single_scenario_state(scenario.clone());
-        let clock = Arc::new(crate::time::FakeMonotonicClock::new());
-        let mut session = MiniGameSession::with_sources(
-            vec![scenario],
-            None,
-            crate::minigame::MiniGameMode::default(),
-            clock.clone(),
-            rand::SeedableRng::seed_from_u64(1),
-        );
-        session.start();
-        for _ in 0..3 {
-            session.tick_countdown();
-        }
-        state.screen = TypedScreen::MiniGame(MiniGameData::new(session));
+        let clock = start_frozen_minigame(&mut state, scenario);
 
         clock.advance(std::time::Duration::from_millis(3_500));
 

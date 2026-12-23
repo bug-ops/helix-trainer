@@ -6,7 +6,9 @@
 
 use super::normal_command::NormalCommand;
 use super::repeat::InsertAction;
+use super::typed_keys::{char_key, command_keys};
 use crate::grammar::commands::CMD_ESCAPE;
+use crossterm::event::KeyEvent;
 
 /// One unit of input to an Insert-mode simulator.
 ///
@@ -66,6 +68,30 @@ impl InsertInput {
                 count: None,
             } => Self::parse(command.key()),
             other => Self::Text(other.to_string()),
+        }
+    }
+
+    /// The key events that type this input: what a macro records for it.
+    ///
+    /// Empty only for empty text.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use helix_trainer::helix::InsertInput;
+    /// use helix_trainer::helix::keys::macro_text;
+    ///
+    /// let typed = InsertInput::parse("a b").keys();
+    /// assert_eq!(macro_text::encode(&typed), "a<space>b");
+    /// let delete_word = InsertInput::parse("Ctrl-w").keys();
+    /// assert_eq!(macro_text::encode(&delete_word), "<C-w>");
+    /// ```
+    #[must_use]
+    pub fn keys(&self) -> Vec<KeyEvent> {
+        match self {
+            Self::Text(text) => text.chars().map(char_key).collect(),
+            Self::Key(action) => command_keys(action.command()).collect(),
+            Self::Escape => command_keys(CMD_ESCAPE).collect(),
         }
     }
 

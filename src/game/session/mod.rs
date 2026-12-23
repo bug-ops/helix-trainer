@@ -32,6 +32,7 @@
 use crate::config::Scenario;
 use crate::game::GameError;
 use crate::game::{LiveScenario, PerformanceRating, Scorer, UserAction};
+use crate::helix::simulator::view_state::ViewSize;
 use crate::helix::{EditorSnapshot, Mode, sorted_ends};
 use crate::ids::ScenarioId;
 use crate::security::SecurityError;
@@ -237,6 +238,11 @@ impl<State: SessionState> std::fmt::Debug for GameSession<State> {
 
 // Methods available in ALL states
 impl<S: SessionState> GameSession<S> {
+    /// Size the view to the editor panel that draws it
+    pub(crate) fn fit_view(&mut self, panel: ViewSize) {
+        self.live.fit_view(panel);
+    }
+
     /// Get reference to the scenario being played
     ///
     /// # Examples
@@ -350,11 +356,9 @@ impl<S: SessionState> GameSession<S> {
             self.cursor_progress()
         };
 
-        // Mirror matches_snapshot's mode requirement: content can match the
-        // target while still in Insert mode (e.g. right after `o`), but the
-        // scenario isn't actually complete until Escape returns to Normal
-        // mode, so don't report 100% until then.
-        let cap = if self.mode() == Mode::Normal { 100 } else { 99 };
+        // Text and cursor can be on target while the scenario is not yet, e.g.
+        // still in Insert mode or with the view elsewhere.
+        let cap = if self.live.target_reached() { 100 } else { 99 };
         u8::try_from(percentage.min(cap)).unwrap_or(100)
     }
 

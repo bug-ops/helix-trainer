@@ -9,9 +9,9 @@ use std::borrow::Cow;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::input::typestate::key_mapping::{
-    apply_shift_rules, is_named_key, key_to_command_string, map_macos_composed_char,
-    parse_helix_key_string,
+use crate::helix::keys::key_mapping::{
+    apply_shift_rules, key_to_command_string, map_macos_composed_char, parse_helix_key_string,
+    tokenize,
 };
 
 /// A normalized, hashable representation of a physically-pressed key.
@@ -24,7 +24,7 @@ use crate::input::typestate::key_mapping::{
 ///    protocol `KeyEventState` bits (`CAPS_LOCK`, `NUM_LOCK`, `KEYPAD`)
 ///    would otherwise silently miss every overlay entry.
 /// 2. SHIFT is normalized using **crossterm's** convention, not this
-///    crate's [`normalize_key_event`](crate::input::typestate::normalize_key_event):
+///    crate's [`normalize_key_event`](crate::helix::keys::normalize_key_event):
 ///    an uppercase ASCII char always carries `SHIFT`, and `SHIFT` on a
 ///    lowercase char uppercases it. This matches crossterm's own
 ///    `KeyEvent::normalize_case` (used by its `Hash`/`PartialEq` impls), so
@@ -288,8 +288,9 @@ impl CanonicalKeys {
     ///
     /// Unlike [`from_event`](Self::from_event), the macOS composed-character table does not
     /// apply, so `Ç` stays `Ç`; the Shift rules of command keys do. Keys with Ctrl or Alt,
-    /// named keys and control characters are not literal text: the caller uses
-    /// [`from_event`](Self::from_event) for them.
+    /// named keys and control characters are not literal text. Which keys a pending state
+    /// takes, and with which modifiers dropped, is
+    /// [`InputState::key_rule`](crate::helix::keys::InputState::key_rule).
     ///
     /// # Examples
     ///
@@ -404,35 +405,6 @@ impl From<CanonicalKeys> for GameplayKey {
     fn from(keys: CanonicalKeys) -> Self {
         Self::Keys(keys)
     }
-}
-
-const MODIFIER_PREFIXES: [&str; 6] = ["A-", "Alt-", "C-", "Ctrl-", "S-", "Shift-"];
-
-fn starts_with_modifier_prefix(s: &str) -> bool {
-    MODIFIER_PREFIXES.iter().any(|p| {
-        s.get(..p.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(p))
-    })
-}
-
-fn tokenize(s: &str) -> Vec<&str> {
-    if s.is_empty() {
-        return Vec::new();
-    }
-    let is_one_token = s.chars().next().is_some_and(|c| c.len_utf8() == s.len())
-        || starts_with_modifier_prefix(s)
-        || is_named_key(s);
-    if is_one_token {
-        return vec![s];
-    }
-    let mut tokens = Vec::with_capacity(s.len());
-    let mut idx = 0;
-    for ch in s.chars() {
-        let len = ch.len_utf8();
-        tokens.push(&s[idx..idx + len]);
-        idx += len;
-    }
-    tokens
 }
 
 #[cfg(test)]
@@ -607,7 +579,7 @@ mod tests {
         for c in ['Ç', '¬', '∆', 'é', ' '] {
             assert_eq!(
                 literal(c, KeyModifiers::NONE),
-                Some(keys(c.to_string().leak()))
+                Some(CanonicalKeys::parse(c.to_string()).unwrap())
             );
         }
         assert_eq!(literal('/', KeyModifiers::SHIFT), Some(keys("?")));

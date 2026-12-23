@@ -7,7 +7,8 @@
 
 use crate::grammar::commands::*;
 use crate::helix::error::SimulatorError;
-use crate::helix::simulator::AnyModeSimulator;
+use crate::helix::register::Register;
+use crate::helix::simulator::{AnyModeSimulator, HelixSimulator};
 use std::assert_matches;
 
 #[test]
@@ -140,7 +141,7 @@ fn test_q_while_insert_mode_does_not_stop_recording() {
 }
 
 #[test]
-fn test_dot_repeat_while_recording_captures_expansion_not_literal_dot() {
+fn test_dot_repeat_while_recording_is_replayed_as_a_dot() {
     let mut sim = AnyModeSimulator::new("aaaa".to_string());
 
     // Prime the repeat buffer with an Insert session, outside recording.
@@ -156,10 +157,6 @@ fn test_dot_repeat_while_recording_captures_expansion_not_literal_dot() {
 
     assert_eq!(sim.display().content(), "ZZaaaa");
 
-    // Replaying the macro inserts again, proving the *expansion* was
-    // captured rather than a literal '.' (which would be a no-op replay
-    // target here, since CMD_REPEAT itself never reaches the macro-recording
-    // tap - it early-returns before it).
     sim.execute_command(CMD_REPLAY_MACRO).unwrap();
     assert_eq!(sim.display().content(), "ZZZaaaa");
 }
@@ -184,8 +181,9 @@ fn test_macro_longer_than_one_hundred_commands_is_stored_whole() {
     assert_eq!(sim.display().content().len(), 2 * EXTRA_X);
 }
 
-/// FR-128: a command that fails is reported to the caller and not recorded,
-/// and recording continues without dropping any later command.
+/// FR-128: a command that fails is reported to the caller and recording
+/// continues. As in `hx` it is part of the macro; a string that names no
+/// command types nothing.
 #[test]
 fn test_macro_recorder_reports_a_failed_command_and_drops_no_other() {
     let mut sim = AnyModeSimulator::new("abc".to_string());
@@ -193,14 +191,17 @@ fn test_macro_recorder_reports_a_failed_command_and_drops_no_other() {
     sim.execute_command(CMD_TOGGLE_MACRO_RECORDING).unwrap();
     sim.execute_command(CMD_MOVE_RIGHT).unwrap();
     assert!(sim.execute_command("not-a-command").is_err());
+    assert_eq!(
+        sim.execute_command("md("),
+        Err(SimulatorError::SurroundPairNotFound)
+    );
     assert!(sim.is_recording_macro());
     sim.execute_command(CMD_DELETE_SELECTION).unwrap();
     sim.execute_command(CMD_TOGGLE_MACRO_RECORDING).unwrap();
     assert_eq!(sim.display().content(), "ac");
 
-    sim.execute_command(CMD_GOTO_FILE_START).unwrap();
-    sim.execute_command(CMD_REPLAY_MACRO).unwrap();
-    assert_eq!(sim.display().content(), "a");
+    sim.execute_command("\"@p").unwrap();
+    assert_eq!(sim.display().content(), "aclmd(d");
 }
 
 /// FR-129: a recording that goes through Insert mode is closed by its
@@ -256,8 +257,8 @@ fn a_replay_of_exactly_the_budget_runs_and_one_repetition_more_is_refused() {
 }
 
 #[test]
-fn the_budget_counts_what_a_dot_repeat_ran_while_recording() {
-    // One `99.` is recorded as 297 operations.
+fn the_budget_counts_what_a_dot_repeat_runs() {
+    // One `99.` runs 297 steps.
     let mut sim = with_macro("", &["i", "x", CMD_ESCAPE, "99."]);
 
     assert_over_budget(&mut sim, "34q");
@@ -279,17 +280,79 @@ fn each_register_keeps_its_own_macro_and_at_is_the_bare_one() {
 }
 
 #[test]
-fn a_register_holds_text_or_a_macro_and_the_last_write_wins() {
-    let mut sim = with_macro("abc", &[CMD_MOVE_RIGHT]);
-    let before = sim.to_snapshot();
+fn a_recording_is_register_text_that_pastes() {
+    let mut sim = with_macro("abc\n", &[CMD_INSERT, "- ", CMD_ESCAPE]);
 
     sim.execute_command("\"@p").unwrap();
-    assert_eq!(sim.to_snapshot(), before);
 
-    sim.execute_command("\"@y").unwrap();
-    let before = sim.to_snapshot();
-    sim.execute_command(CMD_REPLAY_MACRO).unwrap();
-    assert_eq!(sim.to_snapshot(), before);
+    assert!(
+        sim.display().content().contains("i<minus><space><esc>"),
+        "{:?}",
+        sim.display().content()
+    );
+}
+
+/// A Normal-mode simulator over `text` with `values` in register `a`.
+fn with_register(text: &str, values: &[&str]) -> AnyModeSimulator {
+    let mut sim = HelixSimulator::new(text.to_owned());
+    sim.registers.set_values(
+        Register::from('a').write_target().unwrap(),
+        values.iter().map(ToString::to_string).collect(),
+    );
+    AnyModeSimulator::Normal(sim)
+}
+
+#[test]
+fn register_text_is_typed_key_by_key() {
+    for (keys, expected) in [
+        ("xd", "cd\n"),
+        ("i-<gt><esc>", "->ab\ncd\n"),
+        ("<down>d", "ab\nd\n"),
+    ] {
+        let mut sim = with_register("ab\ncd\n", &[keys]);
+        sim.execute_command("\"aq").unwrap();
+        assert_eq!(sim.display().content(), expected, "{keys}");
+    }
+}
+
+#[test]
+fn a_register_with_several_values_runs_nothing() {
+    let mut sim = with_register("abc", &["d", "d"]);
+
+    sim.execute_command("\"aq").unwrap();
+
+    assert_eq!(sim.display().content(), "abc");
+}
+
+#[test]
+fn unreadable_key_text_is_refused_and_runs_nothing() {
+    let mut sim = with_register("abc", &["d<nope>"]);
+
+    assert_eq!(
+        sim.execute_command("\"aq"),
+        Err(SimulatorError::InvalidMacro)
+    );
+    assert_eq!(sim.display().content(), "abc");
+}
+
+#[test]
+fn macro_keys_inside_a_replay_do_nothing() {
+    let mut sim = with_register("abcd", &["Qq\"aqd"]);
+
+    sim.execute_command("\"aq").unwrap();
+
+    assert_eq!(sim.display().content(), "bcd");
+    assert!(!sim.is_recording_macro());
+}
+
+#[test]
+fn a_sequence_left_open_at_the_end_of_a_replay_is_dropped() {
+    let mut sim = with_register("abcd", &["dr"]);
+    sim.execute_command("\"aq").unwrap();
+
+    sim.execute_command("d").unwrap();
+
+    assert_eq!(sim.display().content(), "cd");
 }
 
 #[test]

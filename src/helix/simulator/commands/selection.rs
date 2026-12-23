@@ -27,20 +27,42 @@ use std::num::NonZeroUsize;
 
 /// `(row, visual column)` of `pos`: tabs advance to the next `tab_width` stop
 /// and every other grapheme counts its display width, as `hx` `align_selections`
-fn visual_position(slice: RopeSlice, pos: usize, tab_width: TabWidth) -> (usize, usize) {
+pub(in crate::helix::simulator) fn visual_position(
+    slice: RopeSlice,
+    pos: usize,
+    tab_width: TabWidth,
+) -> (usize, usize) {
     let row = slice.char_to_line(pos);
     let pos = ensure_grapheme_boundary_prev(slice, pos);
-    let col = slice
-        .slice(slice.line_to_char(row)..pos)
-        .graphemes()
-        .fold(0, |col, grapheme| {
-            if grapheme == "\t" {
-                tab_width.next_stop(col)
-            } else {
-                col + grapheme_width(&Cow::from(grapheme))
-            }
-        });
+    let prefix = slice.slice(slice.line_to_char(row)..pos);
+    // The view follows the cursor after every replayed step, so a long ASCII
+    // line must not be walked grapheme by grapheme.
+    let col = if prefix.len_bytes() == prefix.len_chars() {
+        ascii_width(prefix, tab_width)
+    } else {
+        grapheme_columns(prefix, tab_width)
+    };
     (row, col)
+}
+
+/// [`grapheme_columns`] of ASCII text within one line: a column per character
+fn ascii_width(prefix: RopeSlice, tab_width: TabWidth) -> usize {
+    prefix.chunks().fold(0, |col, chunk| {
+        let mut parts = chunk.split('\t');
+        let col = col + parts.next().map_or(0, str::len);
+        parts.fold(col, |col, part| tab_width.next_stop(col) + part.len())
+    })
+}
+
+/// The visual column after `prefix`, the start of a line
+fn grapheme_columns(prefix: RopeSlice, tab_width: TabWidth) -> usize {
+    prefix.graphemes().fold(0, |col, grapheme| {
+        if grapheme == "\t" {
+            tab_width.next_stop(col)
+        } else {
+            col + grapheme_width(&Cow::from(grapheme))
+        }
+    })
 }
 
 /// `range` without the whitespace (line breaks included) at either end, or
@@ -490,8 +512,8 @@ fn filter_selections_by_regex<M: EditorMode>(
     remove: bool,
 ) -> Result<(), SimulatorError> {
     let regex = remember_and_compile(sim, pattern)?;
-    let slice = sim.doc.slice(..);
-    let kept = keep_or_remove_matches(slice, &sim.selection, &regex, remove)
+    let covered = sim.covered_selection();
+    let kept = keep_or_remove_matches(sim.doc.slice(..), &covered, &regex, remove)
         .ok_or(SimulatorError::NoSelections)?;
     sim.set_aligned_selection(kept);
     Ok(())
@@ -565,6 +587,10 @@ pub fn remove_primary_selection<M: EditorMode>(
 
 /// Shrink selection to line bounds (Alt-x command)
 ///
+/// As `hx` `shrink_to_line_bounds`, every range is shrunk on its own: one
+/// within a single line is unchanged, and a longer one drops the first and
+/// last lines it covers only in part, keeping its direction.
+///
 /// # Errors
 ///
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
@@ -572,19 +598,23 @@ pub fn remove_primary_selection<M: EditorMode>(
 pub fn shrink_to_line_bounds<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
-    let range = sim.selection.primary();
-    let head = range.head;
-    let line = sim.doc.char_to_line(head);
-
-    let line_start = sim.doc.line_to_char(line);
-    let line_end = if line + 1 < sim.doc.len_lines() {
-        sim.doc.line_to_char(line + 1) - 1
-    } else {
-        sim.doc.len_chars()
-    };
-
-    sim.selection = Selection::single(line_start, line_end);
-
+    let text = sim.doc.slice(..);
+    sim.selection = sim.selection.clone().transform(|range| {
+        let (start_line, end_line) = range.line_range(text);
+        if start_line == end_line {
+            return range;
+        }
+        let line_start = |line: usize| text.line_to_char(line.min(text.len_lines()));
+        let mut start = line_start(start_line);
+        let mut end = line_start(end_line + 1);
+        if start != range.from() {
+            start = line_start(start_line + 1);
+        }
+        if end != range.to() {
+            end = line_start(end_line);
+        }
+        Range::new(start, end).with_direction(range.direction())
+    });
     Ok(())
 }
 
@@ -1155,34 +1185,26 @@ mod tests {
     }
 
     #[test]
-    fn test_shrink_to_line_bounds() {
-        let mut sim: HelixSimulator<NormalMode> =
-            HelixSimulator::new("hello world\nsecond line".to_string());
+    fn shrink_to_line_bounds_shrinks_every_range_like_hx() {
+        // "ab\ncd\nef\n": lines start at 0, 3 and 6
+        for (before, after) in [
+            ((1, 1), (1, 1)),
+            ((3, 6), (3, 6)),
+            ((1, 7), (3, 6)),
+            ((7, 1), (6, 3)),
+            ((0, 7), (0, 6)),
+            ((1, 9), (3, 9)),
+            ((1, 4), (3, 3)),
+        ] {
+            let mut sim: HelixSimulator<NormalMode> =
+                HelixSimulator::new("ab\ncd\nef\n".to_string());
+            sim.selection = Selection::single(before.0, before.1);
 
-        // Set cursor in the middle of first line
-        sim.selection = Selection::point(5);
+            shrink_to_line_bounds(&mut sim).unwrap();
 
-        shrink_to_line_bounds(&mut sim).unwrap();
-
-        // Selection should be the entire first line (excluding newline)
-        let range = sim.selection.primary();
-        assert_eq!(range.from(), 0);
-        assert_eq!(range.to(), 11); // "hello world" without newline
-    }
-
-    #[test]
-    fn test_shrink_to_line_bounds_last_line() {
-        let mut sim: HelixSimulator<NormalMode> =
-            HelixSimulator::new("first\nlast line".to_string());
-
-        // Move to last line
-        sim.selection = Selection::point(10);
-
-        shrink_to_line_bounds(&mut sim).unwrap();
-
-        let range = sim.selection.primary();
-        assert_eq!(range.from(), 6); // Start of "last line"
-        assert_eq!(range.to(), 15); // End of file
+            let range = sim.selection.primary();
+            assert_eq!((range.anchor, range.head), after, "{before:?}");
+        }
     }
 
     // Multi-cursor creation tests (Issue #141 Phase 5)
@@ -1413,5 +1435,23 @@ mod tests {
         select_regex(&mut sim, "a").unwrap();
 
         assert_eq!(sim.selection.len(), MAX_REGEX_SELECTION_MATCHES);
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn the_ascii_column_equals_the_grapheme_walk(
+            // Long ASCII lines, and lines that leave ASCII
+            text in proptest::prop_oneof!["[a \t\n]{0,200}", "[a \t\r\n\u{e9}\u{301}\u{1f600}]{0,200}"],
+            tab in proptest::sample::select(vec![TabWidth::TWO, TabWidth::FOUR]),
+        ) {
+            let rope = Rope::from(text.repeat(8));
+            let slice = rope.slice(..);
+            for pos in (0..=slice.len_chars()).step_by(7) {
+                let (row, col) = visual_position(slice, pos, tab);
+                let at = ensure_grapheme_boundary_prev(slice, pos);
+                let prefix = slice.slice(slice.line_to_char(row)..at);
+                proptest::prop_assert_eq!(col, grapheme_columns(prefix, tab), "{}", pos);
+            }
+        }
     }
 }

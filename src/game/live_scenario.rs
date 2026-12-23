@@ -13,6 +13,8 @@ use super::{GameError, RecordedAction, ScenarioState, UserAction};
 use crate::config::{LastAction, Scenario};
 use crate::helix::InsertInput;
 use crate::helix::normal_command::NormalCommand;
+use crate::helix::simulator::commands::view::{snapshot_cursor_cell, snapshot_drawn_cursors};
+use crate::helix::simulator::view_state::{CursorCell, ViewSize, ViewState};
 use crate::helix::{AnyModeSimulator, EditorDisplay, EditorSnapshot, Mode, ModeKind, Pos};
 use crate::helix::{Language, SelectionBounds};
 use crate::ids::CommandId;
@@ -39,8 +41,8 @@ pub struct LiveScenario {
     scenario: Arc<Scenario>,
     /// The scenario's taught commands as card ids, derived once.
     taught: Box<[CommandId]>,
-    simulator: AnyModeSimulator,
-    target_snapshot: EditorSnapshot,
+    /// The simulator and the target it is compared with.
+    state: ScenarioState,
     actions: Vec<UserAction>,
     /// Whether the editor already matched the target before the last action ran.
     target_held_before_last: bool,
@@ -59,8 +61,7 @@ impl LiveScenario {
         Self {
             scenario,
             taught,
-            simulator: state.simulator,
-            target_snapshot: state.target_snapshot,
+            state,
             actions: Vec::new(),
             target_held_before_last: false,
         }
@@ -77,7 +78,7 @@ impl LiveScenario {
     /// The simulator is rebuilt the way [`LiveScenario::new`] builds it, so the
     /// scenario's language (indent unit) survives.
     pub fn reset(&mut self) {
-        self.simulator = ScenarioState::from_scenario(&self.scenario).simulator;
+        self.state = ScenarioState::from_scenario(&self.scenario);
         self.actions.clear();
         self.target_held_before_last = false;
     }
@@ -110,7 +111,7 @@ impl LiveScenario {
         from: char,
         count: std::num::NonZeroUsize,
     ) -> Result<(), crate::helix::error::SimulatorError> {
-        self.simulator.check_surround_pairs(from, count)
+        self.state.simulator.check_surround_pairs(from, count)
     }
 
     /// Run one typed Insert-mode input and record it as one action at `at`.
@@ -150,10 +151,10 @@ impl LiveScenario {
     pub fn apply_action(&mut self, action: RecordedAction, at: Duration) -> Result<(), GameError> {
         security::arithmetic::validate_action_count(self.actions.len() + 1)?;
 
-        let held_before = self.simulator.matches_snapshot(&self.target_snapshot);
+        let held_before = self.target_reached();
         match &action {
-            RecordedAction::Command(command) => self.simulator.execute_normal(command)?,
-            RecordedAction::Insert(input) => self.simulator.execute_insert(input)?,
+            RecordedAction::Command(command) => self.state.simulator.execute_normal(command)?,
+            RecordedAction::Insert(input) => self.state.simulator.execute_insert(input)?,
         }
         self.target_held_before_last = held_before;
         self.actions.push(UserAction::new(action, at));
@@ -164,8 +165,9 @@ impl LiveScenario {
     #[must_use]
     pub fn is_completed(&self) -> bool {
         self.scenario.metadata.completion.is_satisfied(
-            self.simulator.matches_snapshot(&self.target_snapshot),
+            self.target_reached(),
             &self.taught,
+            self.actions.iter().filter_map(UserAction::command_id),
             self.actions.last().map(|action| LastAction {
                 command: action.command_id(),
                 target_held_before: self.target_held_before_last,
@@ -185,36 +187,92 @@ impl LiveScenario {
         self.actions.len()
     }
 
+    /// Whether the editor, and the view where the scenario asks for one, are on target.
+    pub(crate) fn target_reached(&self) -> bool {
+        self.state.is_completed()
+    }
+
     pub(crate) fn simulator(&self) -> &AnyModeSimulator {
-        &self.simulator
+        &self.state.simulator
     }
 
     pub(crate) fn target_snapshot(&self) -> &EditorSnapshot {
-        &self.target_snapshot
+        &self.state.target_snapshot
+    }
+
+    /// Size the view to an editor panel; pinned axes of the scenario stay.
+    ///
+    /// Before the first action the view is that of a file just opened, so a
+    /// panel larger than the default does not keep the default's scroll.
+    pub(crate) fn fit_view(&mut self, panel: ViewSize) {
+        let size = self.scenario.metadata.view.size_in(panel);
+        if self.actions.is_empty() {
+            self.state.simulator.open_view(size);
+        } else {
+            self.state.simulator.fit_view(size);
+        }
+    }
+
+    /// The editor view and the display cell of its cursor.
+    pub(crate) fn view_and_cursor(&self) -> (&ViewState, CursorCell) {
+        self.state.simulator.view_and_cursor()
+    }
+
+    /// The positions the editor's cursors are drawn on, primary first.
+    pub(crate) fn drawn_cursors(&self) -> Vec<Pos> {
+        self.state.simulator.drawn_cursors()
+    }
+
+    /// The positions the target's cursors are drawn on, primary first.
+    pub(crate) fn drawn_target_cursors(&self) -> Vec<Pos> {
+        snapshot_drawn_cursors(&self.state.target_snapshot)
+    }
+
+    /// The display cell of the target's primary cursor.
+    pub(crate) fn target_cursor_cell(&self) -> CursorCell {
+        snapshot_cursor_cell(
+            &self.state.target_snapshot,
+            self.language().rules().tab_width,
+        )
+    }
+
+    /// The view of the Target panel where it is not the editor's: the one the
+    /// scenario asks for, or else one moved to a target cursor outside the view.
+    pub(crate) fn target_view(&self) -> Option<ViewState> {
+        let (view, _) = self.view_and_cursor();
+        let cell = self.target_cursor_cell();
+        if let Some(alignment) = self.scenario.metadata.view.target {
+            return Some(view.aligned(alignment, cell));
+        }
+        (!view.contains(cell)).then(|| {
+            let mut moved = view.clone();
+            moved.follow(cell);
+            moved
+        })
     }
 
     /// The editor mode as an enum.
     #[must_use]
     pub fn mode(&self) -> Mode {
-        self.simulator.mode()
+        self.state.simulator.mode()
     }
 
     /// The editor mode for UI display.
     #[must_use]
     pub fn mode_kind(&self) -> ModeKind {
-        self.simulator.mode_kind()
+        self.state.simulator.mode_kind()
     }
 
     /// Whether the simulator is in Insert mode.
     #[must_use]
     pub fn is_insert_mode(&self) -> bool {
-        self.simulator.is_insert_mode()
+        self.state.simulator.is_insert_mode()
     }
 
     /// Whether a `Q`/`q` macro is being recorded.
     #[must_use]
     pub fn is_recording_macro(&self) -> bool {
-        self.simulator.is_recording_macro()
+        self.state.simulator.is_recording_macro()
     }
 
     /// The scenario's content language, falling back to [`crate::config::DEFAULT_LANGUAGE`].
@@ -226,19 +284,19 @@ impl LiveScenario {
     /// The current document text.
     #[must_use]
     pub fn current_content(&self) -> String {
-        self.simulator.display().content()
+        self.state.simulator.display().content()
     }
 
     /// The target document text.
     #[must_use]
     pub fn target_content(&self) -> String {
-        self.target_snapshot.content().to_string()
+        self.state.target_snapshot.content().to_string()
     }
 
     /// The primary cursor of the editor.
     #[must_use]
     pub fn current_cursor(&self) -> Pos {
-        self.simulator.display().cursor_position()
+        self.state.simulator.display().cursor_position()
     }
 
     /// The primary cursor of the target.
@@ -250,7 +308,7 @@ impl LiveScenario {
     /// The primary selection of the editor, if any.
     #[must_use]
     pub fn current_selection(&self) -> Option<SelectionBounds> {
-        self.simulator.display().selection()
+        self.state.simulator.display().selection()
     }
 
     /// The primary selection of the target, if any.
@@ -259,19 +317,21 @@ impl LiveScenario {
         self.with_target_display(|d| d.selection())
     }
 
-    /// Every cursor of the editor, primary first.
+    /// The head of every range of the editor, in document order; the primary one
+    /// is at [`LiveScenario::current_cursor`] and need not come first.
     #[must_use]
     pub fn all_cursors(&self) -> Vec<Pos> {
-        self.simulator.display().all_cursor_positions()
+        self.state.simulator.display().all_cursor_positions()
     }
 
     /// Every non-empty selection of the editor.
     #[must_use]
     pub fn all_selections(&self) -> Vec<SelectionBounds> {
-        self.simulator.display().all_selection_bounds()
+        self.state.simulator.display().all_selection_bounds()
     }
 
-    /// Every cursor of the target, primary first.
+    /// The head of every range of the target, in document order; the primary one
+    /// is at [`LiveScenario::target_cursor`] and need not come first.
     #[must_use]
     pub fn all_target_cursors(&self) -> Vec<Pos> {
         self.with_target_display(|d| d.all_cursor_positions())
@@ -285,8 +345,8 @@ impl LiveScenario {
 
     /// Run `f` on a display facade built from the target snapshot.
     fn with_target_display<T>(&self, f: impl FnOnce(&EditorDisplay<'_>) -> T) -> T {
-        let rope = helix_core::Rope::from(self.target_snapshot.content());
-        let selection = self.target_snapshot.to_helix_selection();
+        let rope = helix_core::Rope::from(self.state.target_snapshot.content());
+        let selection = self.state.target_snapshot.to_helix_selection();
         f(&EditorDisplay::new(&rope, &selection))
     }
 }
@@ -304,6 +364,39 @@ mod tests {
                 .target_cursor(0, 1)
                 .build(),
         ))
+    }
+
+    #[test]
+    fn a_view_sized_before_the_first_action_is_that_of_a_file_just_opened() {
+        // Line 29, column 90: below and right of the default view of 24 x 80.
+        let content = format!("{}{}", "\n".repeat(29), "x".repeat(100));
+        let mut live = LiveScenario::new(Arc::new(
+            ScenarioBuilder::new()
+                .setup_content(content.clone())
+                .setup_cursor(29, 90)
+                .target_content(content)
+                .build(),
+        ));
+        let origin = |live: &LiveScenario| {
+            let (view, _) = live.view_and_cursor();
+            (view.top_line(), view.left_col())
+        };
+        let large = ViewSize {
+            rows: std::num::NonZeroU16::new(60).unwrap(),
+            cols: std::num::NonZeroU16::new(200).unwrap(),
+        };
+        assert_eq!(origin(&live), (11, 16));
+
+        live.fit_view(large);
+        assert_eq!(origin(&live), (0, 0));
+
+        // Once an action ran, resizing keeps the scroll.
+        live.fit_view(ViewSize::DEFAULT);
+        live.apply_command(&normal("h"), Duration::ZERO).unwrap();
+        let scrolled = origin(&live);
+        live.fit_view(large);
+        assert_eq!(origin(&live), scrolled);
+        assert_ne!(scrolled, (0, 0));
     }
 
     #[test]

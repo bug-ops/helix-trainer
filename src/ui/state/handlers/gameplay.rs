@@ -185,9 +185,9 @@ mod tests {
     use crate::game::GameSession;
     use crate::gamification::{Quest, QuestTracker};
     use crate::helix::ModeKind;
+    use crate::helix::keys::InputStateMachine;
     use crate::helix::normal_command::NormalCommand;
     use crate::input::keymap::GameplayKey;
-    use crate::input::typestate::InputStateMachine;
     use crate::learning::ProgressTracker;
     use crate::testing::{default_test_scenario, empty_test_app_state, keys};
     use crate::ui::state::TaskData;

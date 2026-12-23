@@ -248,14 +248,11 @@ mod editor_tests {
     }
 
     #[test]
-    #[expect(
-        clippy::assert_is_empty,
-        reason = "assert!(x.is_empty()) reads better than the machine fix"
-    )]
     fn test_render_editor_with_diff_empty_content() {
         let lines =
             super::super::editor::render_editor_with_diff("", "", &primary_cursor(0, 0), &[], None);
-        assert!(lines.is_empty());
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].to_string(), "\u{2588}");
     }
 
     #[test]

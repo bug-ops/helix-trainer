@@ -17,12 +17,15 @@ mod composed_changes;
 pub mod find_state;
 mod insert_mode;
 mod insert_session;
+mod macro_replay;
 mod mode;
 pub(crate) mod pairs;
 pub mod register_file;
+use crate::helix::InsertInput;
+use crate::helix::keys::macro_text;
 use crate::helix::normal_command::NormalCommand;
-use crate::helix::{InsertInput, RecordedAction};
 use crate::limits::MAX_LIVE_DOCUMENT_CHARS;
+use crossterm::event::KeyEvent;
 use undo::HistoryEntry;
 pub mod search_state;
 pub mod snapshot;
@@ -42,7 +45,8 @@ use crate::helix::repeat::{RecordedInsert, RepeatBuffer};
 use composed_changes::ComposedChanges;
 use helix_core::auto_pairs::AutoPairs;
 use helix_core::graphemes::next_grapheme_boundary;
-use helix_core::{ChangeSet, Operation, Range, Rope, Selection, Transaction};
+use helix_core::line_ending::auto_detect_line_ending;
+use helix_core::{ChangeSet, LineEnding, Operation, Range, Rope, Selection, Transaction};
 use mode::Session;
 
 // Re-export mode typestate markers
@@ -164,6 +168,10 @@ pub struct HelixSimulator<M: EditorMode = NormalMode> {
     /// The language's auto-pairs as the Helix hook consumes them
     pub(super) auto_pairs: AutoPairs,
 
+    /// The document's line ending, detected once from the initial text so that
+    /// deleting every line break does not change it, as in `hx`
+    pub(super) line_ending: LineEnding,
+
     /// Flag to prevent recording during repeat execution
     pub(super) is_repeating: bool,
 
@@ -255,7 +263,7 @@ impl<M: EditorMode> HelixSimulator<M> {
         register: Register,
     ) -> Result<(), SimulatorError> {
         match self.macro_recorder.stop() {
-            Some((target, actions)) => self.registers.set_macro(target, actions),
+            Some((target, keys)) => self.registers.set(target, macro_text::encode(&keys)),
             None => self.macro_recorder.start(register.write_target()?),
         }
         Ok(())
@@ -371,6 +379,7 @@ impl<M: EditorMode> HelixSimulator<M> {
             indent_unit: self.indent_unit,
             language: self.language,
             auto_pairs: self.auto_pairs,
+            line_ending: self.line_ending,
             is_repeating: self.is_repeating,
             repeat_depth: self.repeat_depth,
             search_state: self.search_state,
@@ -396,7 +405,9 @@ impl HelixSimulator<NormalMode> {
 
     /// A Normal-mode simulator over `doc` with `selection` and default everything else
     fn with_state(doc: Rope, selection: Selection) -> Self {
+        let line_ending = auto_detect_line_ending(&doc).unwrap_or(LineEnding::LF);
         Self {
+            line_ending,
             doc,
             selection,
             history: Vec::new(),
@@ -421,12 +432,15 @@ impl HelixSimulator<NormalMode> {
     /// Create a new simulator from an `EditorSnapshot` (starts in Normal mode)
     ///
     /// This is the preferred way to initialize from serialized state.
-    /// Uses char offsets directly, without row/col conversion.
+    /// Uses char offsets directly, without row/col conversion. The view starts
+    /// with the cursor inside it, as in `hx`.
     pub fn from_snapshot(snapshot: &EditorSnapshot) -> Self {
         let rope = Rope::from(snapshot.content());
         let selection = snapshot.to_helix_selection();
 
-        Self::with_state(rope, selection)
+        let mut sim = Self::with_state(rope, selection);
+        commands::view::ensure_cursor_in_view(&mut sim);
+        sim
     }
 
     /// Transition to Insert mode without running an entering command
@@ -579,15 +593,6 @@ impl AnyModeSimulator {
         }
     }
 
-    /// Record a successfully-executed action into the active macro, if
-    /// currently recording. No-op if not recording or mid-replay.
-    fn record_macro_action(&mut self, action: impl FnOnce() -> RecordedAction) {
-        match self {
-            Self::Normal(sim) => sim.macro_recorder.record(action),
-            Self::Insert(sim) => sim.macro_recorder.record(action),
-        }
-    }
-
     /// Get current mode as enum
     pub fn mode(&self) -> Mode {
         match self {
@@ -637,7 +642,10 @@ impl AnyModeSimulator {
     ///
     /// Returns a [`SimulatorError`] if the command does not exist or fails.
     pub fn execute_command(&mut self, cmd: &str) -> Result<(), SimulatorError> {
-        self.atomically(|sim| commands::execute_command_any_mode(sim, cmd))
+        self.player_action(
+            |mode| typed_keys_of(mode, cmd, || InsertInput::parse(cmd)),
+            |sim| commands::execute_command_any_mode(sim, cmd),
+        )
     }
 
     /// Execute typed Insert-mode input, handling the transition back to Normal mode.
@@ -653,7 +661,10 @@ impl AnyModeSimulator {
         &mut self,
         input: &crate::helix::InsertInput,
     ) -> Result<(), SimulatorError> {
-        self.atomically(|sim| commands::execute_insert_any_mode(sim, input))
+        self.player_action(
+            |mode| typed_keys_of(mode, input.command(), || input.clone()),
+            |sim| commands::execute_insert_any_mode(sim, input),
+        )
     }
 
     /// Whether `{count}mr{from}<to>` would find its pairs now; changes nothing
@@ -684,12 +695,46 @@ impl AnyModeSimulator {
         &mut self,
         command: &crate::helix::normal_command::NormalCommand,
     ) -> Result<(), SimulatorError> {
-        self.atomically(|sim| commands::execute_normal_any_mode(sim, command))
+        self.player_action(
+            |mode| match mode {
+                Mode::Normal => command_macro_keys(command),
+                Mode::Insert => InsertInput::from_command(command).keys(),
+            },
+            |sim| commands::execute_normal_any_mode(sim, command),
+        )
     }
 
-    /// Run one player command so that a refusal for size leaves no trace.
+    /// Run one player action atomically, and append the keys that type it to
+    /// the macro being recorded.
     ///
-    /// A counted command or a macro replay makes several edits, and the cap
+    /// The action that starts or stops a recording is not part of it. A failed
+    /// action is recorded, as in `hx`, except one refused for size.
+    fn player_action(
+        &mut self,
+        keys: impl FnOnce(Mode) -> Vec<KeyEvent>,
+        run: impl FnOnce(&mut Self) -> Result<(), SimulatorError>,
+    ) -> Result<(), SimulatorError> {
+        let keys = self.is_recording_macro().then(|| keys(self.mode()));
+        let result = self.atomically(run);
+        if let Some(keys) = keys
+            && !matches!(result, Err(SimulatorError::DocumentTooLarge { .. }))
+        {
+            self.macro_recorder_mut().record(keys);
+        }
+        result
+    }
+
+    fn macro_recorder_mut(&mut self) -> &mut MacroRecorder {
+        match self {
+            Self::Normal(sim) => &mut sim.macro_recorder,
+            Self::Insert(sim) => &mut sim.macro_recorder,
+        }
+    }
+
+    /// Run one player command so that a refusal for size or for the replay
+    /// budget leaves no trace.
+    ///
+    /// A counted command or a macro replay makes several edits, and a cap
     /// may only be hit by a later one.
     fn atomically(
         &mut self,
@@ -697,7 +742,11 @@ impl AnyModeSimulator {
     ) -> Result<(), SimulatorError> {
         let checkpoint = self.clone();
         let result = run(self);
-        if matches!(result, Err(SimulatorError::DocumentTooLarge { .. })) {
+        if matches!(
+            result,
+            Err(SimulatorError::DocumentTooLarge { .. }
+                | SimulatorError::ReplayBudgetExceeded { .. })
+        ) {
             *self = checkpoint;
         }
         result
@@ -843,51 +892,22 @@ impl AnyModeSimulator {
 
         result
     }
+}
 
-    /// Execute one repetition of a macro replay (`q`)
-    ///
-    /// Replays `actions` by running each through the same dispatch path as
-    /// live input, so replay never duplicates dispatch logic. A failed action
-    /// ends the replay unless hx would carry on (a missing surround pair).
-    /// No-op if already inside a replay (prevents runaway recursion) or if the
-    /// replay-depth budget is exhausted. Only callable from Normal mode -
-    /// callers must check this first.
-    pub(super) fn execute_macro_replay(
-        &mut self,
-        actions: &[RecordedAction],
-    ) -> Result<(), SimulatorError> {
-        let Self::Normal(sim) = self else {
-            return Ok(());
-        };
-        if !sim.macro_recorder.begin_replay() {
-            return Ok(());
-        }
+/// What a macro records for `command`: nothing for `Q` and `q` themselves.
+fn command_macro_keys(command: &NormalCommand) -> Vec<KeyEvent> {
+    match command {
+        NormalCommand::Macro(_) => Vec::new(),
+        other => other.keys(),
+    }
+}
 
-        let mut result = Ok(());
-        for action in actions {
-            let step = match action {
-                RecordedAction::Command(command) => {
-                    commands::execute_normal_any_mode(self, command)
-                }
-                RecordedAction::Insert(input) => commands::execute_insert_any_mode(self, input),
-            };
-            if let Err(error) = step
-                && !commands::macro_carries_on(&error)
-            {
-                result = Err(error);
-                break;
-            }
-        }
-
-        // Replay may have ended in either mode (e.g. a stored macro that
-        // enters Insert with no trailing Escape), so end_replay must run
-        // regardless of self's current variant.
-        match self {
-            Self::Normal(sim) => sim.macro_recorder.end_replay(),
-            Self::Insert(sim) => sim.macro_recorder.end_replay(),
-        }
-
-        result
+/// [`command_macro_keys`] for a command string, which is typed text in Insert mode.
+fn typed_keys_of(mode: Mode, cmd: &str, insert: impl FnOnce() -> InsertInput) -> Vec<KeyEvent> {
+    match mode {
+        Mode::Normal => NormalCommand::parse(cmd)
+            .map_or_else(|_| Vec::new(), |command| command_macro_keys(&command)),
+        Mode::Insert => insert().keys(),
     }
 }
 

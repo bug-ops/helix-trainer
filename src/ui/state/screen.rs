@@ -10,8 +10,8 @@ use crate::config::ScenarioCategory;
 use crate::game::{
     Abandoned, Active, Completed, Feedback, GameSession, PlayableScenario, SessionAfterAction,
 };
+use crate::helix::keys::InputStateMachine;
 use crate::ids::ScenarioId;
-use crate::input::typestate::InputStateMachine;
 use crate::learning::{ReviewSession, ScenarioMastery};
 use crate::minigame::MiniGameSession;
 use crate::ui::state::{QuestProgressChange, XPBreakdown};
@@ -313,6 +313,14 @@ impl TaskSession {
         match self {
             Self::Active(session) => session,
             Self::Completed(task) => &task.session,
+        }
+    }
+
+    /// Size the view to the editor panel that draws it, in either state
+    pub(crate) fn fit_view(&mut self, panel: crate::helix::simulator::view_state::ViewSize) {
+        match self {
+            Self::Active(session) => session.fit_view(panel),
+            Self::Completed(task) => task.session.fit_view(panel),
         }
     }
 
@@ -841,7 +849,7 @@ impl MiniGameData {
 /// # Examples
 ///
 /// ```
-/// use helix_trainer::input::typestate::InputStateMachine;
+/// use helix_trainer::helix::keys::InputStateMachine;
 /// use helix_trainer::ui::state::InputStateAccess;
 ///
 /// #[derive(Default)]

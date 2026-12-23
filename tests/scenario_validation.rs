@@ -12,8 +12,8 @@ use helix_trainer::game::{GameSession, PlayableScenario};
 use helix_trainer::grammar::commands::{
     CMD_REPLAY_MACRO, CMD_SELECT_REGEX, CMD_SPLIT_SELECTION, CMD_TOGGLE_MACRO_RECORDING,
 };
+use helix_trainer::helix::keys::{HandlerResult, InputStateMachine, parse_helix_key_string};
 use helix_trainer::helix::simulator::command_line::CommandLine;
-use helix_trainer::input::typestate::{HandlerResult, InputStateMachine, parse_helix_key_string};
 
 #[test]
 fn test_all_scenarios_load_successfully() {
@@ -638,33 +638,11 @@ struct Untaught {
 
 /// Keys that no bundled scenario teaches yet. Sorted by key; the guard fails on a stale entry, so
 /// the list can only shrink as the coverage issues land.
-const UNTAUGHT: &[Untaught] = &[
-    Untaught {
-        key: "Alt-x",
-        name: "shrink_to_line_bounds",
-        reason: "tracked by #141",
-    },
-    Untaught {
-        key: "zb",
-        name: "align_view_bottom",
-        reason: "#785, view-only, not assertable by target",
-    },
-    Untaught {
-        key: "zm",
-        name: "align_view_middle",
-        reason: "#785, view-only, not assertable by target",
-    },
-    Untaught {
-        key: "zt",
-        name: "align_view_top",
-        reason: "#785, view-only, not assertable by target",
-    },
-    Untaught {
-        key: "zz",
-        name: "align_view_center",
-        reason: "#785, view-only, not assertable by target",
-    },
-];
+const UNTAUGHT: &[Untaught] = &[Untaught {
+    key: "Alt-x",
+    name: "shrink_to_line_bounds",
+    reason: "tracked by #807",
+}];
 
 /// Keys that the bundled scenarios teach: a normalized `solution.commands` token with its count
 /// prefix stripped, or a `commands_taught` value.

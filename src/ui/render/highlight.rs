@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use crate::helix::{Language, SelectionBounds};
-use crate::ui::render::editor::{CursorInfo, clusters};
+use crate::ui::render::editor::{CursorInfo, clusters, panel_lines};
 use ratatui::{
     style::{Color, Style},
     text::{Line, Span},
@@ -121,8 +121,7 @@ pub(crate) fn highlight_code_with_multi_cursor(
     let theme = &THEME_SET.themes["base16-eighties.dark"];
     let mut highlighter = HighlightLines::new(syntax, theme);
 
-    content
-        .lines()
+    panel_lines(content, cursors)
         .enumerate()
         .map(|(line_idx, line_text)| {
             // Get highlighted spans from syntect

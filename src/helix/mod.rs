@@ -20,6 +20,7 @@ pub mod error;
 pub mod goldens;
 pub mod indent;
 mod insert_input;
+pub mod keys;
 pub mod language;
 pub mod macro_recorder;
 mod newline_indent;
@@ -30,6 +31,7 @@ pub mod register;
 pub mod registry;
 pub mod repeat;
 pub mod simulator;
+mod typed_keys;
 
 pub use indent::{IndentUnit, TabWidth};
 pub use insert_input::InsertInput;

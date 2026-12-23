@@ -5,7 +5,7 @@ use crate::helix::error::SimulatorError;
 use crate::helix::simulator::pairs::PairIndex;
 use crate::helix::simulator::{EditorMode, HelixSimulator};
 use helix_core::{
-    Range, RopeSlice, Selection,
+    Range, RopeSlice,
     doc_formatter::TextFormat,
     graphemes::prev_grapheme_boundary,
     line_ending::line_end_char_index,
@@ -14,6 +14,26 @@ use helix_core::{
     text_annotations::TextAnnotations,
 };
 use std::num::NonZeroUsize;
+
+/// Move every range with `motion`, which places a range as the Normal-mode
+/// motion does. Select mode keeps the anchor and takes the head to the new
+/// cursor, as the `extend_*` commands of `hx` do, and ranges that then overlap
+/// merge only afterwards.
+fn move_ranges<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+    mut motion: impl FnMut(RopeSlice, Range) -> Range,
+) {
+    let slice = sim.doc.slice(..);
+    let extend = sim.select_mode;
+    sim.selection = sim.selection.clone().transform(|range| {
+        let moved = motion(slice, range);
+        if extend {
+            range.put_cursor(slice, moved.cursor(slice), true)
+        } else {
+            moved
+        }
+    });
+}
 
 /// Move left by count characters
 ///
@@ -25,11 +45,10 @@ pub fn move_left<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: usize,
 ) -> Result<(), SimulatorError> {
-    let slice = sim.doc.slice(..);
     let text_fmt = TextFormat::default();
     let mut annotations = TextAnnotations::default();
 
-    let new_selection = sim.selection.clone().transform(|range| {
+    move_ranges(sim, |slice, range| {
         movement::move_horizontally(
             slice,
             range,
@@ -40,8 +59,6 @@ pub fn move_left<M: EditorMode>(
             &mut annotations,
         )
     });
-
-    sim.selection = new_selection;
     Ok(())
 }
 
@@ -55,11 +72,10 @@ pub fn move_right<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: usize,
 ) -> Result<(), SimulatorError> {
-    let slice = sim.doc.slice(..);
     let text_fmt = TextFormat::default();
     let mut annotations = TextAnnotations::default();
 
-    let new_selection = sim.selection.clone().transform(|range| {
+    move_ranges(sim, |slice, range| {
         movement::move_horizontally(
             slice,
             range,
@@ -70,8 +86,6 @@ pub fn move_right<M: EditorMode>(
             &mut annotations,
         )
     });
-
-    sim.selection = new_selection;
     Ok(())
 }
 
@@ -149,8 +163,7 @@ type WordMotion = fn(RopeSlice, Range, usize) -> Range;
 /// character; a point cursor the motion does not move stays a point. The motion
 /// counts chars, so its result is aligned to keep a CRLF whole.
 fn move_words<M: EditorMode>(sim: &mut HelixSimulator<M>, count: usize, motion: WordMotion) {
-    let slice = sim.doc.slice(..);
-    sim.selection = sim.selection.clone().transform(|range| {
+    move_ranges(sim, |slice, range| {
         let covered = range.min_width_1(slice).grapheme_aligned(slice);
         let moved = motion(slice, covered, count);
         if moved == covered {
@@ -246,8 +259,7 @@ pub fn move_next_long_word_end<M: EditorMode>(
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
 /// with the fallible commands that share the registry's function type.
 pub fn move_line_start<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
-    let text = sim.doc.slice(..);
-    sim.selection = sim.selection.clone().transform(|range| {
+    move_ranges(sim, |text, range| {
         let line_start = text.line_to_char(range.cursor_line(text));
         range.put_cursor(text, line_start, false)
     });
@@ -264,8 +276,7 @@ pub fn move_line_start<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(),
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
 /// with the fallible commands that share the registry's function type.
 pub fn move_line_end<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
-    let text = sim.doc.slice(..);
-    sim.selection = sim.selection.clone().transform(|range| {
+    move_ranges(sim, |text, range| {
         let line = range.cursor_line(text);
         let line_start = text.line_to_char(line);
         let pos = prev_grapheme_boundary(text, line_end_char_index(&text, line)).max(line_start);
@@ -284,7 +295,9 @@ pub fn move_document_start<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     count: NonZeroUsize,
 ) -> Result<(), SimulatorError> {
-    goto_line(sim, count);
+    move_ranges(sim, |text, range| {
+        range.put_cursor(text, goto_line_start(text, count), false)
+    });
     Ok(())
 }
 
@@ -324,11 +337,72 @@ fn find_target(
     }
 }
 
-/// Shared body of `f`/`F`/`t`/`T` and `Alt-.`.
+/// The range `f`/`F`/`t`/`T` and `Alt-.` give `range`.
 ///
-/// Each range extends from its cursor to the found position, as in
-/// helix-term 25.07.1 (`f a d` deletes through the `a`). The search spans the
-/// whole buffer, not just the cursor line; a range with no match is unchanged.
+/// It extends from its cursor to the found position, as in helix-term 25.07.1
+/// (`f a d` deletes through the `a`). The search spans the whole buffer, not
+/// just the cursor line; a range with no match is unchanged.
+fn found_range(
+    text: RopeSlice,
+    range: Range,
+    ch: char,
+    find_type: FindKind,
+    direction: FindDirection,
+    count: usize,
+) -> Range {
+    let search_start = if range.anchor < range.head {
+        range.head - 1
+    } else {
+        range.head
+    };
+    find_target(text, ch, search_start, count, find_type, direction).map_or(range, |head| {
+        Range::point(range.cursor(text)).put_cursor(text, head, true)
+    })
+}
+
+/// The range `f`/`F`/`t`/`T` followed by `Enter` give `range`, as helix-term
+/// 25.07.1 `find_char_line_ending`: the target is the `count`-th line ending,
+/// one further when the cursor already sits on that edge of its line. The last
+/// line, and the first one going backwards, leave the range as it is.
+fn found_line_ending(
+    text: RopeSlice,
+    range: Range,
+    find_type: FindKind,
+    direction: FindDirection,
+    count: usize,
+) -> Range {
+    let cursor = range.cursor(text);
+    let cursor_line = range.cursor_line(text);
+    let further = count.saturating_sub(1);
+    let line = match direction {
+        FindDirection::Forward => {
+            let on_edge = line_end_char_index(&text, cursor_line) == cursor;
+            let line = (cursor_line + usize::from(on_edge)).saturating_add(further);
+            (line < text.len_lines() - 1).then_some(line)
+        }
+        FindDirection::Backward => {
+            let on_edge = find_type == FindKind::Till && text.line_to_char(cursor_line) == cursor;
+            cursor_line
+                .checked_sub(further.saturating_add(usize::from(on_edge)))
+                .filter(|&line| line > 0)
+        }
+    };
+    let Some(line) = line else {
+        return range;
+    };
+    let pos = match (direction, find_type) {
+        (FindDirection::Forward, FindKind::Find) => line_end_char_index(&text, line),
+        (FindDirection::Forward, FindKind::Till) => {
+            line_end_char_index(&text, line).saturating_sub(1)
+        }
+        (FindDirection::Backward, FindKind::Find) => line_end_char_index(&text, line - 1),
+        (FindDirection::Backward, FindKind::Till) => text.line_to_char(line),
+    };
+    Range::point(cursor).put_cursor(text, pos, true)
+}
+
+/// Shared body of `f`/`F`/`t`/`T`. A `'\n'` target is the line ending, which,
+/// as in `hx`, `Alt-.` does not remember.
 fn find_char<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     ch: char,
@@ -336,18 +410,15 @@ fn find_char<M: EditorMode>(
     direction: FindDirection,
     count: usize,
 ) {
+    if ch == '\n' {
+        move_ranges(sim, |text, range| {
+            found_line_ending(text, range, find_type, direction, count)
+        });
+        return;
+    }
     sim.find_state.set(ch, find_type, direction);
-
-    let text = sim.doc.slice(..);
-    sim.selection = sim.selection.clone().transform(|range| {
-        let search_start = if range.anchor < range.head {
-            range.head - 1
-        } else {
-            range.head
-        };
-        find_target(text, ch, search_start, count, find_type, direction).map_or(range, |head| {
-            Range::point(range.cursor(text)).put_cursor(text, head, true)
-        })
+    move_ranges(sim, |text, range| {
+        found_range(text, range, ch, find_type, direction, count)
     });
 }
 
@@ -411,6 +482,17 @@ pub fn till_prev_char<M: EditorMode>(
     Ok(())
 }
 
+/// Start of line `count` (1-based), clamped to the last real line
+fn goto_line_start(text: RopeSlice, count: NonZeroUsize) -> usize {
+    let len_lines = text.len_lines();
+    let max_line = if text.line(len_lines - 1).len_chars() == 0 {
+        len_lines.saturating_sub(2)
+    } else {
+        len_lines - 1
+    };
+    text.line_to_char((count.get() - 1).min(max_line))
+}
+
 /// Go to line `count` (1-based), clamped to the last real line (Helix `{n}G`, `{n}gg`)
 ///
 /// A trailing empty line produced by a final newline is not a target, matching
@@ -418,13 +500,7 @@ pub fn till_prev_char<M: EditorMode>(
 /// count never reach this function.
 pub(crate) fn goto_line<M: EditorMode>(sim: &mut HelixSimulator<M>, count: NonZeroUsize) {
     let text = sim.doc.slice(..);
-    let len_lines = text.len_lines();
-    let max_line = if text.line(len_lines - 1).len_chars() == 0 {
-        len_lines.saturating_sub(2)
-    } else {
-        len_lines - 1
-    };
-    let pos = text.line_to_char((count.get() - 1).min(max_line));
+    let pos = goto_line_start(text, count);
     sim.selection = sim
         .selection
         .clone()
@@ -442,8 +518,7 @@ pub(crate) fn goto_line<M: EditorMode>(sim: &mut HelixSimulator<M>, count: NonZe
 pub fn goto_first_nonwhitespace<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
-    let text = sim.doc.slice(..);
-    sim.selection = sim.selection.clone().transform(|range| {
+    move_ranges(sim, |text, range| {
         let line = range.cursor_line(text);
         text.line(line)
             .chars()
@@ -487,29 +562,9 @@ pub fn goto_last_modification<M: EditorMode>(
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
 /// with the fallible commands that share the registry's function type.
 pub fn goto_last_line<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
-    let total_lines = sim.doc.len_lines();
-    let doc_len = sim.doc.len_chars();
-
-    if doc_len == 0 {
-        sim.selection = Selection::point(0);
-        return Ok(());
-    }
-
-    let mut last_line = total_lines.saturating_sub(1);
-
-    let last_line_start = sim.doc.line_to_char(last_line);
-    let last_line_len = if last_line + 1 < total_lines {
-        sim.doc.line_to_char(last_line + 1) - last_line_start
-    } else {
-        doc_len - last_line_start
-    };
-
-    if last_line_len == 0 && last_line > 0 {
-        last_line = last_line.saturating_sub(1);
-    }
-
-    let line_start = sim.doc.line_to_char(last_line);
-    sim.selection = Selection::point(line_start);
+    move_ranges(sim, |text, range| {
+        range.put_cursor(text, goto_line_start(text, NonZeroUsize::MAX), false)
+    });
     Ok(())
 }
 
@@ -527,9 +582,9 @@ pub fn goto_last_line<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), 
 /// Never fails: always returns `Ok(())`. The `Result` keeps the signature uniform
 /// with the fallible commands that share the registry's function type.
 pub fn match_brackets<M: EditorMode>(sim: &mut HelixSimulator<M>) -> Result<(), SimulatorError> {
-    let index = PairIndex::new(&sim.doc, sim.language);
-    let slice = sim.doc.slice(..);
-    sim.selection = sim.selection.clone().transform(|range| {
+    let doc = sim.doc.clone();
+    let index = PairIndex::new(&doc, sim.language);
+    move_ranges(sim, |slice, range| {
         index
             .matching(range.cursor(slice))
             .map_or(range, Range::point)
@@ -607,7 +662,11 @@ pub fn repeat_last_motion<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
 ) -> Result<(), SimulatorError> {
     if let Some((ch, find_type, direction)) = sim.find_state.get() {
-        find_char(sim, ch, find_type, direction, 1);
+        let text = sim.doc.slice(..);
+        sim.selection = sim
+            .selection
+            .clone()
+            .transform(|range| found_range(text, range, ch, find_type, direction, 1));
     }
     Ok(())
 }
@@ -615,7 +674,8 @@ pub fn repeat_last_motion<M: EditorMode>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::helix::simulator::HelixSimulator;
+    use crate::helix::simulator::{AnyModeSimulator, HelixSimulator};
+    use helix_core::Selection;
 
     fn cursor(sim: &HelixSimulator) -> usize {
         sim.selection.primary().cursor(sim.doc.slice(..))
@@ -624,6 +684,28 @@ mod tests {
     fn bounds(sim: &HelixSimulator) -> (usize, usize) {
         let r = sim.selection.primary();
         (r.anchor, r.head)
+    }
+
+    /// Recorded in `hx` 25.07.1
+    #[test]
+    fn find_and_till_reach_the_line_ending() {
+        for (text, keys, expected) in [
+            ("abcd\nef\ngh", &["f\n"][..], "ef\ngh"),
+            ("abcd\nef\ngh", &["t\n"], "\nef\ngh"),
+            ("abcd\nef\ngh", &["2f\n"], "gh"),
+            ("abcd\nef\ngh", &["j", "l", "F\n"], "abcd\ngh"),
+            ("abcd\nef\ngh", &["j", "l", "T\n"], "abcd\n\ngh"),
+            ("abcd\nef", &["j", "f\n"], "abcd\nf"),
+            ("abcxc\nefc", &["fc", "f\n", "Alt-."], "abcxc"),
+            ("ab\r\ncd\r\n", &["f\n"], "cd\r\n"),
+            ("ab\ncd\nef", &["v", "f\n", "f\n"], "ef"),
+        ] {
+            let mut sim = AnyModeSimulator::new(text.to_string());
+            for key in keys.iter().copied().chain(["d"]) {
+                sim.execute_command(key).unwrap();
+            }
+            assert_eq!(sim.display().content(), expected, "{text:?} {keys:?}");
+        }
     }
 
     #[test]

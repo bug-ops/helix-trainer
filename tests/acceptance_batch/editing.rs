@@ -1,8 +1,12 @@
 //! Key-level editor behaviour. Expected buffers were recorded from hx 25.07.1.
 //! Covers #712, #714, #715, #716, #717, #673, #671 and #711.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use crate::common::{bundled, content, is_completed, key, play, scenario, type_keys};
 use crossterm::event::{KeyCode, KeyModifiers};
+use helix_trainer::game::LiveScenario;
 use helix_trainer::helix::Language;
 use helix_trainer::ui::AppState;
 
@@ -205,4 +209,19 @@ fn test_711_paste_that_would_exceed_the_document_cap_is_refused() {
         after == before,
         "refused paste leaves the document unchanged"
     );
+}
+
+#[test]
+fn replay_with_a_failing_step_is_one_action() {
+    let task = scenario("accept_replay", "ab\ncd\n", (0, 0), "zz\nzd\n", (1, 0));
+    let mut live = LiveScenario::new(Arc::new(task));
+    for command in ["Q", "fb", "rz", "Q", "j", "gh"] {
+        live.apply_text(command, Duration::ZERO).expect(command);
+    }
+    let before = live.action_count();
+
+    live.apply_text("q", Duration::ZERO).expect("replay");
+
+    assert_eq!(live.action_count(), before + 1);
+    assert!(live.is_completed());
 }

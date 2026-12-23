@@ -1,8 +1,8 @@
 //! Locale lookup for achievement, quest and error text
 //!
 //! The domain types hold ids and parameters only; the player-visible names and
-//! descriptions resolve here, from `achievements.<id>.*`, `quests.<template_id>.*` and
-//! `errors.*` in `locales/`.
+//! descriptions resolve here, from `achievements.<id>.*`, `quests.<template_id>.*`,
+//! `quests.scenario_completion.*` and `errors.*` in `locales/`.
 
 use rust_i18n::t;
 
@@ -88,6 +88,7 @@ pub fn simulator_error(error: &SimulatorError) -> String {
         SimulatorError::ReplayBudgetExceeded { max } => {
             t!("errors.simulator.replay_budget_exceeded", max = max)
         }
+        SimulatorError::InvalidMacro => t!("errors.simulator.invalid_macro"),
         SimulatorError::CommandLineInInsertMode => {
             t!("errors.simulator.command_line_in_insert_mode")
         }
@@ -144,9 +145,11 @@ pub fn quest_description(quest: &Quest) -> String {
             command = command.as_str(),
             target = progress.target()
         ),
-        QuestType::ScenarioCompletion { progress } => {
-            t!(key.as_str(), target = progress.target())
-        }
+        // Every such template reads the same, so the sentence depends on the number alone
+        QuestType::ScenarioCompletion { progress } => match progress.target() {
+            1 => t!("quests.scenario_completion.one", target = 1),
+            target => t!("quests.scenario_completion.other", target = target),
+        },
         QuestType::SpeedRun {
             scenario_id,
             time_limit,
@@ -198,6 +201,7 @@ mod tests {
             },
             SimulatorError::DocumentTooLarge { max: 9 },
             SimulatorError::ReplayBudgetExceeded { max: 9 },
+            SimulatorError::InvalidMacro,
             SimulatorError::CommandLineInInsertMode,
             CommandLineError::NotACommand {
                 input: "x".to_string(),

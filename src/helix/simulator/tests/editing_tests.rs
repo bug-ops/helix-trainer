@@ -161,29 +161,24 @@ fn test_new_edit_after_undo_clears_redo_stack() {
 
 #[test]
 fn test_noop_command_after_undo_does_not_clear_pending_redo() {
-    // Critic finding S3: a command that produces a pure-retain (no-op)
-    // changeset — e.g. uppercasing a point selection, which has no text to
-    // change — must not wipe a pending redo_stack. Exercised through the
-    // real command path (Alt-`) rather than a hand-built Transaction.
-    let mut sim = AnyModeSimulator::new("test\n".to_string());
+    // Critic finding S3: a command that produces an empty changeset (here
+    // Alt-` in an empty document, with no grapheme under the cursor) must not
+    // wipe a pending redo_stack. Exercised through the real command path
+    // rather than a hand-built Transaction.
+    let mut sim = AnyModeSimulator::new(String::new());
 
-    sim.execute_command(CMD_SELECT_LINE).unwrap();
-    sim.execute_command(CMD_DELETE_SELECTION).unwrap();
+    sim.execute_command(CMD_INSERT).unwrap();
+    sim.execute_command("a").unwrap();
+    sim.execute_command("Escape").unwrap();
+    sim.execute_command(CMD_UNDO).unwrap();
     assert_eq!(sim.display().content(), "");
 
-    sim.execute_command(CMD_UNDO).unwrap();
-    assert_eq!(sim.display().content(), "test\n");
-
-    // Undo restores the pre-delete line selection; collapse it to a point
-    // selection (anchor == head): no text to uppercase, so this produces an
-    // empty changeset.
-    sim.execute_command(CMD_COLLAPSE_SELECTION).unwrap();
     sim.execute_command(CMD_SWITCH_TO_UPPERCASE).unwrap();
-    assert_eq!(sim.display().content(), "test\n");
+    assert_eq!(sim.display().content(), "");
 
     // The pending redo from the earlier undo must still be intact.
     sim.execute_command(CMD_REDO).unwrap();
-    assert_eq!(sim.display().content(), "");
+    assert_eq!(sim.display().content(), "a");
 }
 
 #[test]

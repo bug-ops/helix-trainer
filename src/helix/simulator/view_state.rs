@@ -58,6 +58,8 @@ pub(crate) struct CursorCell {
     pub(crate) row: usize,
     /// Display column: tabs advance to their stop, wide characters take two
     pub(crate) col: usize,
+    /// Last display column the cursor needs: `col + 1` on a wide character, else `col`
+    pub(crate) last_col: usize,
 }
 
 /// View state for the editor viewport
@@ -223,8 +225,8 @@ impl ViewState {
     /// Whether `cell` is one of the cells of the view, margins aside
     pub(crate) fn contains(&self, cell: CursorCell) -> bool {
         (self.top_line..self.bottom_line()).contains(&cell.row)
-            && (self.left_col..self.left_col.saturating_add(self.visible_cols()))
-                .contains(&cell.col)
+            && cell.col >= self.left_col
+            && cell.last_col < self.left_col.saturating_add(self.visible_cols())
     }
 
     /// Move the view, never the cursor, until both axes hold `cell`
@@ -344,7 +346,11 @@ mod tests {
 
     #[test]
     fn aligned_runs_the_command_and_then_keeps_the_cursor_in_view() {
-        let cell = CursorCell { row: 29, col: 0 };
+        let cell = CursorCell {
+            row: 29,
+            col: 0,
+            last_col: 0,
+        };
         let view = ViewState::new();
         let top = |alignment| view.aligned(alignment, cell).top_line();
 

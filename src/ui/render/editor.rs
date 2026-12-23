@@ -288,18 +288,8 @@ fn visible_cells(line: Line<'static>, tab_width: TabWidth, skip: usize) -> Line<
     Line::from(spans)
 }
 
-/// Draw one editor panel: the part of `view` it has room for, around `cursor`.
-fn render_panel(
-    frame: &mut Frame,
-    area: Rect,
-    block: Block<'_>,
-    lines: Vec<Line<'static>>,
-    (view, cursor): (&ViewState, CursorCell),
-    tab_width: TabWidth,
-) {
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-
+/// The rows and columns of `view` that a panel of `inner` cells draws around `cursor`.
+fn drawn_window(view: &ViewState, cursor: CursorCell, inner: Rect) -> (Range<usize>, Range<usize>) {
     let rows = drawn_cells(
         view.top_line(),
         cursor.row,
@@ -312,6 +302,22 @@ fn render_panel(
         view.visible_cols(),
         inner.width.into(),
     );
+    (rows, cols)
+}
+
+/// Draw one editor panel: the part of `view` it has room for, around `cursor`.
+fn render_panel(
+    frame: &mut Frame,
+    area: Rect,
+    block: Block<'_>,
+    lines: Vec<Line<'static>>,
+    (view, cursor): (&ViewState, CursorCell),
+    tab_width: TabWidth,
+) {
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let (rows, cols) = drawn_window(view, cursor, inner);
     let text_area = Rect {
         width: u16::try_from(cols.len()).map_or(inner.width, |w| w.min(inner.width)),
         height: u16::try_from(rows.len()).map_or(inner.height, |h| h.min(inner.height)),
@@ -477,19 +483,28 @@ pub(super) fn render_editor_pair<S: PlayableScenario + ?Sized>(
         &target_selections,
         scenario.language(),
     );
-    // Unless the Target panel has a view of its own, both panels draw the same window, so that
-    // their lines and columns stay aligned.
+    let target_block = Block::default()
+        .title(target_title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Green));
+    // Both panels draw the same window, so that their lines and columns stay aligned, unless
+    // the Target panel has a view of its own or that window leaves its cursor out.
+    let target_cell = live.target_cursor_cell();
     let own_view = live.target_view();
-    let target_window = own_view
-        .as_ref()
-        .map_or((view, cursor), |own| (own, live.target_cursor_cell()));
+    let target_window = own_view.as_ref().map_or_else(
+        || {
+            let (rows, cols) = drawn_window(view, cursor, target_block.inner(target_area));
+            let shown = rows.contains(&target_cell.row)
+                && cols.contains(&target_cell.col)
+                && cols.contains(&target_cell.last_col);
+            (view, if shown { cursor } else { target_cell })
+        },
+        |own| (own, target_cell),
+    );
     render_panel(
         frame,
         target_area,
-        Block::default()
-            .title(target_title)
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(Color::Green)),
+        target_block,
         target_lines,
         target_window,
         tab_width,
@@ -1353,6 +1368,43 @@ mod tests {
         let (cursor_row, text) = target_panel(&draw(&tall, (22, 0)));
         assert!(cursor_row.is_some_and(|row| row.contains("line22")));
         assert!(text.contains("line00") && !text.contains("line24"));
+    }
+
+    #[test]
+    fn test_render_editor_pair_target_window_holds_a_target_cursor_the_shared_one_leaves_out() {
+        use crate::game::GameSession;
+        use crate::testing::ScenarioBuilder;
+
+        let tall = (0..30)
+            .map(|i| format!("line{i:02}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let long = format!("start{}mark", "-".repeat(150));
+        let wide = "\u{4e2d}".repeat(40);
+        // 7 rows and 37 columns, as on the Task screen at 80x24.
+        let draw = |content: &str, target: (usize, usize), rows, cols| {
+            let mut scenario = ScenarioBuilder::new()
+                .id("panel_target_drawn_window_test")
+                .setup_content(content)
+                .target_content(content)
+                .target_cursor(target.0, target.1)
+                .build();
+            scenario.metadata.view.rows = std::num::NonZeroU16::new(rows);
+            scenario.metadata.view.cols = std::num::NonZeroU16::new(cols);
+            draw_fitted(GameSession::new(scenario).unwrap(), 78, 9)
+        };
+
+        // Inside the 24 rows of the view, below the 7 the Current cursor selects.
+        let (cursor_row, _) = target_panel(&draw(&tall, (15, 0), 24, 37));
+        assert!(cursor_row.is_some_and(|row| row.contains("line15")));
+
+        // Inside the 200 columns of the view, right of the 37 drawn.
+        let (cursor_row, _) = target_panel(&draw(&long, (0, 155), 24, 200));
+        assert!(cursor_row.is_some_and(|row| row.contains("mark")));
+
+        // A wide character whose second cell is past the last drawn column.
+        let (cursor_row, _) = target_panel(&draw(&wide, (0, 18), 24, 37));
+        assert!(cursor_row.is_some());
     }
 
     // ==================== render_editor_pair vertical follow-cursor scroll (#339) ====================

@@ -11,8 +11,10 @@ use crate::helix::simulator::snapshot::EditorSnapshot;
 use crate::helix::simulator::view_state::{CursorCell, ViewAlignment, ViewSize, ViewState};
 use crate::helix::simulator::{AnyModeSimulator, EditorMode, HelixSimulator};
 use crate::helix::{EditorDisplay, Pos};
+use helix_core::graphemes::{grapheme_width, next_grapheme_boundary};
 use helix_core::movement::Direction;
 use helix_core::{Range, Rope, Selection};
+use std::borrow::Cow;
 
 /// Whether a scroll takes the cursor along (`hx` `sync_cursor`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,8 +87,20 @@ fn primary_cursor_line<M: EditorMode>(sim: &HelixSimulator<M>) -> usize {
 /// The display cell of the primary cursor of `selection` in `doc`
 fn cell_of(doc: &Rope, selection: &Selection, tab_width: TabWidth) -> CursorCell {
     let text = doc.slice(..);
-    let (row, col) = visual_position(text, selection.primary().cursor(text), tab_width);
-    CursorCell { row, col }
+    let cursor = selection.primary().cursor(text);
+    let (row, col) = visual_position(text, cursor, tab_width);
+    let under = Cow::from(text.slice(cursor..next_grapheme_boundary(text, cursor)));
+    // Past the end of the document there is no grapheme to measure.
+    let width = if under.is_empty() {
+        1
+    } else {
+        grapheme_width(&under)
+    };
+    CursorCell {
+        row,
+        col,
+        last_col: col + width.saturating_sub(1),
+    }
 }
 
 fn primary_cursor_cell<M: EditorMode>(sim: &HelixSimulator<M>) -> CursorCell {

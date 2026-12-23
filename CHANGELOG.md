@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Scenarios for `zz`, `zt`, `zb` and `zm`, and a `[scenarios.metadata.view]` field that pins the view and requires an alignment (#PR)
+- `f`, `F`, `t` and `T` accept `Tab` and `Enter`, as in Helix (#PR)
 - Two scenarios teach `zj` and `zk` (#806)
 - `fsrs_model_eval` takes its verdict from the whole-day elapsed form and reads a recorded review log with `--log <path>` (#806)
 - `(` and `)` rotate the primary selection and `g.` goes to the last change, each taught by a scenario (#806)
@@ -38,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking**: The key state machine moved from `input::typestate` to `helix::keys`, together with `KeyContext` (#PR)
+- **Breaking**: Macros are stored as key text and replayed key by key; `NormalCommand::keys` returns the keys of every command (#PR)
+- **Breaking**: The editor panel follows the simulator view and pages by its own height; `ScenarioMetadata` gains `view` and `ScenarioValidationError` two variants (#PR)
+- **Breaking**: `CompletionRule::is_satisfied` takes the command ids used; new `AfterAllTaughtCommands` rule (#PR)
+- **Breaking**: `PerformancePoint::time_ratio` and `efficiency` are typed `Ratio` and `Efficiency` (#PR)
 - **Breaking**: `PerformancePoint::new`, `PerformanceTier::from_metrics` and `ScoreCalculator::calculate` take `Ratio` and the new `Efficiency` instead of two `f64` (#806)
 - **Breaking**: An invalid regex in the `s`, `S`, `K` and `Alt-K` prompts now shows an error; `PromptKind::forwards_invalid_pattern` is removed (#806)
 - **Breaking**: Arcade, Survival and Challenge share scenarios from a `ScenarioPool` instead of copying one per pick (#806)
@@ -153,6 +160,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A scenario cursor below the first screen starts inside the view (#PR)
+- `a`, `` ` ``, `Alt-backtick`, `K` and `Alt-K` act on the whole grapheme under a point cursor (#PR)
+- Goto motions in Select mode extend every cursor, and `Alt-x` shrinks each selection to its own line bounds (#PR)
+- Emptying a CRLF document keeps its line ending (#PR)
+- `mm`, `mim` and `mdm` match Helix in more comment, quote, fence, tag and link cases, and Insert-mode `Tab` in single-line statements (#PR)
+- Command arguments accept modified and AltGr characters, and `r` `Tab` inserts a tab (#PR)
+- Horizontal scrolling counts display cells (#PR)
+- The editor panel shows the cursor inside selections, on the character Helix puts it on (#PR)
+- `search_selection_001` can no longer be completed without `Alt-*` (#PR)
+- Quest descriptions use the plural for targets above one (#PR)
+- `fsrs_model_eval` scores FSRS-6 same-day reviews at the fractional gap, and `hx_differential` uses a private tmux server (#PR)
+- The Miri workflow skips tests too slow to finish within the job limit (#PR)
 - A failed terminal setup no longer leaves the shell in raw mode (#806)
 - `s`, `S`, `K` and `Alt-K` no longer leave a selection splitting a combining mark or CRLF (#806)
 - A UTF-8 byte order mark no longer makes `profile.json` or `config.json` unreadable (#806)

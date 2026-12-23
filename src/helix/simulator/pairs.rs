@@ -660,13 +660,11 @@ impl PairIndex {
         pos: usize,
         mut later: impl Iterator<Item = usize>,
     ) -> Option<(usize, usize)> {
-        let closes = |at: usize| self.partner(at).is_some_and(|open| open < at);
-        let close = match self.partner(pos) {
-            Some(_) => self.partner(pos)?,
-            None => later.find(|&at| closes(at))?,
-        };
-        let open = self.partner(close)?;
-        Some((open.min(close), open.max(close)))
+        let end = self
+            .partner(pos)
+            .or_else(|| later.find(|&at| self.partner(at).is_some_and(|open| open < at)))?;
+        let other = self.partner(end)?;
+        Some((end.min(other), end.max(other)))
     }
 
     /// The pair `hx` finds from `pos` of a fence without a grammar that ends

@@ -224,9 +224,20 @@ Follow-up (2026-11-12 design: capture #638, example verdict form and `--log` mod
 > [!note] Implemented 2026-12-22 (#639)
 > `examples/fsrs_model_eval.rs` takes the verdict from the declared whole-day form, reports fractional elapsed as sensitivity, and judges a recorded log with `--log <path>` and 5 command-level bootstrap resamples. A line torn inside a multi-byte character counts as malformed.
 >
-> **Amended 2026-12-23 (#786), declared before the re-run**: the FSRS-6 prediction is `(1 + factor * t / S)^decay` with `decay = -w[20]`, `factor = 0.9^(1/decay) - 1` and `t` the unrounded gap in days. Stored state updates and the elapsed forms above are unchanged. Before scoring, the example compares this function with `FSRS::current_retrievability` at whole-day gaps over several stabilities and exits with an error on a mismatch. The synthetic corpus is then re-run and its numbers recorded here. The FSRS-6 same-day log-loss, the same-day gains and the same-day verdict cells of the 2026-11-12 table above are affected by the rounding described below and are not reliable. The outcome stays DEFER.
+> **Amended 2026-12-23 (#786), declared before the re-run**: the FSRS-6 prediction is `(1 + factor * t / S)^decay` with `decay = -w[20]`, `factor = 0.9^(1/decay) - 1` and `t` the unrounded gap in days. Stored state updates and the elapsed forms above are unchanged. Before scoring, the example compares this function with `FSRS::current_retrievability` at whole-day gaps over several stabilities and exits with an error on a mismatch. The FSRS-6 same-day log-loss, the same-day gains and the same-day verdict cells of the 2026-11-12 table above came from whole-day rounding of the FSRS-6 gap and are superseded by the re-run below. The outcome stays DEFER.
 >
-> **Blocker for the re-run (#786)**: in `fsrs` 7.0.0 the FSRS-6 retrievability rounds the gap to whole days, so a same-day gap under 12 hours is scored as certain recall. The FSRS-6 same-day log-loss, and with it `gain_same`, is not reliable until that is settled; this also bears on the numbers of the table above.
+> **Resolved (#786)**: in `fsrs` 7.0.0 the FSRS-6 retrievability rounds the gap to whole days, so a same-day gap under 12 hours was scored as certain recall. The amendment above removes this from the evaluation.
+
+> [!important] Synthetic re-run (2026-12-23, `fsrs` 7.0.0, example commit a0556a8)
+> Same synthetic corpus and validity results as above (36,535 same-day and 30,392 multi-day events, 0.76% excluded), two runs identical. Gain is `gain_same` of FR-006; the multi-day ratio is `LL7_multi / LL6_multi`.
+>
+> | Model and elapsed form | Same-day log-loss | Multi-day log-loss | Same-day gain vs FSRS-6 | Multi-day ratio |
+> |------------------------|-------------------|--------------------|-------------------------|-----------------|
+> | FSRS-6, whole-day state, fractional scoring | 0.2016 | 1.0519 | baseline | baseline |
+> | FSRS-7, whole-day elapsed | 0.2443 | 0.9562 | -21.18% | 0.9090 |
+> | FSRS-7, fractional elapsed | 0.1964 | 1.1035 | 2.57% | 1.0491 |
+>
+> FR-006 computes NO-GO for both forms on each of the 5 seeds and in aggregate (the whole-day form passed both bars before the fix). The recorded outcome stays **DEFER**: the evidence is synthetic only. No scheduler change.
 
 ## 12. See Also
 

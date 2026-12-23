@@ -45,7 +45,9 @@ WHEN a replay runs THE SYSTEM SHALL read the register as paste does (anything bu
 
 **Old**: the budget counts "macro length times the count of the key", in recorded actions.
 
-**New**: the limit of 10,000 applies to the number of keys times the count. A replayed `.` is one recorded key. The check still runs before anything is replayed.
+**New**: The limit of 10,000 applies twice. Before anything is replayed, the number of keys times the count must not exceed it. While the replay runs, every executed step counts: each repetition of a counted command that repeats, and each step of the Insert session a `.` replays; a command that takes its count itself (`999G`) is one step. WHEN either limit is exceeded THE SYSTEM SHALL report `ReplayBudgetExceeded` and leave text, selection, mode, registers and undo history as they were.
+
+At merge the FR-132 statement that a replayed `.` and a counted command are one action each is removed.
 
 ### FR-133 (#619)
 

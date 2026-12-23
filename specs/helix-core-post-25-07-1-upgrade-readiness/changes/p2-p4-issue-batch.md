@@ -97,7 +97,7 @@ THE document line ending SHALL be detected once when the simulator is built and 
 
 ### FR-059 (#794)
 
-**New** (added rule, `rs`): for a statement on one line, outside brackets opened on that line, Insert-mode `Tab` moves each cursor by its position: inside a word to the word end; in `use` or `let` before the right-hand side to after `;`; past the first token of the right-hand side to before `;`; in an expression statement or bare words to the end of the expression, before a `;` or ` {` at depth 0, else the line end. When the innermost bracket is a `{` of an earlier line, this rule runs before the enclosing-closer rule. Statements over several lines and nested operands stay different from `hx` (they need a syntax tree).
+**New** (added rule, `rs`): for a statement on one line, outside brackets opened on that line, Insert-mode `Tab` moves each cursor by its position: inside a word to the word end; in `use` or `let` before the right-hand side to after `;`; past the first token of the right-hand side to before `;`; in an expression statement or bare words to the end of the expression, before a `;` or ` {` at depth 0, else the line end; bare words inside a block, with the cursor between words, go past the closing `}` instead (`foo bar`), and at top level to the line end. When the innermost bracket is a `{` of an earlier line, this rule runs before the enclosing-closer rule. Statements over several lines and nested operands stay different from `hx` (they need a syntax tree).
 
 | Text | Cursor column, then where `Tab` goes |
 |---|---|
@@ -128,7 +128,7 @@ THE document line ending SHALL be detected once when the simulator is built and 
 
 1. From text in a plain comment `mm` goes to the closer of the next pair in that comment (cases 1 and 4; this reverses item 2 of #774, user decision: follow `hx`).
 2. In prose a quote matches the nearest earlier same quote among its siblings, else the nearest later one (cases 2, 11, 12).
-3. In a fence without a grammar nothing encloses the position; in a Rust fence a `)` follows the same rule as `hx` (cases 5, 6); a fence closes only on a mark at least as long as the one that opened it (case 7).
+3. In a fence without a grammar nothing encloses a position on a word; from punctuation the lookup takes the next closer, as `hx` does (`(b, c)`, `mdm` on `b`, where the search position is the comma). In a Rust fence a `)` follows the same rule as `hx` (cases 5, 6); a fence closes only on a mark at least as long as the one that opened it (case 7).
 4. `<letter` is an HTML tag only when it really forms one (case 10).
 5. Brackets inside strings of a Rust fence are masked, as in unfenced Rust (case 13).
 6. `[..]` and `<..>` inside a link destination are not inline nodes (case 14).

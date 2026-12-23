@@ -6,7 +6,7 @@ tags:
   - delta
   - scenarios
 created: 2026-12-23
-status: proposed
+status: implemented
 related:
   - "[[scenario-coverage-for-implemented-commands/spec]]"
   - "[[constitution]]"
@@ -15,13 +15,13 @@ related:
 # Delta: View Command Scenarios and Required Commands
 
 > [!info] Change
-> Open delta against [[scenario-coverage-for-implemented-commands/spec]] for the P2-P4 issue batch (#785, #791, #800). Merged into the spec and archived at spec sync.
+> Merged into [[scenario-coverage-for-implemented-commands/spec]] on 2026-12-23 (P2-P4 issue batch (#785, #791, #800)).
 
 ## ADDED
 
 ### FR-042 (#785)
 
-THE SYSTEM SHALL provide one scenario each for `zz`, `zt`, `zb` and `zm` with a view target ([[helix-core-post-25-07-1-upgrade-readiness/changes/p2-p4-issue-batch]] FR-090), all pinned, all `after_taught_commands`. With 24 rows and the cursor on line 30 the view starts are `zt` 25, `zz` 19, `zb` 12. The `zb` scenario starts with a move (cursor line 40, `10k`, `zb`), because the first view is already the bottom one. The `zm` scenario needs a long line and pinned `cols`. The Target panel draws the target view.
+THE SYSTEM SHALL provide one scenario each for `zz`, `zt`, `zb` and `zm` with a view target ([[helix-core-post-25-07-1-upgrade-readiness/changes/archive/2026-12-23-p2-p4-issue-batch]] FR-090), all pinned, all `after_taught_commands`. With 24 rows and the cursor on line 30 the view starts are `zt` 25, `zz` 19, `zb` 12. The `zb` scenario starts with a move (cursor line 40, `10k`, `zb`), because the first view is already the bottom one. The `zm` scenario needs a long line and pinned `cols`. The Target panel draws the target view.
 
 **Priority**: must
 
@@ -49,7 +49,7 @@ THE SYSTEM SHALL provide one scenario each for `zz`, `zt`, `zb` and `zm` with a 
 
 **Old**: `search_selection_001` SHALL use `completion = "after_taught_commands"`.
 
-**New**: it SHALL use `completion = "after_all_taught_commands"` ([[optimal-count-action-counter-unit/changes/p2-p4-issue-batch]]), so `/count` followed by `n` presses alone does not complete it.
+**New**: it SHALL use `completion = "after_all_taught_commands"` ([[optimal-count-action-counter-unit/changes/archive/2026-12-23-p2-p4-issue-batch]]), so `/count` followed by `n` presses alone does not complete it.
 
 ### Section 7, Out of Scope / Ask First
 
@@ -63,4 +63,4 @@ THE SYSTEM SHALL provide one scenario each for `zz`, `zt`, `zb` and `zm` with a 
 
 ## Deviations
 
-_Filled at spec sync._
+None. The `Alt-x` scenario is #807.

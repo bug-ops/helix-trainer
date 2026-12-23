@@ -433,7 +433,7 @@ THE SYSTEM SHALL enable bracketed paste at terminal setup and disable it on ever
 
 ### FR-177 (#696)
 
-WHEN text is pasted THE SYSTEM SHALL ignore it on every screen and in every mode, Insert included, and show a short localized notice. No pasted character runs as a key, and the pasted text is never logged. **Platform limitation**: `crossterm` 0.29 reports a paste only from its Unix parser, so on Windows a paste still arrives as key presses and runs as commands; this requirement is not met there (#798).
+WHEN text is pasted THE SYSTEM SHALL ignore it on every screen and in every mode, Insert included, and show a short localized notice. No pasted character runs as a key, and the pasted text is never logged. **Platform limitation**: `crossterm` 0.29 reports a paste only from its Unix parser, so on Windows a paste still arrives as key presses and runs as commands; this is an accepted limitation of `crossterm` (no paste detector, #798): this requirement is not met on Windows, tracked by #808.
 
 **Priority**: must
 

@@ -7,7 +7,7 @@ tags:
   - gamification
   - arcade
 created: 2026-12-23
-status: proposed
+status: implemented
 related:
   - "[[arcade-gamification-session-fixes/spec]]"
   - "[[constitution]]"
@@ -16,7 +16,7 @@ related:
 # Delta: Typed Performance Point, Shared Editor Layout, Quest Plurals
 
 > [!info] Change
-> Open delta against [[arcade-gamification-session-fixes/spec]] for the P2-P4 issue batch (#803, #804, #629). Merged into the spec and archived at spec sync.
+> Merged into [[arcade-gamification-session-fixes/spec]] on 2026-12-23 (P2-P4 issue batch (#803, #804, #629)).
 
 ## ADDED
 
@@ -44,4 +44,4 @@ THE scenario-completion quest description SHALL use a singular form for a target
 
 ## Deviations
 
-_Filled at spec sync._
+None.

@@ -115,9 +115,9 @@ Use EARS notation. Prefix with FR-NNN.
 | FR-002 | WHEN a valid regex pattern is confirmed after `s` THE SYSTEM SHALL narrow the current selection to all non-overlapping matches via `helix-core`'s `select_on_matches` | must |
 | FR-003 | WHEN a valid regex pattern is confirmed after `S` THE SYSTEM SHALL split the current selection at match boundaries via `helix-core`'s `split_on_matches` | must |
 | FR-004 | WHEN a regex pattern exceeds a maximum length or a match count exceeds `MAX_REGEX_SELECTION_MATCHES` (10,000) THE SYSTEM SHALL truncate/reject rather than panic or hang | must |
-| FR-005 | WHEN the user presses `Q` while idle THE SYSTEM SHALL begin recording successfully-executed commands into the selected register, `@` by default (FR-133) | must |
-| FR-006 | WHEN the user presses `Q` while recording THE SYSTEM SHALL stop recording and overwrite that register's macro with what was just captured (unconditionally, even if empty) | must |
-| FR-007 | WHEN the user presses `q` and the selected register holds a macro THE SYSTEM SHALL replay every stored command through `execute_command_any_mode`, the same dispatch path used for live input, bounded only by `MAX_MACRO_DEPTH` (10, replay recursion); the recording length is not capped (section 12, FR-127) | must |
+| FR-005 | WHEN the user presses `Q` while idle THE SYSTEM SHALL begin recording the keys of executed actions into the selected register, `@` by default (FR-133, FR-139) | WHEN the user presses `Q` while idle THE SYSTEM SHALL begin recording successfully-executed commands into the selected register, `@` by default (FR-133) | must |
+| FR-006 | WHEN the user presses `Q` while recording THE SYSTEM SHALL stop recording and overwrite that register with the key text of what was captured (FR-138), even if empty | WHEN the user presses `Q` while recording THE SYSTEM SHALL stop recording and overwrite that register's macro with what was just captured (unconditionally, even if empty) | must |
+| FR-007 | WHEN the user presses `q` THE SYSTEM SHALL replay the key text of the selected register (FR-140). `q` is one action, is ignored while recording, and `q` and `Q` inside a replay do nothing; the recording length is not capped (section 12, FR-127) | WHEN the user presses `q` and the selected register holds a macro THE SYSTEM SHALL replay every stored command through `execute_command_any_mode`, the same dispatch path used for live input, bounded only by `MAX_MACRO_DEPTH` (10, replay recursion); the recording length is not capped (section 12, FR-127) | must |
 | FR-008 | WHEN a command executes while a macro replay (`q`) is in progress THE SYSTEM SHALL NOT feed it back into the recording tap, even if recording is simultaneously active | must |
 | FR-009 | WHEN `s`/`S` scenario completions are recorded THE SYSTEM SHALL normalize the command id so scenario completions mint one FSRS card per skill (`select_regex`/`split_selection`) rather than one card per literal regex pattern typed | must |
 
@@ -134,7 +134,7 @@ Use EARS notation. Prefix with FR-NNN.
 
 | Entity | Description |
 |--------|-------------|
-| `MacroRecorder` (`src/helix/macro_recorder.rs`) | The recording in progress (destination register and actions) and the replay guard; the stored macro lives in the register file (FR-133) |
+| `MacroRecorder` (`src/helix/macro_recorder.rs`) | The recording in progress (destination register and keys) and the replay guard; the stored macro lives in the register file (FR-133) |
 | Regex prompt input | Transient typestate state collecting a pattern string, shared shape with the existing command-line prompt |
 
 No persistent (serialized) entities — macro state lives on `HelixSimulator`
@@ -149,9 +149,9 @@ transition that resets simulator state (see Edge Cases).
 | Pattern matches nothing inside the current selection | Selection unchanged (no-op), no error |
 | Match count would exceed `MAX_REGEX_SELECTION_MATCHES` | Truncated to the cap rather than hanging or panicking |
 | `Q` pressed a second time immediately after the first (nothing captured) | Stored macro is overwritten with an empty macro, discarding any prior one — deliberate, matches real Helix's `Q`/`q` parity (no separate "cancel without saving" gesture) |
-| `q` pressed with nothing stored, already replaying, or at `MAX_MACRO_DEPTH` | `begin_replay` returns `false` and changes nothing |
-| `.`-repeat executed while recording | Captured as the *expansion* of `.` (each resulting command individually), not the literal `.` character — deterministic regardless of repeat-buffer state at replay time |
-| `q` triggered while already recording | Deliberate no-op for the replay call itself: `execute_command_any_mode` checks `is_recording_macro()` before calling `execute_macro_replay()`, so a nested replay's effects would otherwise apply to the document without being captured |
+| `q` pressed with an empty register, a register with several values, or during a replay | No-op |
+| `.` executed while recording | Recorded as the key `.` |
+| `q` triggered while already recording | Ignored |
 | Session paused or ended mid-recording (Task/MiniGame screens consume bare `q` for `QuitApp`/`MiniGameBackToMenu` in some states) | In-progress recording is silently dropped along with the rest of simulator state — known limitation, not addressed by this change |
 | `"<reg>d`/`"<reg>c` register-scoped commands executed inside a macro | Handled as part of a later fix, see [[../register-command-mode-support/spec#11. Post-Release Extensions (v0.6.0)\|register-command-mode-support's extensions]] (`efeac9d`) |
 
@@ -170,8 +170,8 @@ transition that resets simulator state (see Edge Cases).
 - Run `cargo nextest run --workspace --all-features --lib --bins` after any
   change touching `src/helix/macro_recorder.rs` or
   `src/helix/simulator/commands/selection.rs`
-- Keep macro replay dispatching through `execute_command_any_mode` — never
-  introduce a parallel replay path that bypasses the registry
+- Keep macro replay feeding the same key state machine as typed input — never
+  introduce a parallel replay path that bypasses it
 
 ### Ask First
 - Raising the replay budget of FR-132
@@ -196,7 +196,7 @@ None. Named macro registers are specified in section 13.
 
 | ID | Requirement | Issue | Priority |
 |----|------------|-------|----------|
-| FR-101 | WHEN a Normal-mode key arrives with the Alt modifier THE INPUT LAYER SHALL NOT enter any plain-key pending state (`s`/`S` regex prompt, `g`/`z`/`m`/`[`/`]` leaders, `f`/`t`/`r` argument states, `"`, `:`, `q`, count digits); it SHALL either emit the Alt-bound command or stay in the current state. Chord classification SHALL be a closed type (`Plain`, `Alt`, `Ctrl`) matched exhaustively so an unhandled modifier is a compile error | #487 | must |
+| FR-101 | WHEN a Normal-mode key arrives with the Alt modifier THE INPUT LAYER SHALL NOT enter any plain-key pending state (`s`/`S` regex prompt, `g`/`z`/`m`/`[`/`]` leaders, `f`/`t`/`r` argument states, `"`, `:`, `q`, count digits); it SHALL either emit the Alt-bound command or stay in the current state. Chord classification SHALL be a closed type (`Plain`, `Alt`, `Ctrl`) matched exhaustively so an unhandled modifier is a compile error. The rule is about entering a pending state; WHILE the machine already waits for a character argument, FR-122 applies | #487 | must |
 | FR-102 | WHEN the user presses `Alt-s` in Normal mode THE SYSTEM SHALL execute `split_selection_on_newline` immediately, increment the action counter once, and leave the footer without a pending prompt; scenario 126 ("Split selection on newlines") SHALL be completable with solution `Alt-s` | #487 | must |
 | FR-103 | WHEN a count prefix is followed by `G` or `gg` THE SYSTEM SHALL go to that line (`2G` and `2gg` both go to line 2) and SHALL NOT cancel the command or re-interpret the following keys | #493 | must |
 | FR-104 | WHEN a count prefix is followed by `f`, `t`, `F` or `T` and a target character THE SYSTEM SHALL use the Nth occurrence (`3fa` selects up to the 3rd `a`), as a single command and a single action | #493 | must |
@@ -287,7 +287,7 @@ THEN  line 2 is `let sumum = a + b;` and line 3 is `    sumum`
 |----|------------|-------|----------|
 | FR-120 | THE HINT SHALL be opened and closed by `F1` only on the Task screen (the arcade has no hint feature, so `F1` is ignored there); no other key, and in particular not `?`, SHALL toggle it; the user-visible footer/help text SHALL read `Press F1 for hint` | #513, #509 | must |
 | FR-121 | WHEN the user presses `?` in Normal mode THE SYSTEM SHALL enter a backward-search prompt (a backward variant of the search-prompt pending state of [[../register-command-mode-support/spec#12.1 Search prompt (`/`) (#504, `/` only)\|register spec 12.1]], same typestate pattern, same pattern-length cap and invalid-regex `UserError` handling); WHEN confirmed with a non-empty pattern THE SYSTEM SHALL select the previous match before the cursor (wrapping at the start of the buffer), execute it as one command carrying the pattern under the command id `?` (the shared constant), and count one action; `n`/`N` continue from the stored pattern with `hx` 25.07.1 semantics | #513 | must |
-| FR-122 | WHEN a printable character `?` arrives in Insert mode, in any prompt (`/`, `?`, `s`, `S`, `K`, `Alt-K`, `:`) or as the argument character of a pending command (`f`, `t`, `F`, `T`, `r`, `m`) THE SYSTEM SHALL treat it as text or argument and SHALL NOT trigger any screen-level special key; special keys that are printable (`?`) SHALL be handled only while the input state machine is in its Base state, after Insert-mode and prompt states had the chance to consume the key; non-printable special keys (`F1`, `Ctrl-Q`) stay active in every input state; `Shift-/` is normalized to `?` | #509 | must |
+| FR-122 | WHEN a printable character `?` arrives in Insert mode, in any prompt (`/`, `?`, `s`, `S`, `K`, `Alt-K`, `:`) or as the argument character of a pending command (`f`, `t`, `F`, `T`, `r`, `m`) THE SYSTEM SHALL treat it as text or argument and SHALL NOT trigger any screen-level special key; special keys that are printable (`?`) SHALL be handled only while the input state machine is in its Base state, after Insert-mode and prompt states had the chance to consume the key; non-printable special keys (`F1`, `Ctrl-Q`) stay active in every input state; `Shift-/` is normalized to `?`. In an argument state any character key is the argument whatever its modifiers, without Ctrl and Alt (`r Ctrl-a` gives `a`, `f Alt-q` finds `q`); `Tab` and `Enter` are arguments of find (`f`, `t`, `F`, `T`) and replace (`r`) only, and in the other argument states they select nothing and end the pending state; every other key acts as `Escape`. In a prompt, plain characters and Ctrl+Alt (AltGr) characters are text, other chords are ignored, named keys pass. One AltGr predicate serves every input path (#796, #797). `ms Enter` is #813; AltGr commands and real Windows input are #817 | #509 | must |
 | FR-123 | WHEN the user presses `K` (`keep_selections`) or `Alt-K` (`remove_selections`) in Normal mode with an active selection THE SYSTEM SHALL open a regex prompt (same typestate pattern, caps and error handling as `s`/`S`, FR-001..FR-004) and on confirm keep (`K`) or remove (`Alt-K`) the selection ranges whose text matches the pattern; when no range would remain `hx` behavior applies and is asserted by a differential test Bare `K`/`Alt-K` with no pattern SHALL return a `UserError`; the prompts emit the command strings `? <pat>`, `K <pat>` and `Alt-K <pat>` | #510 | must |
 | FR-124 | WHEN the user presses `&` (`align_selections`) THE SYSTEM SHALL execute it immediately as one command and one action, without a prompt, with `hx` 25.07.1 alignment semantics | #510 | must |
 | FR-125 | WHEN `K`/`Alt-K` completions are recorded for review THE SYSTEM SHALL normalize the typed-pattern forms to the skill ids `keep_selections` and `remove_selections` (as FR-009 does for `s`/`S`), and `? sum` to the command `?` (as `/ sum` to `/`, see [[../fsrs-proptest-coverage-gap/spec#11. Follow-Up Requirements: Review Queue Ordering, Eq/Ord Agreement, Reviewable Commands (#433, #434, #505)\|FSRS spec FR-015]]) | #510, #513 | must |
@@ -345,9 +345,9 @@ WHEN  n is pressed  THEN the search goes forward (wrapping); N goes backward
 
 | ID | Requirement | Priority |
 |----|------------|----------|
-| FR-127 | THE macro recorder SHALL store every command recorded between the two `Q` presses; `MAX_MACRO_LENGTH` is removed and there is no recorder-specific length cap. Recording is bounded only by the session action limit (`MAX_USER_ACTIONS`, see [[optimal-count-action-counter-unit/spec#8. Typed Scorer Counts and Load-Time Invariants (#655)\|FR-013]]), because every recorded command is an executed user action | must |
+| FR-127 | THE macro recorder SHALL store every key recorded between the two `Q` presses; `MAX_MACRO_LENGTH` is removed and there is no recorder-specific length cap. A failed command is recorded and is not a user action, so a recording is bounded only by what the player types; the replay budget of FR-132 bounds what runs | THE macro recorder SHALL store every command recorded between the two `Q` presses; `MAX_MACRO_LENGTH` is removed and there is no recorder-specific length cap. Recording is bounded only by the session action limit (`MAX_USER_ACTIONS`, see [[optimal-count-action-counter-unit/spec#8. Typed Scorer Counts and Load-Time Invariants (#655)\|FR-013]]), because every recorded command is an executed user action | must |
 | FR-128 | THE recorder SHALL NOT drop any command silently. WHEN a command cannot be recorded for any reason THE SYSTEM SHALL surface an error and keep the already recorded commands unchanged; it SHALL NOT keep recording after dropping one | must |
-| FR-129 | THE existing invariant on a stored macro (a recording that ends in Insert mode is closed the same way as before this change) SHALL hold for any recording length | must |
+| FR-129 | THE stored key text of a recording that ends in Insert mode SHALL be closed the same way as before, for any recording length | THE existing invariant on a stored macro (a recording that ends in Insert mode is closed the same way as before this change) SHALL hold for any recording length | must |
 | FR-130 | `MAX_MACRO_DEPTH` (replay recursion, FR-007) is unchanged | must |
 
 ### 12.2 Acceptance Criteria
@@ -379,13 +379,13 @@ WHEN an invalid regular expression is confirmed in any regex or search prompt TH
 
 ### FR-132 (#672)
 
-One `q` key press SHALL replay at most 10,000 recorded actions, counted as macro length times the count of the key. A replayed `.`, a counted command and a whole-document command are one action each, so the budget bounds actions, not time or memory. The check runs before anything is replayed: WHEN it fails THE SYSTEM SHALL report `ReplayBudgetExceeded` with a visible message and change nothing.
+One `q` key press is limited to 10,000. The limit applies twice. Before anything is replayed, the number of keys times the count must not exceed it. While the replay runs, every executed step counts: each repetition of a counted command that repeats, and each step of the Insert session a `.` replays; a command that takes its count itself (`999G`) is one step. WHEN either limit is exceeded THE SYSTEM SHALL report `ReplayBudgetExceeded` and leave text, selection, mode, registers and undo history as they were.
 
-**Priority**: must. Cases: a long macro with `999q`, a macro holding `.`, a macro just under the budget.
+**Priority**: must. Cases: a long macro with `999q`, a macro holding `.`, a macro just under the budget. Work per step is not bounded (#815).
 
 ### FR-133 (#619)
 
-`"<r>Q` SHALL record into register `<r>` and `"<r>q` SHALL replay it. A bare `Q`/`q` uses register `@`, the same slot as `"@Q`/`"@q`. A macro is stored as recorded commands, not key text.
+`"<r>Q` SHALL record into register `<r>` and `"<r>q` SHALL replay it. A bare `Q`/`q` uses register `@`, the same slot as `"@Q`/`"@q`. A macro is stored as key text (FR-138).
 
 **Priority**: must
 
@@ -397,28 +397,50 @@ One `q` key press SHALL replay at most 10,000 recorded actions, counted as macro
 
 ### FR-135 (#619)
 
-WHEN register `<r>` holds no macro THE SYSTEM SHALL treat `"<r>q` as a no-op. A register holds text or a macro, last write wins ([[register-command-mode-support/spec]] FR-239).
+WHEN register `<r>` is empty or holds several values THE SYSTEM SHALL treat `"<r>q` as a no-op. Any single text value runs as keys; a register holds text only ([[register-command-mode-support/spec]] FR-239).
 
 **Priority**: must
 
 ### FR-136 (#620)
 
-THE `.` recorder and the macro recorder SHALL stay separate: `.` holds one Insert session, a macro holds commands. The module documentation states this and the `TODO` marker is removed. No behavior change.
+THE `.` recorder and the macro recorder SHALL stay separate: `.` holds one Insert session, a macro holds keys. The module documentation states this and the `TODO` marker is removed. No behavior change.
 
 **Priority**: should
 
 ### FR-137 (#764)
 
-WHEN `<from>` of `mr` is typed and no surrounding pair exists THE SYSTEM SHALL report the error at once and leave the pending state, so the next key is a new command. On `abc`: `mr(` then `d` reports the error and `d` runs (`bc`); `mr([` then `d` reports the error at `(`, then `[` starts a new key sequence that takes `d`, so the text stays `abc` (the #764 case). The check is read-only and fails exactly when `mr<from><to>` would fail. The abandoned `mr` is not a player action.
+WHEN `<from>` of `mr` is typed and no surrounding pair exists THE SYSTEM SHALL report the error at once and leave the pending state, so the next key is a new command. On `abc`: `mr(` then `d` reports the error and `d` runs (`bc`); `mr([` then `d` reports the error at `(`, then `[` starts a new key sequence that takes `d`, so the text stays `abc` (the #764 case). The check is read-only and fails exactly when `mr<from><to>` would fail. The abandoned `mr` is not a player action. The rule also applies during replay (FR-140).
 
 **Priority**: must
 
+### FR-138 (#795)
+
+A register SHALL hold text only; a macro is key text in the `hx` format: `<esc>`, `<ret>`, `<A-s>`, `<lt>`, `<gt>`, `<minus>`, `<space>`, one bare character for each plain key. `parse(encode(keys))` SHALL return the same keys for every recordable key.
+
+**Priority**: must. Cases: `"@p` after recording pastes `x<A-s>i<lt><minus><gt><space>x<esc>`; yanked `xd` runs with `"aq`.
+
+### FR-139 (#795)
+
+THE recorder SHALL record the keys of every executed player action: optional `"<reg>`, count digits, then the key text. A prompt is its key, the pattern and `Enter`; `:goto N` is typed out with `Enter`; a `'\n'` argument is `Enter`, a `'\t'` argument is `Tab`. It records one entry per action (`3x` stays `3x`, `.` stays `.`), only when recording was on before and after the action, and never `q`. A failed command is recorded too, except one refused with `DocumentTooLarge`.
+
+**Priority**: must
+
+### FR-140 (#795)
+
+WHEN a replay runs THE SYSTEM SHALL read the register as paste does (anything but exactly one value does nothing), parse the text, check the budget of FR-132, then feed one key state machine for all repetitions, or the Insert-mode key handling while in Insert mode, with the argument-key rule of FR-122. A failing step does not stop the replay and its error is dropped: a replay that started returns success and counts as one action, and completion is checked after it. An error is returned only for a refusal that leaves the text unchanged: unreadable key text (`InvalidMacro`), over budget, or `DocumentTooLarge` (stops and rolls back). WHEN `<from>` of `mr` has no surrounding pair during a replay THE SYSTEM SHALL leave the pending state, as FR-137 does for typed input. Unmodified arrow keys in the text move as `h`, `j`, `k`, `l`, whatever `enable_arrow_keys_in_normal_mode` says.
+
+**Priority**: must. Cases: a replay with a failing step raises the action count by one and a reached target completes the scenario; an unmatched `<` or `>` or an unknown key name runs nothing.
+
 ### Deviations
 
-- `"<r>p` does not paste a macro and yanked text does not run as one.
+- Macros hold canonical keys and replay without the custom keymap, so yanked key text has its stock meaning.
+- Keys abandoned while recording (`mr(` on a miss, `f Escape`) are not recorded.
+- A key sequence left open at the end of a replay is dropped.
+- A step that fails in a replay shows no notice (`hx` shows it in the status line).
+- Replayed macro text with a macOS composed character runs the Alt command (#816).
 - A macro cannot contain another `q`, because `q` is ignored while recording (`hx` blocks only the same register).
-- #764 applies to live input only: a macro holds commands, not keys, so replay of an `mr` whose pair is missing still differs from `hx`.
-- #672: the budget is checked before the replay instead of rolling back, and counts recorded actions, not work.
+- Real AltGr input on a Windows console is not verified; tests use synthesized key events (#817).
+- #672: an over-budget replay is refused or undone, and the budget counts steps, not work (#815).
 - #668: the error notification is queued by the state update itself, so handlers do not push their own.
 
 ## 14. See Also

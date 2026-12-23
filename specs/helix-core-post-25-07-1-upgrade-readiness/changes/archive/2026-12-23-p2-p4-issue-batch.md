@@ -7,7 +7,7 @@ tags:
   - helix-core
   - viewport
 created: 2026-12-23
-status: proposed
+status: implemented
 related:
   - "[[helix-core-post-25-07-1-upgrade-readiness/spec]]"
   - "[[constitution]]"
@@ -16,7 +16,7 @@ related:
 # Delta: View Follows the Panel, Match and Edit Fidelity
 
 > [!info] Change
-> Open delta against [[helix-core-post-25-07-1-upgrade-readiness/spec]] for the P2-P4 issue batch (#784, #788-#794, #799, #629, key arguments). Merged into the spec and archived at spec sync.
+> Merged into [[helix-core-post-25-07-1-upgrade-readiness/spec]] on 2026-12-23 (P2-P4 issue batch (#784, #788-#794, #799, #629, key arguments)).
 
 The reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection, and goldens come from `hx`, never from the simulator.
 
@@ -145,4 +145,7 @@ None.
 
 ## Deviations
 
-_Filled at spec sync._
+- FR-059: `Tab` stops at the end of a list item inside a block instead of treating it as a statement.
+- FR-073: of nested links the outermost one wins.
+- Before the first action the view is that of a just-opened file (FR-089).
+- Residuals: #809, #810, #811, #812, #814.

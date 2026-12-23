@@ -7,7 +7,7 @@ tags:
   - scenarios
   - scoring
 created: 2026-12-23
-status: proposed
+status: implemented
 related:
   - "[[optimal-count-action-counter-unit/spec]]"
   - "[[constitution]]"
@@ -16,7 +16,7 @@ related:
 # Delta: Completion Rule Requiring All Taught Commands and a View Target
 
 > [!info] Change
-> Open delta against [[optimal-count-action-counter-unit/spec]] for the P2-P4 issue batch (#785, #800). Merged into the spec and archived at spec sync.
+> Merged into [[optimal-count-action-counter-unit/spec]] on 2026-12-23 (P2-P4 issue batch (#785, #800)).
 
 ## ADDED
 
@@ -34,7 +34,7 @@ None.
 
 ### FR-008 (#800, #785)
 
-**New**: the one predicate also receives the used command ids, read only by `AfterAllTaughtCommands`. The target comparison is one function used by every path: text and selection snapshot, plus `view.target` when the scenario sets it ([[helix-core-post-25-07-1-upgrade-readiness/changes/p2-p4-issue-batch]] FR-090).
+**New**: the one predicate also receives the used command ids, read only by `AfterAllTaughtCommands`. The target comparison is one function used by every path: text and selection snapshot, plus `view.target` when the scenario sets it ([[helix-core-post-25-07-1-upgrade-readiness/changes/archive/2026-12-23-p2-p4-issue-batch]] FR-090).
 
 ### FR-010 and FR-011 (#800)
 
@@ -46,4 +46,4 @@ None.
 
 ## Deviations
 
-_Filled at spec sync._
+None.

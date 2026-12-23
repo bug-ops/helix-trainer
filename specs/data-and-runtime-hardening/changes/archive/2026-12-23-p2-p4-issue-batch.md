@@ -6,7 +6,7 @@ tags:
   - delta
   - runtime-hardening
 created: 2026-12-23
-status: proposed
+status: implemented
 related:
   - "[[data-and-runtime-hardening/spec]]"
   - "[[constitution]]"
@@ -15,7 +15,7 @@ related:
 # Delta: Windows Paste Is an Accepted Limitation
 
 > [!info] Change
-> Open delta against [[data-and-runtime-hardening/spec]] for the P2-P4 issue batch (#798). Merged into the spec and archived at spec sync.
+> Merged into [[data-and-runtime-hardening/spec]] on 2026-12-23 (P2-P4 issue batch (#798)).
 
 ## ADDED
 
@@ -35,4 +35,4 @@ None.
 
 ## Deviations
 
-_Filled at spec sync._
+None.

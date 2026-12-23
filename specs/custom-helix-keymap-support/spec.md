@@ -153,7 +153,7 @@ Deviations:
 
 | ID | Category | Requirement |
 |----|----------|-------------|
-| NFR-001 | Architectural consistency | New pending-input handling for remap expansion MUST follow the existing typestate pattern in `src/input/typestate/`; no parallel ad-hoc state tracking |
+| NFR-001 | Architectural consistency | New pending-input handling for remap expansion MUST follow the existing typestate pattern in `src/helix/keys/`; no parallel ad-hoc state tracking |
 | NFR-002 | Safety | `unsafe_code = "forbid"` (Cargo lint) MUST be preserved; a malformed, missing, or oversized `config.toml` MUST fall back to the stock keymap without blocking startup |
 | NFR-003 | Performance | Physical-key lookup on the gameplay hot path MUST NOT allocate for the common single-token case with no active remap (see `CanonicalKeys::is_single_token()`, added in the follow-up perf fix `8e0b6ef`) |
 | NFR-004 | Testability | Load-time validation, atomic apply, and every `KeymapWarningReason` variant MUST have dedicated unit coverage |

@@ -156,7 +156,7 @@ All group B scenarios go into `scenarios/en/selection/selection-manipulation.tom
 | ID | Requirement | Priority |
 |----|------------|----------|
 | FR-025 | THE SYSTEM SHALL provide at least one scenario each for `zj` and `zk` (scroll the view, with the cursor pushed to the scrolloff band edge as in `hx`), difficulty `intermediate`, in a document of at least 60 lines so that the fixed 24-row logical viewport of [[helix-core-post-25-07-1-upgrade-readiness/spec]] section 3.8.8 can scroll; the expected cursor SHALL come from the recorded hx goldens, not from the simulator. File: `scenarios/en/movement/view.toml` (new), category `movement`, tags include `view`, `viewport` | must |
-| FR-026 | `zz`, `zt`, `zb` and `zm` change only the view and leave the cursor and text unchanged, so they cannot be asserted by the `target` format. They SHALL stay on the guard allow-list (FR-029) with the reason "view-only, not assertable by target" (Q-001 decided: option a). `zm` stays permanently (no horizontal view). The missing `zz`, `zt`, `zb` scenarios are #785, which the allow-list reasons cite; the editor panel ignores the view offset (#784), so these keys have no visible effect yet | should |
+| FR-026 | `zz`, `zt`, `zb` and `zm` are asserted through the optional `view.target` scenario field (Q-001 decided: option c, #785); they are taught by FR-042 and are not on the guard allow-list | should |
 
 ### 3.7 Guard (all groups)
 
@@ -164,7 +164,7 @@ All group B scenarios go into `scenarios/en/selection/selection-manipulation.tom
 |----|------------|----------|
 | FR-027 | THE SYSTEM SHALL have a test that fails WHEN a registered command with `Binding::Helix(..)` in `normal_registry()` (`src/helix/registry/`) has its key neither in the set of normalized `solution.commands` tokens nor in the set of `metadata.commands_taught` values of the bundled `en` scenarios, and is not on the allow-list. The failure message SHALL name the command key and its Helix name | must |
 | FR-028 | THE guard SHALL compare keys after the same normalization the input layer applies (`normalize_command_id`, count prefix, typed-pattern suffix, register prefix), so that `12G` covers `G`, `s foo` covers `s`, `"ay` covers `"`, `:goto 3` covers `:` and `3h` covers `h`; it SHALL read the keys from the registry and the scenarios from the embedded loader, never from a hand-kept copy of either list | must |
-| FR-029 | THE allow-list SHALL be a single constant in the guard test (`key`, Helix name, one-line reason, tracking issue where one exists), sorted, and the guard SHALL ALSO fail when an allow-listed key IS taught (a stale entry), so the list can only shrink. Content: `Alt-x` (#141) and `zz`, `zt`, `zb`, `zm` (FR-026); no `zj` or `zk`. `Binding::TrainerAlias` entries are excluded by the filter, not by the allow-list | must |
+| FR-029 | THE allow-list SHALL be a single constant in the guard test (`key`, Helix name, one-line reason, tracking issue where one exists), sorted, and the guard SHALL ALSO fail when an allow-listed key IS taught (a stale entry), so the list can only shrink. Content: `Alt-x` (#807); no view key. `Binding::TrainerAlias` entries are excluded by the filter, not by the allow-list | must |
 | FR-030 | THE guard SHALL cover Insert-mode commands that exist only as simulator constants and are not in `normal_registry()` (`CMD_INSERT_DELETE_WORD_BACKWARD`, `CMD_INSERT_DELETE_TO_LINE_END`, `CMD_INSERT_ALT_BACKSPACE`) by an explicit list in the same test, until a registry for Insert mode exists ([NEEDS CLARIFICATION: Q-002]) | should |
 | FR-031 | A test SHALL fail WHEN a `*.toml` file under `scenarios/en/` is not embedded by `src/config/scenarios/embedded.rs` (FR-009), since a scenario file that is not embedded is silently never taught | must |
 | FR-032 | THE guard and the new tests SHALL live in `tests/scenario_validation.rs` (integration test, real `ScenarioLoader` and real registry, no mocks, per [[constitution]] Section III) and run under `cargo nextest run scenario` and the full suite | must |
@@ -173,7 +173,7 @@ All group B scenarios go into `scenarios/en/selection/selection-manipulation.tom
 
 #### FR-040 (#676)
 
-`search_selection_001` SHALL use `completion = "after_taught_commands"`, so reaching the target with a plain `/count` search alone does not complete it.
+`search_selection_001` SHALL use `completion = "after_all_taught_commands"` ([[optimal-count-action-counter-unit/spec]] FR-007), so `/count` followed by `n` presses alone does not complete it (#800).
 
 **Priority**: must
 
@@ -183,12 +183,15 @@ THE SYSTEM SHALL provide at least one scenario each for `(`, `)` and `g.`, follo
 
 **Priority**: must
 
+#### FR-042 (#785)
+
+THE SYSTEM SHALL provide one scenario each for `zz`, `zt`, `zb` and `zm` with a view target ([[helix-core-post-25-07-1-upgrade-readiness/spec]] FR-090), all pinned, all `after_taught_commands`. With 24 rows and the cursor on line 30 the view starts are `zt` 25, `zz` 19, `zb` 12. The `zb` scenario starts with a move (cursor line 40, `10k`, `zb`), because the first view is already the bottom one. The `zm` scenario needs a long line and pinned `cols`. The Target panel draws the target view.
+
+**Priority**: must
+
 > [!note] Deviations
-> - #676: the scenario can still be won without `Alt-*` by `/count n n n` or `/count N n`, because `n` is itself a taught command. A follow-up needs a completion rule that requires `Alt-*`.
 > - #646: both view scenarios use `completion = "after_taught_commands"`, because `40G` and `7G` solved them.
 > - #720: the rotation scenarios pick the third and fourth of five selections and the `g.` scenario uses `after_taught_commands`, so that no shorter solution exists (FR-008); a test searches for shortcuts.
-> - #646: the missing `zz`, `zt`, `zb` scenarios are #785; the editor panel that ignores the view offset is #784.
-> - #676: the `/count n n n` residual is #800.
 
 ## 4. Non-Functional Requirements
 
@@ -241,7 +244,7 @@ THEN  the not-embedded test fails and names the file
 ## 7. Open Questions
 
 > [!question] Open items
-> - Closed 2026-12-22 (Q-001, viewport assertions): option a, see FR-026. Chaining a paging key stays rejected.
+> - Closed 2026-12-23 (Q-001, viewport assertions): option c, see FR-026. Chaining a paging key stays rejected.
 > - [NEEDS CLARIFICATION: Q-002 Insert-mode registry] Insert-mode commands are simulator constants, not registry entries, so the guard cannot derive them (FR-030). Options: (a) a hard-coded list in the test (cheap, can drift); (b) register Insert-mode Helix commands with `Binding::Helix` in a second registry (consistent with FR-027, larger change, belongs to [[module-layering-and-typed-commands/spec]]). Default: (a).
 > - [NEEDS CLARIFICATION: Q-003 Locales] Only `scenarios/en/` exists. Should the guard run per available locale, or only `en`? Default: `en` only until a second locale ships.
 > - [NEEDS CLARIFICATION: Q-004 One id, two modes] `commands_taught` has no mode qualifier, so `Alt-d` (Normal no-yank delete and Insert forward word delete) is one id and one FSRS card. Options: keep one card (default; the Insert variant is documented in a hint only) or introduce a mode-qualified id (a profile and FSRS data change, out of scope here).
@@ -253,7 +256,7 @@ THEN  the not-embedded test fails and names the file
 | ID | Metric | Target |
 |----|--------|--------|
 | SC-001 | Registered Helix-bound normal-mode commands (`Binding::Helix`) with neither a `solution.commands` token nor a `commands_taught` entry, excluding the allow-list | 0 |
-| SC-002 | Allow-list size once groups A to D are merged | `Alt-x`, `zz`, `zt`, `zb`, `zm` and the Q-005 keys only; no key of groups A to D |
+| SC-002 | Allow-list size once groups A to D are merged | `Alt-x` and the Q-005 keys only; no key of groups A to D |
 | SC-003 | New scenarios in groups A to D | At least 24, each passing `cargo nextest run scenario` |
 | SC-004 | The guard fails on a deliberately removed scenario and on a stale allow-list entry (checked once when the guard is added) | Both fail with a message naming the key |
 | SC-005 | `test_all_scenario_ids_are_unique`, `test_bundled_commands_taught_are_normalized`, `test_quest_scenario_references_exist` after the change | Pass |
@@ -267,13 +270,13 @@ THEN  the not-embedded test fails and names the file
 - Update `CHANGELOG.md` `[Unreleased]` and this spec's status when a group lands.
 
 ### Ask first
-- Adding an optional field to the scenario TOML format (Q-001 option c) or an Insert-mode registry (Q-002 option b).
+- Adding a scenario TOML field other than the approved `[scenarios.metadata.view]`, or an Insert-mode registry (Q-002 option b).
 - Changing a simulator command so that a scenario can be written (the deviation is a bug against the upgrade-readiness spec first).
 - Adding an allow-list entry that is not listed in FR-029 or Q-005.
 
 ### Never
 - Weaken or skip `test_all_scenarios_execute_solution`, raise `tolerance` above 1, or write a scenario whose target equals its setup.
-- Teach a trainer-only alias (`^`, `Ctrl-r`) as if it were a Helix command, or claim `Alt-x` before #141 lands.
+- Teach a trainer-only alias (`^`, `Ctrl-r`) as if it were a Helix command, or claim `Alt-x` before #807 lands.
 - Put scenario or spec drafts outside `scenarios/en/` and `specs/`, or reference untracked paths from the scenarios or this spec.
 
 ## 10. See Also

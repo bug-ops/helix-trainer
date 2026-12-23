@@ -1,3 +1,22 @@
+---
+aliases:
+  - Key-Level Macros, Argument Keys and AltGr (delta)
+tags:
+  - sdd
+  - delta
+  - macros
+  - input
+created: 2026-12-23
+status: implemented
+related:
+  - "[[regex-selection-and-macro-commands/spec]]"
+  - "[[constitution]]"
+---
+
+# Delta: Key-Level Macros, Argument Keys and AltGr
+
+> [!info] Change
+> Merged into [[regex-selection-and-macro-commands/spec]] on 2026-12-23 (P2-P4 issue batch (#795, #796, #797)).
 
 The reference is `hx` 25.07.1 with an empty configuration.
 
@@ -75,7 +94,7 @@ At merge the FR-132 statement that a replayed `.` and a counted command are one 
 
 ### FR-122 (#509, #796, #797)
 
-**New**: in an argument state any character key is the argument whatever its modifiers, without Ctrl and Alt (`r Ctrl-a` gives `a`, `f Alt-q` finds `q`); `Tab` and `Enter` are arguments of find (`f`, `t`, `F`, `T`) and replace (`r`) only, and in the other argument states they select nothing and end the pending state; every other key acts as `Escape`. `hx` also takes `Enter` (not `Tab`) as a surround-add character; `ms Enter` is not implemented and is left to a follow-up. In a prompt, plain characters and Ctrl+Alt (AltGr) characters are text, other chords are ignored, named keys pass. `f`, `t`, `F`, `T` with `Enter` find the line ending and with `Tab` find a tab (see [[helix-core-post-25-07-1-upgrade-readiness/changes/p2-p4-issue-batch]]); `r Tab` writes a tab. One AltGr predicate serves every input path.
+**New**: in an argument state any character key is the argument whatever its modifiers, without Ctrl and Alt (`r Ctrl-a` gives `a`, `f Alt-q` finds `q`); `Tab` and `Enter` are arguments of find (`f`, `t`, `F`, `T`) and replace (`r`) only, and in the other argument states they select nothing and end the pending state; every other key acts as `Escape`. `hx` also takes `Enter` (not `Tab`) as a surround-add character; `ms Enter` is not implemented and is left to a follow-up. In a prompt, plain characters and Ctrl+Alt (AltGr) characters are text, other chords are ignored, named keys pass. `f`, `t`, `F`, `T` with `Enter` find the line ending and with `Tab` find a tab (see [[helix-core-post-25-07-1-upgrade-readiness/changes/archive/2026-12-23-p2-p4-issue-batch]]); `r Tab` writes a tab. One AltGr predicate serves every input path.
 
 ## REMOVED
 
@@ -88,4 +107,5 @@ At merge the FR-132 statement that a replayed `.` and a counted command are one 
 - Keys abandoned while recording (`mr(` on a miss, `f Escape`) are not recorded.
 - A key sequence left open at the end of a replay is dropped.
 - A step that fails in a replay shows no notice (`hx` shows it in the status line).
-- Real AltGr input on a Windows console is not verified; tests use synthesized key events.
+- Real AltGr input on a Windows console is not verified; tests use synthesized key events (#817).
+- Follow-ups: #813, #815, #816.

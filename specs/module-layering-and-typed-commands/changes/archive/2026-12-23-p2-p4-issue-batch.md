@@ -6,7 +6,7 @@ tags:
   - delta
   - module-layering
 created: 2026-12-23
-status: proposed
+status: implemented
 related:
   - "[[module-layering-and-typed-commands/spec]]"
   - "[[constitution]]"
@@ -15,7 +15,7 @@ related:
 # Delta: Key State Machine in helix, Macros as Keys
 
 > [!info] Change
-> Open delta against [[module-layering-and-typed-commands/spec]] for the P2-P4 issue batch (#795). Merged into the spec and archived at spec sync.
+> Merged into [[module-layering-and-typed-commands/spec]] on 2026-12-23 (P2-P4 issue batch (#795)).
 
 ## ADDED
 
@@ -41,4 +41,4 @@ None.
 
 ## Deviations
 
-_Filled at spec sync._
+- `NormalCommand::parse` rejects a bare `f`, `F`, `t`, `T`, `r`, `/`, `?`, `K` or `Alt-K` and reads `^` as `gs`.

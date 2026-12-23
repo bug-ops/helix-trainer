@@ -7,7 +7,7 @@ tags:
   - registers
   - macros
 created: 2026-12-23
-status: proposed
+status: implemented
 related:
   - "[[register-command-mode-support/spec]]"
   - "[[constitution]]"
@@ -16,7 +16,7 @@ related:
 # Delta: Registers Hold Text Only
 
 > [!info] Change
-> Open delta against [[register-command-mode-support/spec]] for the P2-P4 issue batch (#795). Merged into the spec and archived at spec sync.
+> Merged into [[register-command-mode-support/spec]] on 2026-12-23 (P2-P4 issue batch (#795)).
 
 ## ADDED
 
@@ -42,4 +42,4 @@ None.
 
 ## Deviations
 
-_Filled at spec sync._
+None.

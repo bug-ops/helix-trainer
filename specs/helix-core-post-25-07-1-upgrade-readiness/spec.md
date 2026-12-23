@@ -235,12 +235,12 @@ Known keymap changes on master relevant here:
 | FR-056 | WHEN `Backspace` runs in Insert mode with the cursor between an auto-pair (`()`, `[]`, `\"\"`) THE SIMULATOR SHALL delete BOTH halves (`i ( Backspace Escape` gives the empty buffer; also `[` and `\"`), as hx does | #597 | must |
 | FR-057 | THE scenario `writing/code-fence.toml` SHALL use the solution `O`, backtick, backtick, backtick, `Delete`, `Escape`, `j`, `o`, backtick, backtick, backtick, `Delete`, `Escape` with `optimal_count` 13 (was 11): with auto-pair (FR-055) three typed backticks leave a fourth that `Delete` removes. The target text is unchanged. The scenario's parity claim is SIMULATOR OUTPUT versus the scenario target (Task and MiniGame completion, `cargo nextest run scenario`), NOT byte parity with hx: in hx the same keys leave a trailing `\n` after the final `Delete` (a hx quirk, see 3.8.6 table E), which the simulator does not reproduce and the spec does not claim to | #597 | must |
 | FR-058 | WHEN `Ctrl-r` is pressed in the Base input state on a gameplay screen (Task and Arcade) THE SYSTEM SHALL execute redo (the existing `TrainerAlias` path) instead of dropping the key. The Ctrl-key table (`b f u d c r`) is ONE table shared by the single-key mapping and the base-state Ctrl handler, with an end-to-end test (`handle_key_event(Ctrl-r)` after an undo redoes) | #592 | must |
-| FR-059 | WHEN Insert-mode `Tab` is pressed and ANY cursor has a non-whitespace character before it on its line THE SIMULATOR SHALL insert nothing for any cursor (hx `smart_tab`, on by default in 25.07.1, moves to the end of the parent syntax node instead of indenting; with a cursor in leading whitespace only, FR-031 applies unchanged). For `rs`, each cursor with text before it moves to just after the closer of the INNERMOST bracket pair (`()` `[]` `{}`) that encloses it, found with the lexer of the newline-indent rule (FR-039: strings and comments are skipped); when no pair encloses it, it moves to just after the closing `}` of the depth-0 block that opens later in the cursor line's item; otherwise, and for `py` and `md` ALWAYS, the cursor stays (hx without a syntax tree). This is a deterministic approximation of hx's tree-sitter parent-node jump without a syntax tree dependency (the user's choice for FR-039 applies); the three repro cases of the issue (`a Tab Escape`, `A Tab Escape`, `w a Tab Escape` on scenario 14) are golden-checked against hx and every mismatch is recorded in 3.8.4 (known: for `py` and `md` hx moves to the end of the ROOT node, so `A Tab` goes to the document end, where this rule stays; and for `rs` `f( a Tab` jumps to the function end in hx and to after `)` here). Exact tree-sitter parent-node fidelity is tracked by a follow-up issue | #583 | must |
+| FR-059 | WHEN Insert-mode `Tab` is pressed and ANY cursor has a non-whitespace character before it on its line THE SIMULATOR SHALL insert nothing for any cursor (hx `smart_tab`, on by default in 25.07.1, moves to the end of the parent syntax node instead of indenting; with a cursor in leading whitespace only, FR-031 applies unchanged). For `rs`, each cursor with text before it moves to just after the closer of the INNERMOST bracket pair (`()` `[]` `{}`) that encloses it, found with the lexer of the newline-indent rule (FR-039: strings and comments are skipped); when no pair encloses it, it moves to just after the closing `}` of the depth-0 block that opens later in the cursor line's item; otherwise, and for `py` and `md` ALWAYS, the cursor stays (hx without a syntax tree). This is a deterministic approximation of hx's tree-sitter parent-node jump without a syntax tree dependency (the user's choice for FR-039 applies); the three repro cases of the issue (`a Tab Escape`, `A Tab Escape`, `w a Tab Escape` on scenario 14) are golden-checked against hx and every mismatch is recorded in 3.8.4 (known: for `py` and `md` hx moves to the end of the ROOT node, so `A Tab` goes to the document end, where this rule stays; and for `rs` `f( a Tab` jumps to the function end in hx and to after `)` here). Exact tree-sitter parent-node fidelity is tracked by a follow-up issue. Amended by #794: see section 13 for the one-line statement rule | #583 | must |
 | FR-060 | WHEN `/`, `?`, `n` or `N` searches THE SIMULATOR SHALL port hx `search_impl` (helix-term `commands.rs` 2148-2203): the forward search starts at the primary range's `to()` (the next grapheme boundary for a point range) and the backward search at its `from()` (the previous grapheme boundary); the match range keeps `with_direction(primary.direction())`; a zero-width match is widened to one grapheme; a match with `end == 0` is skipped; the search wraps around; the match is smart-case: a pattern without an uppercase letter matches case-insensitively and a pattern with one matches case-sensitively (#624). The same smart-case rule applies to the `s`, `S`, `K` and `Alt-K` regex prompts, which share one `regex_prompt` in hx. All of them compile through one shared function (`compile_smart_case`), so `^` and `$` are line-anchored (multi-line) in `s`, `S`, `K` and `Alt-K` as in hx. So `/ $ Enter d` on scenario 14 selects the line break at the end of line 1 and joins it with line 2 (`fn add(a: i32, b: i32) -> i32 {    let sum = a + b;`) and `/ ^ Enter d` deletes the first character of line 2 (`   let sum = a + b;`) | #584 | must |
 | FR-061 | WHEN `C` or `Alt-C` runs THE SIMULATOR SHALL port hx `copy_selection_on_line` for the primary range (the primary-only simplification of FR-053 stays): the copy goes to the same VISUAL column (tabs counted at the language tab width, FR-063) on the next (`C`) or previous (`Alt-C`) line, and a line shorter than the column is SKIPPED (no cursor is created there and the walk continues to the following line). So on scenario 14 `l C C C d` creates no cursor on the shorter closing-brace line and deletes the character at column 1 of lines 1-3 only, as hx does. A SECOND `d` keeps the closing `}` as in hx: `delete_selection_impl` no longer clamps a cursor at the document end onto the last character (#625, closed). The scenario `copy_selection_next_002` is reworked against hx. `Alt-;` (`flip_selections`) flips EVERY range, as hx does (`Selection::transform`), not only the primary one (#623) | #585 | must |
 | FR-062 | THE simulator command registered as `search_word_under_cursor` SHALL be renamed `search_selection_detect_word_boundaries` (the behavior of FR-045 since #581), and `Alt-*` (`search_selection`) on a POINT range SHALL search for the escaped character under it instead of selecting the word; the helpers `select_word_as_pattern` and `extract_word_at_cursor` are deleted. The in-game help text and the keymap command-name tables use the new name (a user remap naming the old name is reported through the unknown-command path, FR-014, no alias before 1.0) | #600 | must |
 | FR-063 | THE language rules SHALL carry the tab width as a typed `TabWidth` newtype: `rs` 4, `py` 4, `md` 2 (the hx 25.07.1 `languages.toml` values), and 4 for the bare-simulator rules `LanguageRules::PLAIN` only. `&` (FR-037), `<` (FR-030), the whitespace-only Backspace (FR-053), and `C`/`Alt-C` (FR-061) read the tab width from the active language rules, never from a constant. Tests cover `md` (width 2) next to `rs` | #542 | must |
-| FR-064 | THE simulator SHALL model ONE logical viewport so that `Ctrl-d`, `Ctrl-u`, `Ctrl-f`, `Ctrl-b`, `zj` and `zk` and the view after every command match hx 25.07.1 on a fixed 24-row view (user decision D-541 = B: a fixed logical view height, a port of hx scrolling; the rendered terminal height is NOT used and no real-height input exists). The full model, formulas and golden setup are in section 3.8.8. The fixed `PAGE_SIZE` is deleted. | #541 | must |
+| FR-064 | THE simulator SHALL model ONE viewport so that `Ctrl-d`, `Ctrl-u`, `Ctrl-f`, `Ctrl-b`, `zj` and `zk` and the view after every command match hx 25.07.1. The view size follows the editor panel or the scenario pin (FR-089, FR-090) and the panel draws that view (FR-091, FR-092); this reverses the fixed 24-row view of user decision D-541 = B (#629, #784). The full model, formulas and golden setup are in section 3.8.8. The fixed `PAGE_SIZE` is deleted. | #541 | must |
 | FR-065 | WHILE an Insert session records its changes THE SIMULATOR SHALL keep the cost of recording one key independent of the number of keys already typed in the session (amortized constant): composing the session's changes into the accumulated set SHALL NOT clone and re-compose the whole accumulated set per key. The composed result SHALL equal sequential composition by op structure (`changes()` slice, `len`, `len_after`), checked by a property test that compares batched against sequential composition (not by applied text). Acceptance: a bench with 10 cursors where the cost per key at key 8000 is at most 1.5 times the cost per key at key 200; a failing measurement reopens the issue before the PR is merged. NFR-003 of [[undo-insert-session-granularity/spec]] is the standing rule | #617 | must |
 | FR-066 | THE SIMULATOR SHALL model `.` as hx 25.07.1 `repeat_last_insert`: it replays ONLY the last Insert-mode command (the entry command `i`, `a`, `I`, `A`, `o`, `O`, `c` or a count-bearing form, the keys typed in Insert mode, and the closing `Escape`; FR-053, FR-065, [[undo-insert-session-granularity/spec]]). Non-insert edits (`d`, `Alt-d`, `x` followed by `d`, `>`, `<`, `J`, `~`, `p`, `P`, `R`, `y`, `r`, `u`, `U`) SHALL NOT record or replace the repeat buffer, and selection plus operator compounds are NOT recorded as one compound action. WHEN `.` runs and no Insert session has been recorded THE SIMULATOR SHALL do nothing (no buffer change, no selection change, no error). WHEN a non-insert edit follows an Insert session THEN `.` SHALL still replay that earlier Insert session (`i Z Escape g g x d .` re-inserts `Z`). A count before `.` repeats the replay count times. A replay writes registers as if no register had been selected: it uses the default register `"`, also when the original command named one. The module documentation of `src/helix/repeat.rs` (section "Compound Actions" and the `is_selection_command` / `is_operator_command` notes), `docs/HELIX_KEYBINDINGS.md` (`.` rows: "Repeat last insert operation") and the `CMD_REPEAT` doc comment in `src/grammar/commands.rs` ("Repeat the last insert or change") SHALL state this rule and SHALL NOT claim compound-action or change repetition. Decision (recommended direction, 2026-11-12): match hx 25.07.1, no documented divergence; see Open Questions | dot-repeat parity bug | must |
 
@@ -408,7 +408,7 @@ The former note on `Ctrl-d`/`Ctrl-u`/`Ctrl-f`/`Ctrl-b` (fixed page size, so Sele
 | `rs`: `f( a Tab` (FR-059, #583) | cursor jumps to the end of the enclosing function (tree-sitter parent node) | cursor moves to just after the `)` of the innermost enclosing pair | open: exact tree-sitter parent-node fidelity needs a syntax tree (follow-up issue filed with the PR) |
 | `rs`: `l l i Tab z` on `x(a)` (FR-059, #583) | `x(az)` (the cursor is already at the end of the word inside the brackets, so `Tab` leaves it in place and `z` is typed before `)`) | `x(a)z` (the cursor moves after the closer) | open, same follow-up |
 | `py` and `md`: `A Tab` after text (FR-059) | moves to the end of the root node (document end) | stays | open, same follow-up |
-| Viewport: soft-wrap, horizontal view, jumplist and picker centering (FR-064, #541) | view scroll and centering follow soft-wrapped rows, the horizontal offset, jumps and pickers | not modeled (soft-wrap off, no horizontal view, no jumplist or picker) | accepted residual; paging by the RENDERED editor height is the P4 follow-up #629 (open, deferred by user decision: the fixed 24-row logical height of D-541 = B stays on every screen) |
+| Viewport: soft-wrap, jumplist and picker centering (FR-064, #541) | view scroll and centering follow soft-wrapped rows, jumps and pickers | not modeled (soft-wrap off, no jumplist or picker); horizontal follow and `zm` are modeled (FR-092) | accepted residual; #629 closed by FR-089 |
 | View update while typing a search (FR-064, FR-060) | hx updates the view on every keystroke of the `/` or `?` prompt, so `G ? L10 Enter Ctrl-f` ends on line 34 | the view is updated only when the search is confirmed, so the same keys end on line 29 | open (residual M1 of the implementation critique) |
 | Macro keys (FR-025) | `Q` starts and stops recording and `q` replays (`Q w i x Escape Q q q` gives `xxx`) | same | closed, #631 (the keys were inverted before) |
 | `zz` (FR-064) | `align_view(Center)` with `relative = (H-1)/2`, no clamp at the document end | same (`ViewState::center_on_line`: top = line - (H-1)/2, no end clamp) | closed, #626 |
@@ -538,16 +538,18 @@ Two-cursor entry goldens on `ab cd\nef gh\nij kl` after `l C`: `i x Escape` give
 
 ### 3.8.8 Viewport model (FR-064, #541)
 
-User decision D-541 = B (2026-11-11): a fixed logical view height with a port of the hx scroll, not the rendered terminal height. Reference: `hx` 25.07.1 (helix-term `commands.rs` 1810-1917 `scroll`, `default.rs` 185-188, helix-view `view.rs` 231-300 and 335-347). The residual rows (soft-wrap, horizontal view, jumplist and picker centering) are listed in 3.8.4; `zz` is `align_view(Center)` with `relative = (H-1)/2` and no end-of-document clamp (#626).
+A port of the hx scroll over a view whose size follows the panel or the scenario pin (FR-089, FR-090; this reverses D-541 = B of 2026-11-11). Reference: `hx` 25.07.1 (helix-term `commands.rs` 1810-1917 `scroll`, `default.rs` 185-188, helix-view `view.rs` 231-300 and 335-347). The residual rows (soft-wrap, horizontal view, jumplist and picker centering) are listed in 3.8.4; `zz` is `align_view(Center)` with `relative = (H-1)/2` and no end-of-document clamp (#626).
 
-One logical viewport: `ViewState` with H = 24 inner rows (the existing `DEFAULT_VISIBLE_LINES`). `PAGE_SIZE` is deleted, and `ViewState.top_line` plays the role of the hx view anchor line. Soft-wrap is off, so visual rows equal lines. One ported `scroll(offset, direction, sync_cursor)` serves every key below:
+One viewport: `ViewState` with `H` inner rows, the view height of FR-089/FR-090 (24 without a UI); the half page is `H/2` and the page is `H`, and the numbers below that assume 24 are the golden setup. `PAGE_SIZE` is deleted, and `ViewState.top_line` plays the role of the hx view anchor line. Soft-wrap is off, so visual rows equal lines. One ported `scroll(offset, direction, sync_cursor)` serves every key below:
 
 - `Ctrl-d` and `Ctrl-u` are hx `page_cursor_half_down` and `page_cursor_half_up` (`default.rs` 187-188), that is `scroll(H/2, direction, sync_cursor = true)`. The view moves by 12 lines, clamped at the document ends. Every range moves 12 lines vertically and keeps its column (hx `move_vertically_visual`); Select mode extends.
 - `Ctrl-f` and `Ctrl-b` are hx `page_down` and `page_up` (`default.rs` 185-186), that is `scroll(H, direction, sync_cursor = false)`. The view moves by 24 lines. The early returns of the hx tail are kept: forward when `band_top <= cursor`, backward when `band_bottom >= cursor`. Otherwise the PRIMARY range is replaced by a point at column 0 of the band edge: row `top + so` going forward, row `top + H - so - 1` going backward. Select mode keeps the anchor.
 - `zj` and `zk` (simulator `scroll_down` and `scroll_up`) are hx `scroll(count, direction, false)` and are routed through the same function, so there is only one viewport. `Ctrl-e` and `Ctrl-y` are NOT bound in hx 25.07.1 (the keymap has only `zj`, `zk` and the sticky `Z` view mode, which the trainer does not model), so the simulator binds no scroll to them.
 - After EVERY command (Normal, Select and Insert keys, also inside `.` and macro replay) the simulator applies hx `ensure_cursor_in_view` (`view.rs` 335; 231-300 with CENTERING = false). With `so_top = min(5, (H-1)/2)` and `so_bottom = min(5, H/2)`: if `cursor_line < top + so_top` then `top = cursor_line - so_top` (saturating); if `cursor_line + so_bottom >= top + H` then `top = cursor_line - (H - so_bottom - 1)` (saturating). The view moves, never the cursor.
 - Search centering (hx `search_impl` `commands.rs` 2211, `ensure_cursor_in_view_center`, `view.rs` 341-347): after `/`, `?`, `n` or `N` place a match, if the primary cursor line lies outside `[top, top + H - 1]` (no scrolloff) then `top = cursor_line - (H-1)/2` (saturating; hx `align_view` Center with `relative = (H-1)/2`, helix-view `lib.rs` 51-74; 11 for H = 24). Golden evidence on a 70-line document: `/ L50 Enter C-f` leaves the cursor on line 68 (top 39 = 50 - 11), and `/ L50 Enter C-b` gives 33; otherwise nothing changes. The post-command ensure then runs. `*` and `Alt-*` do not move the cursor, so they do not center. hx also centers on jumplist jumps and pickers, which the simulator does not have (a residual row).
-- Golden setup: hx 25.07.1 started with `hx -c <empty config>`, an 80x26 terminal (24 inner rows, one status line, one command line, bufferline off), and a document of at least 60 lines. Cases: `Ctrl-d`, `Ctrl-u`, `Ctrl-f` and `Ctrl-b` from the top, the middle and near the end; `v` then `Ctrl-d`; two cursors then `Ctrl-d`; `/<far match> Enter Ctrl-u`; `n Ctrl-d`; `zj` then `Ctrl-f`; `/ L50 Enter C-f` and `/ L50 Enter C-b` on a 70-line document. Each case asserts the selection (and the text). The partial closure of #541 (paging by the RENDERED editor height) is the P4 follow-up #629, open and deferred by user decision.
+- Golden setup: hx 25.07.1 started with `hx -c <empty config>`, an 80x26 terminal (24 inner rows, one status line, one command line, bufferline off), and a document of at least 60 lines. Cases: `Ctrl-d`, `Ctrl-u`, `Ctrl-f` and `Ctrl-b` from the top, the middle and near the end; `v` then `Ctrl-d`; two cursors then `Ctrl-d`; `/<far match> Enter Ctrl-u`; `n Ctrl-d`; `zj` then `Ctrl-f`; `/ L50 Enter C-f` and `/ L50 Enter C-b` on a 70-line document. Each case asserts the selection (and the text). Paging by the rendered height is FR-089.
+
+Below 12 inner rows `zt`, `zz` and `zb` give one position and from 13 rows three, which is what `hx` does in a view that small. Because nothing is clamped, at 80x24 some bundled scenarios (9 of 191 on the Task screen, 14 in Arcade) show blank rows below the text while earlier lines are hidden. In `scroll_page_up_clamp_001`, pinned at 24 rows, the view starts with line 3 at the top, can scroll up only two lines, and the cursor goes to the bottom margin of the page, column 0.
 
 ### 3.8.9 Dot-repeat replays only the last insert (FR-066)
 
@@ -775,7 +777,7 @@ The rows of the FR-073 case table stay required. Where rule 3 and an `md` row (f
 
 > [!warning] Residual differences from comment whitespace and in doc comments
 > - Positions where `hx` hangs (for example the first inner space of `/* (a b) */`) keep the simulator behavior and have no golden; the hang is deliberately not mirrored.
-> - The remaining differences in comments, generics, fenced code, tags, nested Markdown link labels, doc comments parted by code, and `mm` on `x[1]` in `py` and in `rs` comments are tracked by #792.
+> - Amended by the rules of #792 in section 13. The remaining differences need a syntax tree (#810), or concern comments inside a Markdown Rust fence (#811) and a label nested in a link destination (#812).
 
 **Priority**: should
 
@@ -914,16 +916,117 @@ THE editor and highlighter SHALL build one span per grapheme cluster, so combini
 
 ### Deviations recorded at implementation (P3-P4 batch)
 
-- #629 is not implemented in this batch and stays open: it conflicts with the fixed 24-row view (D-541 = B, FR-064) and waits for a design. Row "Viewport" of 3.8.4 is unchanged.
+- #629 was not implemented in that batch; it is implemented by FR-089.
 - `Tab` in Insert mode still differs from `hx` outside the FR-085 case (`use a::b;`, inside `let sum = a + b;`); it needs a syntax tree.
 - #773: `w`, `b`, `e`, `W`, `B`, `E` apply the count natively instead of repeating.
 - #720: `(` does not repeat by the count as first planned; it saturates as `hx` (FR-086).
-- #722: the rule applies only inside the word; "or at its end" regressed against `hx` and was dropped. With the cursor behind a first word `Tab` can still differ from `hx` (#794).
-- #774: of the `mm` on `x[1]` cases only the Markdown one is pinned; `hx` contradicts the expected Python and Rust-comment results (#792).
+- #722: the rule applies only inside the word; "or at its end" regressed against `hx` and was dropped. With the cursor behind a first word `Tab` followed the #794 rule of section 13 since; the rest is #809.
+- #774: of the `mm` on `x[1]` cases only the Markdown one is pinned; `hx` contradicts the expected Python and Rust-comment results; they now follow `hx` (section 13, #792).
 - #782: a count of 2 returns the block pair again when text follows it (FR-073), and the Markdown pair syntax is a new internal case of the language rules.
-- #782: remaining differences from `hx` in comments, generics, fences, tags, nested Markdown link labels and doc comments parted by code are tracked by #792.
+- #782: remaining differences from `hx` in comments, generics, fences, tags, nested Markdown link labels and doc comments parted by code were narrowed by #792; the rest is #810.
 
-## 13. See Also
+## 13. View Follows the Panel, Match and Edit Fidelity (#784, #788-#794, #799, #629, 2026-12-23)
+
+The reference is `hx` 25.07.1 with an empty configuration; tests assert text and selection, and goldens come from `hx`, never from the simulator.
+
+### FR-089 (#629)
+
+THE view height and width SHALL follow the inner size of the editor panel on the Task and Arcade screens, recomputed after every state update (resize, reset and the next arcade scenario included), unless the scenario pins an axis. Before the first action the view is that of a just-opened file; later size changes keep the scroll. Without a UI the size is 24 rows by 80 columns. Fitting the view changes neither text, selection, action count nor completion, and is idempotent; a panel with no inner rows or columns keeps the last size.
+
+**Priority**: must. Cases: every bundled solution completes at 80x24 (7 inner rows on Task, 6 in Arcade) and at 200x60.
+
+### FR-090 (#629, #785)
+
+A scenario MAY pin its view in `[scenarios.metadata.view]`: `rows`, `cols` (both non-zero) and `target` (`top`, `center`, `bottom`, `middle`); unknown keys are a load error. `top`, `center` and `bottom` need `rows`; `middle` needs `cols`. A target alignment holds when the view equals "align at the current cursor, then keep the cursor in view". The 6 scenarios of `scroll.toml` and both of `view.toml` are pinned at 24 rows. A bundled scenario whose solution uses `Ctrl-d/u/f/b`, `zj`, `zk`, `zz`, `zt` or `zb` SHALL pin `rows`; one that uses `zm` SHALL pin `cols`.
+
+**Priority**: must
+
+### FR-091 (#784)
+
+THE editor panels SHALL draw the simulator view, not a window derived from the cursor, with one function for both axes and both panels. With panel extent `h`, view extent `H`, view start `top` and cursor offset `r` in the view: WHEN `h >= H` the panel draws `H` rows from `top` and leaves the rest blank; WHEN `h < H` it draws `h` rows from `top + r * (H - h) / (H - 1)`. The view is not clamped to the content, so blank rows can follow the last line, as in `hx`. A cursor inside the view is drawn whenever `h >= 1`, and no more than `H` rows are drawn. WHERE a scenario names no `view.target` AND the target primary cursor is outside the simulator view, THE Target panel SHALL draw that view after keeping the target cursor in view (FR-064, FR-092).
+
+**Priority**: must. Cases: a pinned scenario at 80x24; an unpinned one with 13 or more inner rows; property test of the window function.
+
+### FR-092 (#799)
+
+THE horizontal view SHALL be measured in display cells, keep the cursor with a scrolloff of 5 as `hx` does, and center it for `zm` (left = cursor cell - width / 2). The panel draws a tab as spaces to its tab stop.
+
+**Priority**: must
+
+### FR-093 (#788)
+
+WHEN a simulator is built from a snapshot THE view SHALL already contain the cursor as FR-064 requires. Golden: cursor `[40,5]`, `zk` gives `[39,0]`.
+
+**Priority**: must
+
+### FR-094 (#789)
+
+`a`, `` ` ``, ``Alt-` ``, `K` and `Alt-K` on a point cursor SHALL act on the whole grapheme under it, as FR-079 does; after `a` the cursor is at the end of the covered grapheme.
+
+**Priority**: must. Cases: `e`+U+0301+`x` with `a Z Escape` gives the accented `e`, `Z`, `x`; `` ` `` on `ABC` gives `aBC`; `K a Enter` on `abc` keeps the selection.
+
+### FR-095 (#790)
+
+In Select mode a goto motion SHALL extend every range to its new head before ranges merge. Golden: `ab\ncd\nef`, `C v g e d` gives `f`.
+
+**Priority**: must
+
+### FR-096 (#791)
+
+`Alt-x` SHALL shrink every range to line bounds separately, as `hx` `shrink_to_line_bounds`: a range within one line is unchanged, partial first and last lines of a longer range are dropped, and direction is kept. The `Alt-x` scenario is missing and tracked by #807.
+
+**Priority**: must
+
+### FR-097 (#793)
+
+THE document line ending SHALL be detected once when the simulator is built and kept, also after all text is deleted; a text with no line break gets LF on every platform. Golden: `a\r\n`, `x d o b Escape` gives `\r\nb`.
+
+**Priority**: must
+
+### FR-098 (key arguments, #797)
+
+`f`, `t`, `F`, `T` SHALL accept `Enter` (the line ending, CRLF included) and `Tab`, with counts, as `hx` does. A line-ending find does not become the `Alt-.` target; a tab find does.
+
+**Priority**: should
+
+| Document | Keys | Result |
+|---|---|---|
+| `abcd\nef\ngh` | `f Enter d` | `ef\ngh` |
+| `abcd\nef\ngh` | `t Enter d` | `\nef\ngh` |
+| `abcd\nef\ngh` | `2 f Enter d` | `gh` |
+| `abcd\nef\ngh` | `j l F Enter d` | `abcd\ngh` |
+| `abcd\nef\ngh` | `j l T Enter d` | `abcd\n\ngh` |
+| `abcd\nef` | `j f Enter d` | `abcd\nf` |
+| `ab\tcd\nef` | `f Tab d` | `cd\nef` |
+| `abcxc\nefc` | `f c f Enter Alt-. d` | `abcxc` |
+
+### FR-059 amendment (#794)
+
+In `rs`, for a statement on one line, outside brackets opened on that line, Insert-mode `Tab` moves each cursor by its position: inside a word to the word end; in `use` or `let` before the right-hand side to after `;`; past the first token of the right-hand side to before `;`; in an expression statement or bare words to the end of the expression, before a `;` or ` {` at depth 0, else the line end; bare words inside a block, with the cursor between words, go past the closing `}` instead (`foo bar`), and at top level to the line end. When the innermost bracket is a `{` of an earlier line, this rule runs before the enclosing-closer rule. A list item inside a block is no statement: `Tab` stops at its end, before its `,`, or passes the closing `}` from the `,` on; match arms keep the stop after the comma. Statements over several lines, nested operands, a match arm after another arm and arguments inside parentheses stay different from `hx` (#809).
+
+| Text | Cursor column, then where `Tab` goes |
+|---|---|
+| `use a::b;` | 3: after `;` |
+| `let sum = a + b;` | 9: after `;`; 11: after `b` |
+| `foo() {}` | 3: after `()`; 5: after `{}` |
+| `x += 1; {}` | 1: after `1` |
+
+### FR-073 amendment (#792)
+
+These rules replace the matching parts of the case table and the doc-comment rules:
+
+1. From text in a plain comment `mm` goes to the closer of the next pair in that comment (cases 1 and 4; this reverses item 2 of #774, user decision: follow `hx`).
+2. In prose a quote matches the nearest earlier same quote among its siblings, else the nearest later one (cases 2, 11, 12).
+3. In a fence without a grammar nothing encloses a position on a word; from punctuation the lookup takes the next closer, as `hx` does (`(b, c)`, `mdm` on `b`, where the search position is the comma). In a Rust fence a `)` follows the same rule as `hx` (cases 5, 6); a fence closes only on a mark at least as long as the one that opened it (case 7).
+4. `<letter` is an HTML tag only when it really forms one (case 10).
+5. Brackets inside strings of a Rust fence are masked, as in unfenced Rust (case 13).
+6. `[..]` and `<..>` inside a link destination are not inline nodes (case 14).
+
+Of nested links the outermost one wins, as `hx` reads no autolink or tag in a link nested in another.
+
+**Residual**: cases 3, 8 and 9 of #792 and differences on unbalanced brackets and quotes need a syntax tree (#810); brackets in comments inside a Markdown Rust fence still pair (#811); a label nested in a link destination (#812). The number of differences in a random `mm`/`mim` differential against `hx` does not grow.
+
+## 14. See Also
 
 - [[constitution]] - project principles, including the pinned-core invariant
 - [[custom-helix-keymap-support/spec]] - command-name resolution keys affected by renames

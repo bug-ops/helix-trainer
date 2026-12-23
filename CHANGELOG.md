@@ -45,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `fsrs` 7 and the pure-Rust `regex-fancy` highlighter backend (#545)
 - Faster scenario list sorting, Challenge selection and long Insert sessions (#634, #641)
 - Internal: module layering test, `[lints]` table, stricter Clippy, documented public API (#526, #545, #618, #634, #744)
-- Routine dependency updates (#425, #426, #679, #680, #731, #732, #733, #747, #753, #754)
+- Dependency updates, including `tokio` 1.55, `toml` 1.2 and `thiserror` 2.0.24 (#425, #426, #679, #680, #731, #732, #733, #747, #753, #754, #826)
 
 ### Fixed
 

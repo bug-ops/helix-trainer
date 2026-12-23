@@ -17,7 +17,7 @@ THE recorder SHALL record the keys of every executed player action: optional `"<
 
 ### FR-140 (#795)
 
-WHEN a replay runs THE SYSTEM SHALL read the register as paste does (anything but exactly one value does nothing), parse the text, check the budget of FR-132, then feed one key state machine for all repetitions, or the Insert-mode key handling while in Insert mode, with the argument-key rule of FR-122. A failing step does not stop the replay and its error is dropped: a replay that started returns success and counts as one action, and completion is checked after it. An error is returned only for a refusal that leaves the text unchanged: unreadable key text (`InvalidMacro`), over budget, or `DocumentTooLarge` (stops and rolls back). WHEN `<from>` of `mr` has no surrounding pair during a replay THE SYSTEM SHALL leave the pending state, as FR-137 does for typed input.
+WHEN a replay runs THE SYSTEM SHALL read the register as paste does (anything but exactly one value does nothing), parse the text, check the budget of FR-132, then feed one key state machine for all repetitions, or the Insert-mode key handling while in Insert mode, with the argument-key rule of FR-122. A failing step does not stop the replay and its error is dropped: a replay that started returns success and counts as one action, and completion is checked after it. An error is returned only for a refusal that leaves the text unchanged: unreadable key text (`InvalidMacro`), over budget, or `DocumentTooLarge` (stops and rolls back). WHEN `<from>` of `mr` has no surrounding pair during a replay THE SYSTEM SHALL leave the pending state, as FR-137 does for typed input. Unmodified arrow keys in the text move as `h`, `j`, `k`, `l`, whatever `enable_arrow_keys_in_normal_mode` says.
 
 **Priority**: must. Cases: a replay with a failing step raises the action count by one and a reached target completes the scenario; an unmatched `<` or `>` or an unknown key name runs nothing.
 
@@ -75,7 +75,7 @@ At merge the FR-132 statement that a replayed `.` and a counted command are one 
 
 ### FR-122 (#509, #796, #797)
 
-**New**: in an argument state any character key is the argument whatever its modifiers, without Ctrl and Alt (`r Ctrl-a` gives `a`, `f Alt-q` finds `q`); `Tab` and `Enter` are arguments; every other key acts as `Escape`. In a prompt, plain characters and Ctrl+Alt (AltGr) characters are text, other chords are ignored, named keys pass. `f`, `t`, `F`, `T` with `Enter` find the line ending and with `Tab` find a tab (see [[helix-core-post-25-07-1-upgrade-readiness/changes/p2-p4-issue-batch]]); `r Tab` writes a tab. One AltGr predicate serves every input path.
+**New**: in an argument state any character key is the argument whatever its modifiers, without Ctrl and Alt (`r Ctrl-a` gives `a`, `f Alt-q` finds `q`); `Tab` and `Enter` are arguments of find (`f`, `t`, `F`, `T`) and replace (`r`) only, and in the other argument states they select nothing and end the pending state; every other key acts as `Escape`. `hx` also takes `Enter` (not `Tab`) as a surround-add character; `ms Enter` is not implemented and is left to a follow-up. In a prompt, plain characters and Ctrl+Alt (AltGr) characters are text, other chords are ignored, named keys pass. `f`, `t`, `F`, `T` with `Enter` find the line ending and with `Tab` find a tab (see [[helix-core-post-25-07-1-upgrade-readiness/changes/p2-p4-issue-batch]]); `r Tab` writes a tab. One AltGr predicate serves every input path.
 
 ## REMOVED
 

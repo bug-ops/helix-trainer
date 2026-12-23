@@ -166,6 +166,7 @@ impl LiveScenario {
         self.scenario.metadata.completion.is_satisfied(
             self.simulator.matches_snapshot(&self.target_snapshot),
             &self.taught,
+            self.actions.iter().filter_map(UserAction::command_id),
             self.actions.last().map(|action| LastAction {
                 command: action.command_id(),
                 target_held_before: self.target_held_before_last,

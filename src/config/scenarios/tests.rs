@@ -1573,7 +1573,7 @@ mod completion_rule {
                 .as_ref()
                 .map(|(command, held)| last(command.as_ref(), *held));
             assert_eq!(
-                rule.is_satisfied(reached, &undo_redo, action),
+                rule.is_satisfied(reached, &undo_redo, &[], action),
                 expected,
                 "{name}"
             );
@@ -1584,7 +1584,21 @@ mod completion_rule {
     fn test_u_does_not_match_taught_redo_only() {
         let rule = CompletionRule::AfterTaughtCommands;
         let undo = id("u");
-        assert!(!rule.is_satisfied(true, &taught(&["U"]), Some(last(undo.as_ref(), false))));
+        let action = Some(last(undo.as_ref(), false));
+        assert!(!rule.is_satisfied(true, &taught(&["U"]), &[], action));
+    }
+
+    #[test]
+    fn test_all_taught_rule_needs_every_id_and_a_taught_last_action() {
+        let rule = CompletionRule::AfterAllTaughtCommands;
+        let commands = taught(&["u", "U"]);
+        let (undo, redo) = (id("u").unwrap(), id("U").unwrap());
+        let by = |last_id| Some(last(Some(last_id), false));
+
+        assert!(!rule.is_satisfied(true, &commands, [&redo], by(&redo)));
+        assert!(rule.is_satisfied(true, &commands, [&undo, &redo], by(&redo)));
+        assert!(!rule.is_satisfied(false, &commands, [&undo, &redo], by(&redo)));
+        assert!(!rule.is_satisfied(true, &commands, [&undo, &redo], None));
     }
 }
 

@@ -242,17 +242,18 @@ fn line_has_selection(line_idx: usize, sel: &SelectionBounds) -> bool {
     line_idx >= sel.start().row() && line_idx <= sel.end().row()
 }
 
-/// The lines a panel draws: those of `content`, followed by the empty line after
-/// a final line break when a cursor is on it.
+/// The lines a panel draws: those of `content`, followed by the empty line that
+/// `str::lines` leaves out (an empty document, or after a final line break) when
+/// a cursor is on it.
 pub(super) fn panel_lines<'a>(
     content: &'a str,
     cursors: &[CursorInfo],
 ) -> impl Iterator<Item = &'a str> {
-    let after_last_break = content.ends_with('\n') && {
+    let empty_last_line = (content.is_empty() || content.ends_with('\n')) && {
         let count = content.lines().count();
         cursors.iter().any(|c| c.pos.row() >= count)
     };
-    content.lines().chain(after_last_break.then_some(""))
+    content.lines().chain(empty_last_line.then_some(""))
 }
 
 /// `line` as a panel draws it from display column `skip` on: a tab is spaces up
@@ -521,7 +522,7 @@ mod tests {
     }
 
     #[test]
-    fn panel_lines_adds_the_line_after_the_final_break_only_under_a_cursor() {
+    fn panel_lines_adds_the_empty_last_line_only_under_a_cursor() {
         let at = |row| {
             [CursorInfo {
                 pos: Pos::new(row, 0),
@@ -532,7 +533,8 @@ mod tests {
 
         assert_eq!(lines("a\n", 1), ["a", ""]);
         assert_eq!(lines("a\n", 0), ["a"]);
-        assert_eq!(lines("", 0), [""; 0]);
+        assert_eq!(lines("", 0), [""]);
+        assert_eq!(panel_lines("", &[]).count(), 0);
     }
 
     // ==================== PreviewHighlight::color tests ====================
@@ -1269,6 +1271,30 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_render_editor_pair_shows_the_cursor_of_an_emptied_document() {
+        use crate::game::{GameSession, SessionAfterAction};
+        use crate::testing::ScenarioBuilder;
+
+        let scenario = ScenarioBuilder::new()
+            .id("panel_empty_document_cursor_test")
+            .setup_content("abc")
+            .target_content("never reached")
+            .build();
+        let mut session = GameSession::new(scenario).unwrap();
+        for keys in ["%", "d"] {
+            session = match session.record_action(keys).unwrap() {
+                SessionAfterAction::StillActive(session) => session,
+                SessionAfterAction::Completed(_) => panic!("{keys} completed"),
+            };
+        }
+        assert_eq!(session.current_content(), "");
+
+        let buffer = draw_fitted(session, 80, 10);
+
+        assert_eq!(current_cursor_cell(&buffer), Some("\u{2588}"));
     }
 
     // ==================== render_editor_pair vertical follow-cursor scroll (#339) ====================

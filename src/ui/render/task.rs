@@ -91,7 +91,7 @@ pub(super) fn render_task_screen(frame: &mut Frame, state: &AppState) -> Option<
                 .input_state
                 .pending_surround_preview()
                 .and_then(|surround_preview| {
-                    use crate::input::typestate::SurroundPreview;
+                    use crate::helix::keys::SurroundPreview;
                     let current_content = playable.current_content();
                     let cursor = playable.current_cursor();
                     let (bracket_char, preview_type) = match surround_preview {

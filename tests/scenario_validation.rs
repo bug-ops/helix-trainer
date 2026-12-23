@@ -12,8 +12,8 @@ use helix_trainer::game::{GameSession, PlayableScenario};
 use helix_trainer::grammar::commands::{
     CMD_REPLAY_MACRO, CMD_SELECT_REGEX, CMD_SPLIT_SELECTION, CMD_TOGGLE_MACRO_RECORDING,
 };
+use helix_trainer::helix::keys::{HandlerResult, InputStateMachine, parse_helix_key_string};
 use helix_trainer::helix::simulator::command_line::CommandLine;
-use helix_trainer::input::typestate::{HandlerResult, InputStateMachine, parse_helix_key_string};
 
 #[test]
 fn test_all_scenarios_load_successfully() {

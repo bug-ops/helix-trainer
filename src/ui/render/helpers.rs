@@ -81,7 +81,7 @@ pub(super) use crate::helix::find_surrounding_brackets;
 /// (`task.rs`) and Arcade (`minigame.rs`) rendering, since both screens'
 /// `InputStateMachine` can be in any of these pending states.
 pub(super) fn pending_input_indicator(
-    input_state: &crate::input::typestate::InputStateMachine,
+    input_state: &crate::helix::keys::InputStateMachine,
 ) -> String {
     if let Some(buffer) = input_state.pending_command_line() {
         return format!(" :{buffer} ");
@@ -90,7 +90,7 @@ pub(super) fn pending_input_indicator(
         return format!(" {}{} ", kind.prefix(), pattern);
     }
     if let Some(preview) = input_state.pending_register() {
-        use crate::input::typestate::RegisterPreview;
+        use crate::helix::keys::RegisterPreview;
         return match preview {
             RegisterPreview::SelectingRegister => " [Register: _] ".to_string(),
             RegisterPreview::AwaitingOperator(r) => format!(" [Register: {r}] "),
@@ -104,7 +104,7 @@ mod tests {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     use super::pending_input_indicator;
-    use crate::input::typestate::InputStateMachine;
+    use crate::helix::keys::InputStateMachine;
 
     fn press(sm: &mut InputStateMachine, keys: &str) {
         for c in keys.chars() {

@@ -10,8 +10,8 @@ use crate::config::ScenarioCategory;
 use crate::game::{
     Abandoned, Active, Completed, Feedback, GameSession, PlayableScenario, SessionAfterAction,
 };
+use crate::helix::keys::InputStateMachine;
 use crate::ids::ScenarioId;
-use crate::input::typestate::InputStateMachine;
 use crate::learning::{ReviewSession, ScenarioMastery};
 use crate::minigame::MiniGameSession;
 use crate::ui::state::{QuestProgressChange, XPBreakdown};
@@ -841,7 +841,7 @@ impl MiniGameData {
 /// # Examples
 ///
 /// ```
-/// use helix_trainer::input::typestate::InputStateMachine;
+/// use helix_trainer::helix::keys::InputStateMachine;
 /// use helix_trainer::ui::state::InputStateAccess;
 ///
 /// #[derive(Default)]

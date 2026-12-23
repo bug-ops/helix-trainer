@@ -10,9 +10,9 @@
 use std::num::NonZeroUsize;
 
 use super::keymap::GameplayKey;
-use super::typestate::{HandlerResult, InputState, InputStateMachine};
 use crate::game::LiveScenario;
 use crate::helix::error::SimulatorError;
+use crate::helix::keys::{HandlerResult, InputState, InputStateMachine};
 use crate::helix::normal_command::NormalCommand;
 use crate::helix::{InsertInput, ModeKind};
 

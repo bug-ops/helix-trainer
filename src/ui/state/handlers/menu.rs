@@ -6,8 +6,8 @@
 //! performing runtime checks on `AppState`.
 
 use crate::error::UserError;
+use crate::helix::keys::{HandlerResult, InputState};
 use crate::helix::normal_command::NormalCommand;
-use crate::input::typestate::{HandlerResult, InputState};
 use crate::ui::layout::FIXED_MENU_ITEMS;
 use crate::ui::state::{AppState, HandlerContext, HandlerOutcome, MenuData};
 use crossterm::event::KeyEvent;
@@ -35,7 +35,7 @@ fn is_menu_pending(state: &InputState) -> bool {
 
 /// Handle `MenuKey` message
 ///
-/// Feeds the key to the menu's [`InputStateMachine`](crate::input::typestate::InputStateMachine)
+/// Feeds the key to the menu's [`InputStateMachine`](crate::helix::keys::InputStateMachine)
 /// and applies a completed navigation command. The menu grammar is count, `g` and count + `g`;
 /// any other transition resets the machine and the key is dropped.
 pub(crate) fn handle_menu_key(

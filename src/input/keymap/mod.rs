@@ -10,13 +10,11 @@
 //! Parsing the user's `config.toml` into a [`KeymapOverlay`] lives here too
 //! ([`resolve_startup_overlay`], [`load_keymap_file`]).
 
-mod context;
 mod keys;
 mod load;
 mod overlay;
 mod parse;
 
-pub use context::KeyContext;
 pub use keys::{CanonicalKeys, GameplayKey, ParsePhysicalKeyError, PhysicalKey};
 pub use load::{
     KeymapLoadError, KeymapReport, KeymapStatus, KeymapWarning, KeymapWarningReason, StartupKeymap,

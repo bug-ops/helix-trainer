@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::context::KeyContext;
 use super::keys::{CanonicalKeys, PhysicalKey};
 use crate::config::keymap::fingerprint::{Fnv1a64, KeymapFingerprint};
+use crate::helix::keys::KeyContext;
 
 /// A forward-only translation table from `(context, physical key)` to the
 /// canonical Helix key sequence that should execute instead.
@@ -32,7 +32,8 @@ impl KeymapOverlay {
     /// # Examples
     ///
     /// ```
-    /// use helix_trainer::input::keymap::{KeyContext, KeymapOverlay, PhysicalKey};
+    /// use helix_trainer::helix::keys::KeyContext;
+    /// use helix_trainer::input::keymap::{KeymapOverlay, PhysicalKey};
     /// use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     ///
     /// let overlay = KeymapOverlay::identity();

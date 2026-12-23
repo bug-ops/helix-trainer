@@ -14,10 +14,10 @@ use std::path::Path;
 
 use toml::Value;
 
-use super::{CanonicalKeys, KeyContext, KeymapOverlay, PhysicalKey};
+use super::{CanonicalKeys, KeymapOverlay, PhysicalKey};
+use crate::helix::keys::{HandlerResult, InputStateMachine, KeyContext};
 use crate::helix::registry::{CommandRegistry, normal_registry};
 use crate::helix::simulator::NormalMode;
-use crate::input::typestate::{HandlerResult, InputStateMachine};
 use crate::limits;
 use crate::security::{SecurityError, path_validator};
 

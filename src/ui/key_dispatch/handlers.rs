@@ -26,8 +26,8 @@ use crate::input::keymap::{CanonicalKeys, GameplayKey, PhysicalKey};
 use crate::ui::state::InputStateAccess;
 use crate::ui::{AppState, Message, NavTarget, state::TypedScreen};
 
-use crate::input::typestate::key_mapping::arrow_movement;
-use crate::input::typestate::{InputStateMachine, handle_insert_mode_input};
+use crate::helix::keys::key_mapping::arrow_movement;
+use crate::helix::keys::{InputStateMachine, handle_insert_mode_input};
 
 /// Handle keyboard events on profile and statistics screens
 pub(crate) fn handle_profile_stats_keys(key: KeyEvent, state: &AppState) -> Option<Message> {
@@ -462,7 +462,7 @@ pub(crate) fn handle_minigame_keys(key: KeyEvent, state: &AppState) -> Option<Me
         // every keystroke until it resolves or times out, costing lives.
         if key.code == KeyCode::Esc {
             let has_pending_state = gameplay_input_state(state)
-                .is_some_and(crate::input::typestate::InputStateMachine::is_prefix_state);
+                .is_some_and(crate::helix::keys::InputStateMachine::is_prefix_state);
             if has_pending_state {
                 return handle_gameplay_input(key, state, |keys, typed| Message::MiniGameCommand {
                     keys,
@@ -932,7 +932,7 @@ mod tests {
     mod question_mark_typing_tests {
         use super::*;
         use crate::grammar::commands::CMD_INSERT;
-        use crate::input::typestate::InputState;
+        use crate::helix::keys::InputState;
 
         fn question_mark_message(state: &AppState) -> Option<Message> {
             let key = KeyEvent::new(KeyCode::Char('?'), KeyModifiers::NONE);
@@ -1942,10 +1942,7 @@ mod tests {
                 let result = data
                     .input_state_mut()
                     .process_key(KeyEvent::new(KeyCode::Char('3'), KeyModifiers::NONE));
-                assert_matches!(
-                    result,
-                    crate::input::typestate::HandlerResult::Transition(_)
-                );
+                assert_matches!(result, crate::helix::keys::HandlerResult::Transition(_));
                 assert!(data.input_state().is_prefix_state());
             }
 
@@ -2037,7 +2034,7 @@ mod tests {
             task_data.session.playable().action_count()
         }
 
-        fn input_state(state: &AppState) -> crate::input::typestate::InputState {
+        fn input_state(state: &AppState) -> crate::helix::keys::InputState {
             let TypedScreen::Task(task_data) = &state.screen else {
                 panic!("expected Task screen");
             };
@@ -2072,7 +2069,7 @@ mod tests {
             );
             assert_matches!(
                 input_state(&state),
-                crate::input::typestate::InputState::CountPending { .. }
+                crate::helix::keys::InputState::CountPending { .. }
             );
 
             // Must not panic (this is the regression under test) and must
@@ -2101,7 +2098,7 @@ mod tests {
             );
             assert_matches!(
                 input_state(&state),
-                crate::input::typestate::InputState::RegisterOpPending { register, .. }
+                crate::helix::keys::InputState::RegisterOpPending { register, .. }
                     if register == crate::helix::Register::from('a')
             );
 

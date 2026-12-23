@@ -117,7 +117,7 @@ fn render_playing(
     frame: &mut Frame,
     area: Rect,
     session: &crate::minigame::MiniGameSession,
-    input_state: &crate::input::typestate::InputStateMachine,
+    input_state: &crate::helix::keys::InputStateMachine,
 ) -> Option<Rect> {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -402,7 +402,7 @@ fn render_transition(
     area: Rect,
     session: &crate::minigame::MiniGameSession,
     last_xp: Option<u64>,
-    input_state: &crate::input::typestate::InputStateMachine,
+    input_state: &crate::helix::keys::InputStateMachine,
 ) {
     // Render playing screen as background (shows final editor state)
     render_playing(frame, area, session, input_state);
@@ -801,7 +801,7 @@ mod tests {
         session.tick_countdown();
         assert!(session.state().is_playing());
 
-        let input_state = crate::input::typestate::InputStateMachine::default();
+        let input_state = crate::helix::keys::InputStateMachine::default();
         let area = Rect::new(0, 0, 80, 24);
         terminal
             .draw(|f| {

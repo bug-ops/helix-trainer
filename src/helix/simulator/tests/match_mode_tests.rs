@@ -644,3 +644,28 @@ fn match_looks_inside_the_parentheses_of_a_markdown_link() {
     let edited = pair_edit(Language::Rs, wrapped, &["2f(", ";", "mim"], "d");
     assert_eq!(edited, Some(wrapped.replacen("(a)", "()", 1)));
 }
+
+/// Recorded in `hx` 25.07.1, where both `mdm` find nothing
+#[test]
+fn closest_pair_delete_finds_nothing_like_hx() {
+    for (language, text, keys) in [
+        (
+            Language::Rs,
+            "/// ```\n/// (b c)\n/// ```\nfn a() {}\n",
+            &["j", "f)", ";", "mdm"][..],
+        ),
+        (Language::Md, "[a b](a<a>aa) y\n", &["f<", ";", "l", "2mdm"]),
+    ] {
+        let mut sim = AnyModeSimulator::new(text.to_string()).with_language(language);
+        let (delete, setup) = keys.split_last().unwrap();
+        for key in setup {
+            sim.execute_command(key).unwrap();
+        }
+        assert_matches!(
+            sim.execute_command(delete),
+            Err(SimulatorError::SurroundPairNotFound),
+            "{text:?}"
+        );
+        assert_eq!(sim.display().content(), text);
+    }
+}

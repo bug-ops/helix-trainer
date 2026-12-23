@@ -4633,3 +4633,453 @@ language = "rs"
 keys = ["j", "fT", "miw", "d", "ge", "g."]
 probe = "selection"
 expected = "fn main() {\n    let total = @\n    println!(\"{total}\");\n}\nconst LIMIT: u32 = 100;\n"
+
+[[case]]
+id = "t792_comment_next_closer_inside_nesting"
+text = """
+// x (a (b) c) y
+"""
+language = "rs"
+keys = ["fx", "mm"]
+probe = "delete"
+expected = """
+// x (a (b c) y
+"""
+
+[[case]]
+id = "t792_comment_without_a_later_closer"
+text = """
+fn f() {
+    // (a) x
+}
+"""
+language = "rs"
+keys = ["j", "fx", "mm"]
+probe = "delete"
+expected = """
+fn f() {
+
+}
+"""
+
+[[case]]
+id = "t792_comment_next_quote_closer"
+text = """
+// x "a" b
+"""
+language = "rs"
+keys = ["fx", "mm"]
+probe = "delete"
+expected = """
+// x "a b
+"""
+
+[[case]]
+id = "t792_block_comment_quote_takes_an_earlier_line"
+text = """
+/* "b";
+ "b"; */
+"""
+language = "rs"
+keys = ["j", 'f"', "mm"]
+probe = "delete"
+expected = """
+/* "b;
+ "b"; */
+"""
+
+[[case]]
+id = "t792_doc_quote_takes_an_earlier_line"
+text = """
+/// "b";
+/// "b";
+fn a() {}
+"""
+language = "rs"
+keys = ["j", 'f"', "mm"]
+probe = "delete"
+expected = """
+/// "b;
+/// "b";
+fn a() {}
+"""
+
+[[case]]
+id = "t792_touching_quotes_mm"
+text = """
+"b""b"
+"""
+language = "md"
+keys = ["l", "l", "l", "mm"]
+probe = "delete"
+expected = """
+"b"b"
+"""
+
+[[case]]
+id = "t792_touching_quotes_mim"
+text = """
+"b""b"
+"""
+language = "md"
+keys = ["l", "l", "l", "mim"]
+probe = "delete"
+expected = '''
+"b"""
+'''
+
+[[case]]
+id = "t792_touching_quotes_mdm"
+text = """
+"b""b"
+"""
+language = "md"
+keys = ["l", "l", "l", "mdm"]
+probe = "none"
+expected = """
+"b"b
+"""
+
+[[case]]
+id = "t792_apostrophe_is_an_earlier_quote"
+text = """
+it's 'b' c
+"""
+language = "md"
+keys = ["f'", "f'", "mm"]
+probe = "delete"
+expected = """
+its 'b' c
+"""
+
+[[case]]
+id = "t792_plain_fence_word_stays"
+text = """
+```
+(b c) [d] y
+```
+"""
+language = "md"
+keys = ["j", "l", "mm"]
+probe = "delete"
+expected = """
+```
+( c) [d] y
+```
+"""
+
+[[case]]
+id = "t792_plain_fence_bracket_after_the_cursor"
+text = """
+```
+(b c) [d] y
+```
+"""
+language = "md"
+keys = ["j", "l", "l", "l", "mdm"]
+probe = "none"
+expected = """
+```
+b c [d] y
+```
+"""
+
+[[case]]
+id = "t792_rust_fence_closer_takes_the_parent"
+text = """
+```rust
+f((b c) d)
+```
+"""
+language = "md"
+keys = ["j", "f)", ";", "mdm"]
+probe = "none"
+expected = """
+```rust
+f(b c) d
+```
+"""
+
+[[case]]
+id = "t792_longer_fence_in_a_doc_comment"
+text = """
+/// ````
+/// ```
+/// ````
+///
+/// (b c)
+fn a() {}
+"""
+language = "rs"
+keys = ["j", "j", "j", "j", "fb", ";", "mdm"]
+probe = "none"
+expected = """
+/// ````
+/// ```
+/// ````
+///
+/// b c
+fn a() {}
+"""
+
+[[case]]
+id = "t792_longer_fence_closes_a_shorter_one"
+text = """
+```
+`````
+
+(b c)
+"""
+language = "md"
+keys = ["j", "j", "j", "fb", ";", "mdm"]
+probe = "none"
+expected = """
+```
+`````
+
+b c
+"""
+
+[[case]]
+id = "t792_attribute_without_a_value_is_no_tag"
+text = """
+x, <b y> (d)
+"""
+language = "md"
+keys = ["f,", ";", "mm"]
+probe = "delete"
+expected = """
+x, <b y (d)
+"""
+
+[[case]]
+id = "t792_attribute_with_a_value_is_a_tag"
+text = """
+x, <b y="1" z=2/> (d)
+"""
+language = "md"
+keys = ["f,", ";", "mm"]
+probe = "delete"
+expected = """
+x, <b y="1" z=2/> (d
+"""
+
+[[case]]
+id = "t792_closing_tag"
+text = """
+x, </b > (d)
+"""
+language = "md"
+keys = ["f,", ";", "mm"]
+probe = "delete"
+expected = """
+x, </b > (d
+"""
+
+[[case]]
+id = "t792_uri_autolink"
+text = """
+x, <ab:c> (d)
+"""
+language = "md"
+keys = ["f,", ";", "mm"]
+probe = "delete"
+expected = """
+x, <ab:c> (d
+"""
+
+[[case]]
+id = "t792_email_autolink"
+text = """
+x, <a@b.c> (d)
+"""
+language = "md"
+keys = ["f,", ";", "mm"]
+probe = "delete"
+expected = """
+x, <a@b.c> (d
+"""
+
+[[case]]
+id = "t792_dotted_name_is_no_tag"
+text = """
+x, <a.b> (d)
+"""
+language = "md"
+keys = ["f,", ";", "mm"]
+probe = "delete"
+expected = """
+x, <a.b (d)
+"""
+
+[[case]]
+id = "t792_fenced_string_bracket_mm"
+text = """
+```rust
+f(a ")" b)
+```
+"""
+language = "md"
+keys = ["j", "f(", ";", "mm"]
+probe = "delete"
+expected = """
+```rust
+f(a ")" b
+```
+"""
+
+[[case]]
+id = "t792_fenced_string_bracket_cursor"
+text = """
+```rust
+f(a ")" b)
+```
+"""
+language = "md"
+keys = ["j", 'f"', ";", "l", "mm"]
+probe = "delete"
+expected = """
+```rust
+f(a ") b)
+```
+"""
+
+[[case]]
+id = "t792_destination_punctuation_mm"
+text = """
+x [a](u.[v].w) q
+"""
+language = "md"
+keys = ["f.", "mm"]
+probe = "delete"
+expected = """
+x [a](u.[v.w) q
+"""
+
+[[case]]
+id = "t792_destination_word_mm"
+text = """
+x [a](u.[v].w) q
+"""
+language = "md"
+keys = ["fv", "mm"]
+probe = "delete"
+expected = """
+x [a](u.[v].w q
+"""
+
+[[case]]
+id = "t792_angle_destination"
+text = """
+[a b](<u[v]> "t") y
+"""
+language = "md"
+keys = ["fv", ";", "mm"]
+probe = "delete"
+expected = """
+[a b](<u[v] "t") y
+"""
+
+[[case]]
+id = "t792_link_title_bracket"
+text = """
+[a b](u "t [v] s") y
+"""
+language = "md"
+keys = ["f[", "f[", ";", "mm"]
+probe = "delete"
+expected = """
+[a b](u "t [v s") y
+"""
+
+[[case]]
+id = "t792_plain_fence_punctuation_takes_the_next_closer"
+text = """
+```
+(b, c)
+```
+"""
+language = "md"
+keys = ["j", "l", "l", "mm"]
+probe = "delete"
+expected = """
+```
+(b, c
+```
+"""
+
+[[case]]
+id = "t792_plain_fence_unpaired_closer"
+text = """
+```
+[[)]
+```
+"""
+language = "md"
+keys = ["j", "l", "l", "mm"]
+probe = "delete"
+expected = """
+```
+[[)
+```
+"""
+
+[[case]]
+id = "t792_plain_fence_closer_before_a_later_opener"
+text = """
+```
+. (a) [b]
+```
+"""
+language = "md"
+keys = ["j", "mm"]
+probe = "delete"
+expected = """
+```
+. (a [b]
+```
+"""
+
+[[case]]
+id = "t792_plain_fence_punctuation_mdm"
+text = """
+```
+(b, c)
+```
+"""
+language = "md"
+keys = ["j", "l", "mdm"]
+probe = "none"
+expected = """
+```
+b, c
+```
+"""
+
+[[case]]
+id = "t792_unpaired_quote_takes_the_next_closer"
+text = """
+`](}{('){
+"""
+language = "md"
+keys = ["l", "l", "l", "l", "l", "l", "mm"]
+probe = "delete"
+expected = """
+`](}{('{
+"""
+
+[[case]]
+id = "t792_open_literal_in_a_fence_hides_nothing"
+text = """
+```rust
+](;a["{bb }
+```
+"""
+language = "md"
+keys = ["j", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "mm"]
+probe = "delete"
+expected = """
+```rust
+](;a["bb }
+```
+"""

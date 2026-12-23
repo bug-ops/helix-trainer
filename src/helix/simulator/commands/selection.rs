@@ -27,7 +27,11 @@ use std::num::NonZeroUsize;
 
 /// `(row, visual column)` of `pos`: tabs advance to the next `tab_width` stop
 /// and every other grapheme counts its display width, as `hx` `align_selections`
-fn visual_position(slice: RopeSlice, pos: usize, tab_width: TabWidth) -> (usize, usize) {
+pub(in crate::helix::simulator) fn visual_position(
+    slice: RopeSlice,
+    pos: usize,
+    tab_width: TabWidth,
+) -> (usize, usize) {
     let row = slice.char_to_line(pos);
     let pos = ensure_grapheme_boundary_prev(slice, pos);
     let col = slice

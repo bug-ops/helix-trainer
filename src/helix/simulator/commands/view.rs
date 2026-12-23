@@ -77,7 +77,9 @@ fn primary_cursor_line<M: EditorMode>(sim: &HelixSimulator<M>) -> usize {
 
 /// Move the view, never the cursor, until the cursor is inside the `scrolloff`
 /// margins: what `hx` does after every key
-pub(super) fn ensure_cursor_in_view<M: EditorMode>(sim: &mut HelixSimulator<M>) {
+pub(in crate::helix::simulator) fn ensure_cursor_in_view<M: EditorMode>(
+    sim: &mut HelixSimulator<M>,
+) {
     let line = primary_cursor_line(sim);
     sim.view_state.ensure_cursor_in_view(line);
 }

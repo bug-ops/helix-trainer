@@ -7,8 +7,9 @@
 //! probe's `@` landed as `line:column` and how many lines the text has left,
 //! which exposes every range the sequence left behind.
 
-use super::probed;
+use super::{probed, sim_at_cursor};
 use crate::grammar::commands::*;
+use crate::helix::Pos;
 
 /// Seventy lines `L00 abcdefghij` .. `L69 abcdefghij`, no final line break.
 fn document() -> String {
@@ -133,6 +134,15 @@ fn a_search_outside_the_view_centers_it() {
         (&["/ L20", CMD_PAGE_DOWN], "31:0 | lines 70"),
         (&["/ L40", "/ L10", CMD_PAGE_DOWN], "29:0 | lines 70"),
     ]);
+}
+
+#[test]
+fn a_snapshot_cursor_below_the_first_screen_starts_in_view() {
+    let mut sim = sim_at_cursor(&document(), 40, 5);
+
+    sim.execute_command(CMD_SCROLL_UP).expect("zk runs");
+
+    assert_eq!(sim.display().cursor_position(), Pos::new(39, 0));
 }
 
 #[test]

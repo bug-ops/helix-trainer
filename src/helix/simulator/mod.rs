@@ -421,12 +421,15 @@ impl HelixSimulator<NormalMode> {
     /// Create a new simulator from an `EditorSnapshot` (starts in Normal mode)
     ///
     /// This is the preferred way to initialize from serialized state.
-    /// Uses char offsets directly, without row/col conversion.
+    /// Uses char offsets directly, without row/col conversion. The view starts
+    /// with the cursor inside it, as in `hx`.
     pub fn from_snapshot(snapshot: &EditorSnapshot) -> Self {
         let rope = Rope::from(snapshot.content());
         let selection = snapshot.to_helix_selection();
 
-        Self::with_state(rope, selection)
+        let mut sim = Self::with_state(rope, selection);
+        commands::view::ensure_cursor_in_view(&mut sim);
+        sim
     }
 
     /// Transition to Insert mode without running an entering command

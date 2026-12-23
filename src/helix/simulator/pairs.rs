@@ -250,6 +250,12 @@ fn innermost<T: Copy>(
     .collect()
 }
 
+/// What stands between the parentheses of a Markdown link
+struct Link {
+    /// The first and last character of its title
+    title: Option<(usize, usize)>,
+}
+
 /// The inline nodes of the Markdown blocks, read once so that no step of a
 /// walk rescans the pairs
 #[derive(Default)]
@@ -284,6 +290,8 @@ pub(crate) struct PairIndex {
     comments: Vec<Comment>,
     /// Markdown blocks in document order
     blocks: Vec<Block>,
+    /// The Markdown links, by the `(` that follows their `]`
+    links: HashMap<usize, Link>,
     inline: Inline,
     syntax: PairSyntax,
 }
@@ -299,6 +307,7 @@ impl PairIndex {
             partners: HashMap::new(),
             comments: Vec::new(),
             blocks: Vec::new(),
+            links: HashMap::new(),
             inline: Inline::default(),
             syntax: language.pair_syntax,
         };
@@ -320,9 +329,82 @@ impl PairIndex {
             .flat_map(|pair| [(pair.open, pair.close), (pair.close, pair.open)])
             .collect();
         if !index.blocks.is_empty() {
+            index.links = index.find_links();
             index.inline = index.read_inline();
         }
         index
+    }
+
+    /// The `(` after a `]` that hold a link destination, not plain text
+    fn find_links(&self) -> HashMap<usize, Link> {
+        let blanks: Vec<usize> = (0..self.chars.len())
+            .filter(|&at| self.chars[at].is_ascii_whitespace())
+            .collect();
+        self.pairs
+            .iter()
+            .filter(|pair| {
+                self.chars[pair.open] == '(' && pair.open > 0 && self.chars[pair.open - 1] == ']'
+            })
+            .filter_map(|pair| {
+                let link = self.read_link(pair.open + 1..pair.close, &blanks)?;
+                Some((pair.open, link))
+            })
+            .collect()
+    }
+
+    /// The link `span` makes of its parentheses, if it holds an optional
+    /// destination, then an optional title
+    fn read_link(&self, span: std::ops::Range<usize>, blanks: &[usize]) -> Option<Link> {
+        let start = self.past_gap(span.start, span.end);
+        if start == span.end {
+            return Some(Link { title: None });
+        }
+        let mut last = span.end - 1;
+        while self.is_gap(last) {
+            last -= 1;
+        }
+        let ends = (self.chars[start], self.chars[last]);
+        // A title needs no destination before it.
+        if last > start && matches!(ends, ('"', '"') | ('\'', '\'')) {
+            return Some(Link {
+                title: Some((start, last)),
+            });
+        }
+        let end = if self.chars[start] == '<' {
+            let inside = &self.chars[start + 1..span.end];
+            let stop = inside
+                .iter()
+                .position(|&ch| matches!(ch, '<' | '>' | '\n'))?;
+            (inside[stop] == '>').then_some(start + stop + 2)?
+        } else {
+            let next = blanks.partition_point(|&at| at < start);
+            blanks.get(next).map_or(span.end, |&at| at.min(span.end))
+        };
+        let title = self.past_gap(end, span.end);
+        if title == span.end {
+            return Some(Link { title: None });
+        }
+        let quoted = matches!(
+            (self.chars[title], self.chars[last]),
+            ('"', '"') | ('\'', '\'') | ('(', ')')
+        );
+        (title > end && last > title && quoted).then_some(Link {
+            title: Some((title, last)),
+        })
+    }
+
+    /// Whether `pos` holds nothing of a Markdown text: a blank, or what opens a
+    /// line of a doc comment
+    fn is_gap(&self, pos: usize) -> bool {
+        self.chars[pos].is_ascii_whitespace()
+            || self.syntax != PairSyntax::Markdown && self.region_at(pos) != Region::Doc
+    }
+
+    fn past_gap(&self, mut at: usize, end: usize) -> usize {
+        while at < end && self.is_gap(at) {
+            at += 1;
+        }
+        at
     }
 
     fn read_inline(&self) -> Inline {
@@ -473,19 +555,35 @@ impl PairIndex {
     /// its siblings, a word or a blank the ends of the inline node around it
     fn pair_in_block(&self, block: &Block, pos: usize) -> Option<(usize, usize)> {
         let node = self.inline.around[pos];
-        // The content of a code span or a tag is opaque, a link label is not.
+        // The content of a code span or a tag is opaque, that of a link is not.
         if let Some((open, close)) = node
-            && self.chars[open] != '['
+            && matches!(self.chars[open], '`' | '<')
         {
             return Some((open, close));
         }
         if self.is_punctuation(pos) {
             return self.sibling_pair(block, pos);
         }
+        if node.is_some_and(|(open, _)| self.is_between_link_parts(open, pos)) {
+            return None;
+        }
         match node {
-            Some((open, close)) => self.pair_of_ends(open + 1..close).or(Some((open, close))),
+            Some((open, close)) => self
+                .pair_of_ends((open + 1..close).filter(|&at| !self.is_gap(at)))
+                // A link title stands apart from the destination before it.
+                .filter(|&(start, _)| self.chars[open] != '(' || start <= pos)
+                .or(Some((open, close))),
             None => self.pair_of_ends(block.positions()),
         }
+    }
+
+    /// Whether `pos` is a blank of the link opening at `open`, outside its
+    /// title, where `hx` finds nothing
+    fn is_between_link_parts(&self, open: usize, pos: usize) -> bool {
+        self.links.get(&open).is_some_and(|link| {
+            let in_title = |(start, end)| start < pos && pos < end;
+            self.is_gap(pos) && !link.title.is_some_and(in_title)
+        })
     }
 
     /// The block `pos` lies in, unless it holds fenced code
@@ -509,7 +607,7 @@ impl PairIndex {
             '`' => true,
             '<' => self.chars[open + 1].is_ascii_alphabetic(),
             '[' => close > open + 1,
-            '(' => open > 0 && self.chars[open - 1] == ']',
+            '(' => self.links.contains_key(&open),
             _ => false,
         }
     }

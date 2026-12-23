@@ -607,3 +607,40 @@ fn backticks_in_the_info_string_open_no_fence() {
         assert_eq!(edited, Some(text.replacen("'x'", "''", 1)), "`{mark}`");
     }
 }
+
+/// Markdown links, recorded from `hx` 25.07.1
+#[test]
+fn match_looks_inside_the_parentheses_of_a_markdown_link() {
+    // Blanks without a title make the parentheses plain text, not a link.
+    let spaced = "x [a (b) c](d (e) f)";
+    let dotted = "x [a](d.(e).f)";
+    let titled = "x [a](u \"t u\") y";
+    let only_title = "x [a](\"a b\") y";
+    let ends = "[a] x b]";
+    for (line, keys, command, expected) in [
+        (spaced, &["fe", ";", "mim"][..], "d", "x [a (b) c](d () f)"),
+        (ends, &["fx", ";", "mim"], "d", "[a]  b]"),
+        // A destination is not opaque, unlike a code span.
+        (dotted, &["fe", ";", "mim"], "d", "x [a](d.().f)"),
+        (dotted, &["fd", ";", "mim"], "d", "x [a]()"),
+        (titled, &["fu", ";", "v", "mm"], "d", "x [a]( y"),
+        (titled, &["ft", ";", "mim"], "d", "x [a](u \"\") y"),
+        // Between the destination and the title `hx` finds no pair.
+        (titled, &["fu", ";", "mim"], "d", "x [a]( \"t u\") y"),
+        (only_title, &["fb", ";", "mim"], "d", "x [a](\"\") y"),
+    ] {
+        for (language, prefix, code) in [
+            (Language::Md, "", ""),
+            (Language::Rs, "/// ", "fn f() {}\n"),
+        ] {
+            let text = format!("{prefix}{line}\n{code}");
+            let edited = pair_edit(language, &text, keys, command);
+            let expected = format!("{prefix}{expected}\n{code}");
+            assert_eq!(edited, Some(expected), "{text:?} {keys:?}");
+        }
+    }
+    // What opens a line of a doc comment is no part of the destination.
+    let wrapped = "/// [b] [a](b(a)\n/// ) y\nfn f() {}\n";
+    let edited = pair_edit(Language::Rs, wrapped, &["2f(", ";", "mim"], "d");
+    assert_eq!(edited, Some(wrapped.replacen("(a)", "()", 1)));
+}

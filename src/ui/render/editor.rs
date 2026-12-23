@@ -50,6 +50,18 @@ pub(crate) struct CursorInfo {
     pub is_primary: bool,
 }
 
+/// The cursors at `positions`, of which the first is the primary one.
+fn cursor_infos(positions: &[Pos]) -> Vec<CursorInfo> {
+    positions
+        .iter()
+        .enumerate()
+        .map(|(idx, &pos)| CursorInfo {
+            pos,
+            is_primary: idx == 0,
+        })
+        .collect()
+}
+
 impl CursorInfo {
     /// Get cursor style based on primary/secondary status.
     ///
@@ -139,16 +151,20 @@ fn render_line_with_multi_cursor(
         spans.push(Span::styled(cluster.to_string(), style));
     }
 
-    // Cursors at end of line
-    let line_len = line_text.chars().count();
-    for cursor in cursors.iter().filter(|c| c.pos.col() >= line_len) {
-        spans.push(Span::styled("\u{2588}".to_string(), cursor.style()));
-    }
+    push_line_end_cursors(&mut spans, line_text, cursors);
 
     Line::from(spans)
 }
 
-/// Render a line with multiple selections.
+/// Append a block for every cursor past the last character of `line_text`.
+fn push_line_end_cursors(spans: &mut Vec<Span<'static>>, line_text: &str, cursors: &[CursorInfo]) {
+    let line_len = line_text.chars().count();
+    for cursor in cursors.iter().filter(|c| c.pos.col() >= line_len) {
+        spans.push(Span::styled("\u{2588}".to_string(), cursor.style()));
+    }
+}
+
+/// Render a line with multiple selections and the cursors drawn over them.
 ///
 /// Handles overlapping selections by using a `HashSet` to track highlighted columns.
 fn render_line_with_multi_selection(
@@ -156,6 +172,7 @@ fn render_line_with_multi_selection(
     line_idx: usize,
     line_color: Color,
     selections: &[SelectionBounds],
+    cursors: &[CursorInfo],
 ) -> Line<'static> {
     // Build a set of highlighted columns from all selections
     let mut highlighted_cols: std::collections::HashSet<usize> = std::collections::HashSet::new();
@@ -181,9 +198,11 @@ fn render_line_with_multi_selection(
         }
     }
 
-    let spans: Vec<Span<'static>> = clusters(line_text)
+    let mut spans: Vec<Span<'static>> = clusters(line_text)
         .map(|(mut cols, cluster)| {
-            let style = if cols.any(|col| highlighted_cols.contains(&col)) {
+            let style = if let Some(cursor) = cursors.iter().find(|c| cols.contains(&c.pos.col())) {
+                cursor.style()
+            } else if cols.any(|col| highlighted_cols.contains(&col)) {
                 Style::default()
                     .bg(super::SELECTION_BG_COLOR)
                     .fg(Color::White)
@@ -193,6 +212,7 @@ fn render_line_with_multi_selection(
             Span::styled(cluster.to_string(), style)
         })
         .collect();
+    push_line_end_cursors(&mut spans, line_text, cursors);
 
     Line::from(spans)
 }
@@ -340,22 +360,26 @@ pub(super) fn render_editor_with_diff(
                 Color::Red
             };
 
-            // Multi-selection takes priority
-            let line_has_any_selection = selections
-                .iter()
-                .any(|sel| line_has_selection(line_idx, sel));
-            if line_has_any_selection {
-                return render_line_with_multi_selection(
-                    line_text, line_idx, line_color, selections,
-                );
-            }
-
             // Gather cursors on this line
             let cursors_on_line: Vec<CursorInfo> = cursors
                 .iter()
                 .filter(|c| c.pos.row() == line_idx)
                 .copied()
                 .collect();
+
+            // Multi-selection takes priority over the preview
+            let line_has_any_selection = selections
+                .iter()
+                .any(|sel| line_has_selection(line_idx, sel));
+            if line_has_any_selection {
+                return render_line_with_multi_selection(
+                    line_text,
+                    line_idx,
+                    line_color,
+                    selections,
+                    &cursors_on_line,
+                );
+            }
 
             let preview_positions = get_preview_positions(preview, line_idx);
             let has_cursors = !cursors_on_line.is_empty();
@@ -410,36 +434,18 @@ pub(super) fn render_editor_pair<S: PlayableScenario + ?Sized>(
     let current_content = scenario.current_content();
     let target_content = scenario.target_content();
 
-    // Get all current cursors and build CursorInfo list
-    let all_cursor_positions = scenario.all_cursors();
-    let cursors: Vec<CursorInfo> = all_cursor_positions
-        .iter()
-        .enumerate()
-        .map(|(idx, &pos)| CursorInfo {
-            pos,
-            is_primary: idx == 0, // First cursor is primary
-        })
-        .collect();
+    let live = scenario.live();
+    let cursors = cursor_infos(&live.drawn_cursors());
 
     // Get all current selections
     let selections = scenario.all_selections();
 
-    // Get all target cursors and build CursorInfo list
-    let all_target_cursor_positions = scenario.all_target_cursors();
-    let target_cursors: Vec<CursorInfo> = all_target_cursor_positions
-        .iter()
-        .enumerate()
-        .map(|(idx, &pos)| CursorInfo {
-            pos,
-            is_primary: idx == 0, // First cursor is primary
-        })
-        .collect();
+    let target_cursors = cursor_infos(&live.drawn_target_cursors());
 
     // Get all target selections
     let target_selections = scenario.all_target_selections();
 
     let [current_area, target_area] = editor_panels(area);
-    let live = scenario.live();
     let tab_width = live.language().rules().tab_width;
     let (view, cursor) = live.view_and_cursor();
 
@@ -811,7 +817,8 @@ mod tests {
     )]
     fn test_render_line_with_multi_selection_single() {
         let selections = vec![SelectionBounds::new(Pos::new(0, 2), Pos::new(0, 5))];
-        let line = render_line_with_multi_selection("hello world", 0, Color::Green, &selections);
+        let line =
+            render_line_with_multi_selection("hello world", 0, Color::Green, &selections, &[]);
         // Should highlight chars at indices 2, 3, 4
         assert!(!line.spans.is_empty());
     }
@@ -826,7 +833,8 @@ mod tests {
             SelectionBounds::new(Pos::new(0, 0), Pos::new(0, 5)),
             SelectionBounds::new(Pos::new(0, 3), Pos::new(0, 8)),
         ];
-        let line = render_line_with_multi_selection("hello world", 0, Color::Green, &selections);
+        let line =
+            render_line_with_multi_selection("hello world", 0, Color::Green, &selections, &[]);
         // Overlapping selections (0-5 and 3-8) should merge to highlight 0-8
         // Check that we have spans with proper styling
         assert!(!line.spans.is_empty());
@@ -842,15 +850,15 @@ mod tests {
         let selections = vec![SelectionBounds::new(Pos::new(0, 3), Pos::new(2, 5))];
 
         // Line 0: should highlight from col 3 to end
-        let line0 = render_line_with_multi_selection("hello", 0, Color::Green, &selections);
+        let line0 = render_line_with_multi_selection("hello", 0, Color::Green, &selections, &[]);
         assert!(!line0.spans.is_empty());
 
         // Line 1: should highlight entire line (0 to end)
-        let line1 = render_line_with_multi_selection("world", 1, Color::Green, &selections);
+        let line1 = render_line_with_multi_selection("world", 1, Color::Green, &selections, &[]);
         assert!(!line1.spans.is_empty());
 
         // Line 2: should highlight from 0 to col 5
-        let line2 = render_line_with_multi_selection("test", 2, Color::Green, &selections);
+        let line2 = render_line_with_multi_selection("test", 2, Color::Green, &selections, &[]);
         assert!(!line2.spans.is_empty());
     }
 
@@ -862,7 +870,7 @@ mod tests {
     fn test_render_line_with_multi_selection_no_selection_on_line() {
         let selections = vec![SelectionBounds::new(Pos::new(2, 0), Pos::new(3, 5))];
         // Line 0 is not in the selection range (2-3)
-        let line = render_line_with_multi_selection("hello", 0, Color::Green, &selections);
+        let line = render_line_with_multi_selection("hello", 0, Color::Green, &selections, &[]);
         // Should render with normal styling (no selection highlight)
         assert!(!line.spans.is_empty());
         // All spans should have green foreground (no selection background)
@@ -932,7 +940,7 @@ mod tests {
     #[test]
     fn a_selection_of_part_of_a_cluster_styles_the_whole_cluster() {
         let selections = [SelectionBounds::new(Pos::new(0, 1), Pos::new(0, 2))];
-        let line = render_line_with_multi_selection("e\u{301}x", 0, Color::Red, &selections);
+        let line = render_line_with_multi_selection("e\u{301}x", 0, Color::Red, &selections, &[]);
         assert_eq!(
             drawn(&line),
             [
@@ -1207,6 +1215,60 @@ mod tests {
             "past-EOL cursor block not visible at expected column {cursor_x} - \
              horizontal scroll did not bring it into view"
         );
+    }
+
+    /// The cell of the Current panel drawn as the primary cursor.
+    fn current_cursor_cell(buffer: &ratatui::buffer::Buffer) -> Option<&str> {
+        (0..buffer.area.height)
+            .flat_map(|y| (0..buffer.area.width / 2).map(move |x| (x, y)))
+            .find(|&cell| buffer[cell].bg == Color::White)
+            .map(|cell| buffer[cell].symbol())
+    }
+
+    #[test]
+    fn test_render_editor_pair_shows_the_cursor_in_the_middle_of_a_wide_line() {
+        use crate::game::{GameSession, SessionAfterAction};
+        use crate::testing::ScenarioBuilder;
+
+        // Motions that leave a point cursor and motions that leave a selection, both ways.
+        let wide = "\u{4e2d}".repeat(50);
+        for (keys, expected) in [
+            ("50l", "Z"),
+            ("fZ", "Z"),
+            ("tZ", "\u{4e2d}"),
+            ("vfZ", "Z"),
+            ("glFZ", "Z"),
+        ] {
+            for prefix in ["", "a"] {
+                let content = format!("{prefix}{wide}Z{wide}");
+                let scenario = ScenarioBuilder::new()
+                    .id("panel_wide_line_cursor_test")
+                    .setup_content(content)
+                    .target_content("never reached")
+                    .build();
+                let mut session = GameSession::new(scenario).unwrap();
+                let steps: &[&str] = match (keys, prefix) {
+                    ("50l", "a") => &["51l"],
+                    ("vfZ", _) => &["v", "fZ"],
+                    ("glFZ", _) => &["gl", "FZ"],
+                    _ => &[keys],
+                };
+                for step in steps {
+                    session = match session.record_action(*step).unwrap() {
+                        SessionAfterAction::StillActive(session) => session,
+                        SessionAfterAction::Completed(_) => panic!("{keys} completed"),
+                    };
+                }
+
+                let buffer = draw_fitted(session, 80, 10);
+
+                assert_eq!(
+                    current_cursor_cell(&buffer),
+                    Some(expected),
+                    "{prefix:?} {keys}"
+                );
+            }
+        }
     }
 
     // ==================== render_editor_pair vertical follow-cursor scroll (#339) ====================

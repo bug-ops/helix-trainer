@@ -10,6 +10,7 @@ use crate::helix::indent::TabWidth;
 use crate::helix::simulator::snapshot::EditorSnapshot;
 use crate::helix::simulator::view_state::{CursorCell, ViewAlignment, ViewSize, ViewState};
 use crate::helix::simulator::{AnyModeSimulator, EditorMode, HelixSimulator};
+use crate::helix::{EditorDisplay, Pos};
 use helix_core::movement::Direction;
 use helix_core::{Range, Rope, Selection};
 
@@ -92,6 +93,26 @@ fn primary_cursor_cell<M: EditorMode>(sim: &HelixSimulator<M>) -> CursorCell {
     cell_of(&sim.doc, &sim.selection, sim.language.tab_width)
 }
 
+/// Where `hx` draws the cursors of `selection`: on the grapheme under each one,
+/// which for a forward selection is its last and not its `head`; primary first
+fn drawn_cursors(doc: &Rope, selection: &Selection) -> Vec<Pos> {
+    let text = doc.slice(..);
+    let points = selection
+        .clone()
+        .transform(|range| Range::point(range.cursor(text)));
+    let mut cursors = EditorDisplay::new(doc, &points).all_cursor_positions();
+    cursors.swap(0, points.primary_index());
+    cursors
+}
+
+/// [`drawn_cursors`] of the selection a snapshot describes
+pub(crate) fn snapshot_drawn_cursors(snapshot: &EditorSnapshot) -> Vec<Pos> {
+    drawn_cursors(
+        &Rope::from(snapshot.content()),
+        &snapshot.to_helix_selection(),
+    )
+}
+
 /// The display cell of the primary cursor a snapshot describes
 pub(crate) fn snapshot_cursor_cell(snapshot: &EditorSnapshot, tab_width: TabWidth) -> CursorCell {
     let doc = Rope::from(snapshot.content());
@@ -135,6 +156,14 @@ impl AnyModeSimulator {
         match self {
             Self::Normal(sim) => (&sim.view_state, primary_cursor_cell(sim)),
             Self::Insert(sim) => (&sim.view_state, primary_cursor_cell(sim)),
+        }
+    }
+
+    /// The positions the cursors are drawn on, primary first
+    pub(crate) fn drawn_cursors(&self) -> Vec<Pos> {
+        match self {
+            Self::Normal(sim) => drawn_cursors(&sim.doc, &sim.selection),
+            Self::Insert(sim) => drawn_cursors(&sim.doc, &sim.selection),
         }
     }
 

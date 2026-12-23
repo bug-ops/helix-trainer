@@ -13,7 +13,7 @@ use super::{GameError, RecordedAction, ScenarioState, UserAction};
 use crate::config::{LastAction, Scenario};
 use crate::helix::InsertInput;
 use crate::helix::normal_command::NormalCommand;
-use crate::helix::simulator::commands::view::snapshot_cursor_cell;
+use crate::helix::simulator::commands::view::{snapshot_cursor_cell, snapshot_drawn_cursors};
 use crate::helix::simulator::view_state::{CursorCell, ViewSize, ViewState};
 use crate::helix::{AnyModeSimulator, EditorDisplay, EditorSnapshot, Mode, ModeKind, Pos};
 use crate::helix::{Language, SelectionBounds};
@@ -216,6 +216,16 @@ impl LiveScenario {
     /// The editor view and the display cell of its cursor.
     pub(crate) fn view_and_cursor(&self) -> (&ViewState, CursorCell) {
         self.state.simulator.view_and_cursor()
+    }
+
+    /// The positions the editor's cursors are drawn on, primary first.
+    pub(crate) fn drawn_cursors(&self) -> Vec<Pos> {
+        self.state.simulator.drawn_cursors()
+    }
+
+    /// The positions the target's cursors are drawn on, primary first.
+    pub(crate) fn drawn_target_cursors(&self) -> Vec<Pos> {
+        snapshot_drawn_cursors(&self.state.target_snapshot)
     }
 
     /// The display cell of the target's primary cursor.

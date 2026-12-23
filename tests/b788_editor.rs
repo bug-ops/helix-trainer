@@ -78,7 +78,7 @@ hx_cases! { None;
     test_796_altgr_find_argument: "a{b\n", "f<G-{>d" => "b\n";
     test_796_altgr_replace_argument: "ab\n", "r<G-{>" => "{b\n";
     test_796_altgr_surround_argument: "ab\n", "ms<G-[>" => "[a]b\n";
-    test_796_altgr_prompt_text: "a{b\n", "%s<G-{><Enter>rz" => "azb\n";
+    test_796_altgr_prompt_text: "a{b\n", "%s[<G-{>]<Enter>rz" => "azb\n";
 }
 
 hx_cases! { Some(Language::Py);

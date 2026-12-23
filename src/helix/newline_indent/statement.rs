@@ -67,8 +67,29 @@ fn is_balanced(line: &[char]) -> bool {
     }) == Some(0)
 }
 
+/// The length of `item` without its `,`, when it is a field, variant or path of
+/// a list rather than a statement: it ends in a `,` or reads `name: ..`, and is
+/// no match arm
+fn list_item_len(item: &[char]) -> Option<usize> {
+    let name = item.iter().take_while(|&&ch| is_word(ch)).count();
+    let rest = &item[name..];
+    let rest = &rest[rest.iter().take_while(|ch| ch.is_whitespace()).count()..];
+    let is_field = name > 0 && rest.starts_with(&[':']) && !rest.starts_with(&[':', ':']);
+    let before_comma = item.strip_suffix(&[',']);
+    let is_arm = at_depth_zero(item, 0, |at| item[at..].starts_with(&['=', '>'])).is_some();
+    if is_arm || before_comma.is_none() && !is_field {
+        return None;
+    }
+    let value = before_comma.unwrap_or(item);
+    value
+        .iter()
+        .rposition(|ch| !ch.is_whitespace())
+        .map(|last| last + 1)
+}
+
 /// The column `Tab` moves a cursor at `col` of `line` to, when `line` holds a
-/// whole `let`, `use` or expression statement around it
+/// whole `let`, `use` or expression statement around it, or an item of a list
+/// that opens on an earlier line
 ///
 /// `line` has its strings and comments blanked, and `col` is outside them and
 /// outside every bracket opened on it. `in_block` says that a `{` of an earlier
@@ -113,6 +134,13 @@ pub(super) fn tab_target(line: &[char], col: usize, in_block: bool) -> Option<us
     }
 
     let semicolon = at_depth_zero(line, start, |at| line[at] == ';');
+    if in_block
+        && semicolon.is_none()
+        && let Some(len) = list_item_len(&line[start..])
+    {
+        // From the `,` on, `hx` goes past the whole list.
+        return (col < start + len).then_some(start + len);
+    }
     match word.as_str() {
         "let" | "use" => {
             let value = if word == "use" {

@@ -68,6 +68,11 @@ jobs:
       # - the rest, except layering_tests, parse the whole bundled scenario corpus,
       #   5-40 minutes each, over the same code the single-scenario tests run
       # - layering_tests: static analysis of the source text
+      # - ui::render: full frames and syntax sets, the editor and highlight tests were killed
+      # - hx_golden_table_tests: the whole golden table per test, 14-33 minutes each
+      # - live_cap_tests: cursor and selection caps, up to 46 minutes each or killed
+      # - the any-length macro test: killed after 57 minutes
+      # - the regex match cap test: 17 minutes
       - name: Run tests with Miri
         run: >-
           cargo miri nextest run --lib --no-default-features --no-fail-fast
@@ -93,6 +98,11 @@ jobs:
             | test(/^minigame::tests::test_arcade_undo_redo_/)
             | test(/^testing::play_through::/)
             | test(/^layering_tests::/)
+            | test(/^ui::render::/)
+            | test(/::hx_golden_table_tests::/)
+            | test(/::live_cap_tests::/)
+            | test(=helix::simulator::tests::macro_tests::test_stored_macro_is_closed_in_normal_mode_for_any_length)
+            | test(=helix::simulator::commands::selection::tests::test_select_regex_truncates_to_max_matches)
             )
 
   doctests:

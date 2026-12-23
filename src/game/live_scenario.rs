@@ -367,6 +367,39 @@ mod tests {
     }
 
     #[test]
+    fn a_view_sized_before_the_first_action_is_that_of_a_file_just_opened() {
+        // Line 29, column 90: below and right of the default view of 24 x 80.
+        let content = format!("{}{}", "\n".repeat(29), "x".repeat(100));
+        let mut live = LiveScenario::new(Arc::new(
+            ScenarioBuilder::new()
+                .setup_content(content.clone())
+                .setup_cursor(29, 90)
+                .target_content(content)
+                .build(),
+        ));
+        let origin = |live: &LiveScenario| {
+            let (view, _) = live.view_and_cursor();
+            (view.top_line(), view.left_col())
+        };
+        let large = ViewSize {
+            rows: std::num::NonZeroU16::new(60).unwrap(),
+            cols: std::num::NonZeroU16::new(200).unwrap(),
+        };
+        assert_eq!(origin(&live), (11, 16));
+
+        live.fit_view(large);
+        assert_eq!(origin(&live), (0, 0));
+
+        // Once an action ran, resizing keeps the scroll.
+        live.fit_view(ViewSize::DEFAULT);
+        live.apply_command(&normal("h"), Duration::ZERO).unwrap();
+        let scrolled = origin(&live);
+        live.fit_view(large);
+        assert_eq!(origin(&live), scrolled);
+        assert_ne!(scrolled, (0, 0));
+    }
+
+    #[test]
     fn typed_and_string_actions_record_the_same_canonical_command() {
         let mut typed = live();
         let mut text = live();

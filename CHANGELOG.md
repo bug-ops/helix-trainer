@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Project constitution lists the test and rustdoc commands CI runs and describes audio testing correctly (#827)
+
 ## [0.7.0] - 2026-12-23
 
 ### Added

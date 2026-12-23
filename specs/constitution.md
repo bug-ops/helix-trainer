@@ -98,7 +98,7 @@ status: permanent
 ## III. Testing (NON-NEGOTIABLE)
 
 - Framework: `cargo nextest` (`cargo nextest run --workspace
-  --all-features --lib --bins`), plus `cargo test --doc` for doc-tests.
+  --all-features --lib --bins --tests`), plus `cargo test --doc` for doc-tests.
 - Every shipped scenario TOML file must pass `cargo nextest run scenario`
   (validates via `tests/scenario_validation.rs` that the declared
   `solution.commands` actually completes the scenario through
@@ -119,8 +119,9 @@ status: permanent
 - Prefer regression tests with real dependencies (real `HelixSimulator`
   execution, real `fsrs` state transitions) over mocks — this project has
   no service boundaries to mock across.
-- Audio (`--features audio`) is compile-checked (`cargo check --features
-  audio`) but not executed in CI (no sound device); Windows-specific
+- Audio (the `audio` feature) is compiled and tested in CI through
+  `--all-features`, but the runners have no sound device, so playback itself
+  needs a local check. Windows-specific
   `KeyEventKind::Release` filtering is a known regression class
   (`fix/182`) and must stay covered.
 
@@ -210,10 +211,11 @@ status: permanent
   origin main && git rebase origin/main` before opening a PR.
 - Before every commit/push/PR: `cargo +nightly fmt --check`, `cargo
   clippy --all-targets --all-features --workspace -- -D warnings`, `cargo
-  nextest run --workspace --all-features --lib --bins`, and the rustdoc
-  gate (`RUSTDOCFLAGS="--deny rustdoc::broken_intra_doc_links" cargo doc
-  --no-deps`). If new/modified scenario TOML files are included, also run
-  `cargo nextest run scenario`.
+  nextest run --workspace --all-features --lib --bins --tests`, and the
+  rustdoc gate (`RUSTFLAGS="-D warnings"
+  RUSTDOCFLAGS="--deny rustdoc::broken_intra_doc_links" cargo doc --no-deps
+  --workspace --all-features`). If new/modified scenario TOML files are
+  included, also run `cargo nextest run scenario`.
 - Every GitHub issue carries exactly one `P0`-`P4` priority label plus up
   to 4 classification labels (type and subsystem, e.g. `bug`, `ui`); a
   missing classification label is created, never replaced by an unrelated
@@ -228,8 +230,8 @@ status: permanent
   | `P4` | Nice-to-have, speculative, or process/coverage gap |
 
 - Spec-first workflow: specs are created and updated only in root
-  `specs/` by the sdd agent, and issues for new or changed behavior link
-  to the relevant spec package first.
+  `specs/` by the `sdd-orchestrator` agent, and issues for new or changed
+  behavior link to the relevant spec package first.
 - `CHANGELOG.md` `[Unreleased]` section is updated at the end of every
   implementation phase/PR.
 

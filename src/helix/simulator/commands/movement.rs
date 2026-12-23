@@ -360,7 +360,49 @@ fn found_range(
     })
 }
 
-/// Shared body of `f`/`F`/`t`/`T`: remember the motion for `Alt-.` and run it
+/// The range `f`/`F`/`t`/`T` followed by `Enter` give `range`, as helix-term
+/// 25.07.1 `find_char_line_ending`: the target is the `count`-th line ending,
+/// one further when the cursor already sits on that edge of its line. The last
+/// line, and the first one going backwards, leave the range as it is.
+fn found_line_ending(
+    text: RopeSlice,
+    range: Range,
+    find_type: FindKind,
+    direction: FindDirection,
+    count: usize,
+) -> Range {
+    let cursor = range.cursor(text);
+    let cursor_line = range.cursor_line(text);
+    let further = count.saturating_sub(1);
+    let line = match direction {
+        FindDirection::Forward => {
+            let on_edge = line_end_char_index(&text, cursor_line) == cursor;
+            let line = (cursor_line + usize::from(on_edge)).saturating_add(further);
+            (line < text.len_lines() - 1).then_some(line)
+        }
+        FindDirection::Backward => {
+            let on_edge = find_type == FindKind::Till && text.line_to_char(cursor_line) == cursor;
+            cursor_line
+                .checked_sub(further.saturating_add(usize::from(on_edge)))
+                .filter(|&line| line > 0)
+        }
+    };
+    let Some(line) = line else {
+        return range;
+    };
+    let pos = match (direction, find_type) {
+        (FindDirection::Forward, FindKind::Find) => line_end_char_index(&text, line),
+        (FindDirection::Forward, FindKind::Till) => {
+            line_end_char_index(&text, line).saturating_sub(1)
+        }
+        (FindDirection::Backward, FindKind::Find) => line_end_char_index(&text, line - 1),
+        (FindDirection::Backward, FindKind::Till) => text.line_to_char(line),
+    };
+    Range::point(cursor).put_cursor(text, pos, true)
+}
+
+/// Shared body of `f`/`F`/`t`/`T`. A `'\n'` target is the line ending, which,
+/// as in `hx`, `Alt-.` does not remember.
 fn find_char<M: EditorMode>(
     sim: &mut HelixSimulator<M>,
     ch: char,
@@ -368,6 +410,12 @@ fn find_char<M: EditorMode>(
     direction: FindDirection,
     count: usize,
 ) {
+    if ch == '\n' {
+        move_ranges(sim, |text, range| {
+            found_line_ending(text, range, find_type, direction, count)
+        });
+        return;
+    }
     sim.find_state.set(ch, find_type, direction);
     move_ranges(sim, |text, range| {
         found_range(text, range, ch, find_type, direction, count)
@@ -626,7 +674,7 @@ pub fn repeat_last_motion<M: EditorMode>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::helix::simulator::HelixSimulator;
+    use crate::helix::simulator::{AnyModeSimulator, HelixSimulator};
     use helix_core::Selection;
 
     fn cursor(sim: &HelixSimulator) -> usize {
@@ -636,6 +684,28 @@ mod tests {
     fn bounds(sim: &HelixSimulator) -> (usize, usize) {
         let r = sim.selection.primary();
         (r.anchor, r.head)
+    }
+
+    /// Recorded in `hx` 25.07.1
+    #[test]
+    fn find_and_till_reach_the_line_ending() {
+        for (text, keys, expected) in [
+            ("abcd\nef\ngh", &["f\n"][..], "ef\ngh"),
+            ("abcd\nef\ngh", &["t\n"], "\nef\ngh"),
+            ("abcd\nef\ngh", &["2f\n"], "gh"),
+            ("abcd\nef\ngh", &["j", "l", "F\n"], "abcd\ngh"),
+            ("abcd\nef\ngh", &["j", "l", "T\n"], "abcd\n\ngh"),
+            ("abcd\nef", &["j", "f\n"], "abcd\nf"),
+            ("abcxc\nefc", &["fc", "f\n", "Alt-."], "abcxc"),
+            ("ab\r\ncd\r\n", &["f\n"], "cd\r\n"),
+            ("ab\ncd\nef", &["v", "f\n", "f\n"], "ef"),
+        ] {
+            let mut sim = AnyModeSimulator::new(text.to_string());
+            for key in keys.iter().copied().chain(["d"]) {
+                sim.execute_command(key).unwrap();
+            }
+            assert_eq!(sim.display().content(), expected, "{text:?} {keys:?}");
+        }
     }
 
     #[test]

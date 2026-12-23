@@ -288,8 +288,9 @@ impl CanonicalKeys {
     ///
     /// Unlike [`from_event`](Self::from_event), the macOS composed-character table does not
     /// apply, so `Ç` stays `Ç`; the Shift rules of command keys do. Keys with Ctrl or Alt,
-    /// named keys and control characters are not literal text: the caller uses
-    /// [`from_event`](Self::from_event) for them.
+    /// named keys and control characters are not literal text. Which keys a pending state
+    /// takes, and with which modifiers dropped, is
+    /// [`InputState::key_rule`](crate::helix::keys::InputState::key_rule).
     ///
     /// # Examples
     ///

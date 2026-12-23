@@ -27,7 +27,7 @@ use crate::ui::state::InputStateAccess;
 use crate::ui::{AppState, Message, NavTarget, state::TypedScreen};
 
 use crate::helix::keys::key_mapping::arrow_movement;
-use crate::helix::keys::{InputStateMachine, handle_insert_mode_input};
+use crate::helix::keys::{InputStateMachine, KeyRule, handle_insert_mode_input};
 
 /// Handle keyboard events on profile and statistics screens
 pub(crate) fn handle_profile_stats_keys(key: KeyEvent, state: &AppState) -> Option<Message> {
@@ -188,21 +188,25 @@ where
             .map(|typed| make_message(GameplayKey::Typed(typed.clone()), typed));
     }
 
-    // A state without a key context takes the next key as a character, never as a command
-    // chord: no composed-character rewrite, no remap.
-    if gameplay_input_state(state).is_some_and(|machine| machine.state().key_context().is_none())
-        && let Some(keys) = CanonicalKeys::literal(key)
-    {
-        let typed = keys.to_cow();
-        return Some(make_message(keys.into(), typed));
+    // A pending argument or prompt takes the key as typed, never as a command chord: no
+    // composed-character rewrite, no remap, no arrow mapping.
+    match gameplay_input_state(state).map(|machine| machine.state().key_rule(key)) {
+        Some(KeyRule::Take(taken)) => {
+            let keys = match taken.code {
+                KeyCode::Char(_) => CanonicalKeys::literal(taken),
+                _ => CanonicalKeys::from_event(taken),
+            }?;
+            let typed = keys.to_cow();
+            return Some(make_message(keys.into(), typed));
+        }
+        Some(KeyRule::Ignore) => return None,
+        Some(KeyRule::Command) | None => {}
     }
 
     // Normal mode: the keymap overlay is consulted first, directly on the
     // raw physical key, before the stock arrow-key mapping and before
     // `CanonicalKeys::from_event` - only a miss falls through to the stock
-    // path. States that consume the next key literally (command-line
-    // buffer, find/replace targets, register names, ...) report
-    // `key_context() == None` and are therefore never translated here.
+    // path. A state with `key_context() == None` is never translated here.
     //
     // `key_context()` maps `CountPending`/`RegisterOpPending` to the same
     // `KeyContext::Base` lookup table as literal `Base` (a count prefix or
@@ -229,11 +233,8 @@ where
 
     // Normal mode: check if arrow keys should be mapped to movement commands
     // Only map if no modifiers are pressed (to avoid conflicts with Ctrl+Arrow, Alt+Arrow, etc.)
-    // and no command-line is pending (its buffer needs raw arrow keys ignored,
-    // not letters appended - see the CommandLinePending handler's Stay-on-arrow rule).
     if state.config.persistent.enable_arrow_keys_in_normal_mode
         && key.modifiers.is_empty()
-        && gameplay_input_state(state).is_none_or(|s| s.pending_command_line().is_none())
         && let Some(movement) = arrow_movement(key.code)
         && let Some(keys) = CanonicalKeys::from_event(movement)
     {
@@ -1456,6 +1457,89 @@ mod tests {
         let key = KeyEvent::new(KeyCode::Char('M'), KeyModifiers::NONE);
         let msg = handle_minigame_keys(key, &state);
         assert_eq!(msg, Some(Message::ToggleSound));
+    }
+
+    /// Keys of a pending argument or prompt, as `crossterm` reports them.
+    mod pending_key_tests {
+        use super::*;
+        use crate::testing::update_executing_effects as update;
+
+        const ALT_GR: KeyModifiers = KeyModifiers::CONTROL.union(KeyModifiers::ALT);
+
+        /// A task with the state machine left pending by `keys`, arrow keys enabled.
+        fn pending(keys: &str) -> AppState {
+            let mut state = create_test_app_state();
+            state.config.persistent.enable_arrow_keys_in_normal_mode = true;
+            state.screen = TypedScreen::Task(TaskData::new(make_active_task_session()));
+            for c in keys.chars() {
+                let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+                let message = handle_task_keys(key, &state).unwrap();
+                update(&mut state, message).unwrap();
+            }
+            state
+        }
+
+        /// The keys the state machine receives for a press.
+        fn sent(state: &AppState, code: KeyCode, modifiers: KeyModifiers) -> Option<String> {
+            match handle_task_keys(KeyEvent::new(code, modifiers), state)? {
+                Message::ExecuteCommand { keys, .. } => Some(keys.as_str().to_owned()),
+                other => panic!("unexpected message {other:?}"),
+            }
+        }
+
+        #[test]
+        fn alt_gr_and_other_chords_are_character_arguments() {
+            for keys in ["f", "r", "ms", "\""] {
+                let state = pending(keys);
+                for modifiers in [ALT_GR, KeyModifiers::ALT, KeyModifiers::CONTROL] {
+                    assert_eq!(
+                        sent(&state, KeyCode::Char('{'), modifiers).as_deref(),
+                        Some("{"),
+                        "{keys:?} {modifiers:?}"
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn tab_and_enter_are_arguments_and_other_keys_escape() {
+            let state = pending("f");
+
+            for (code, expected) in [
+                (KeyCode::Tab, "Tab"),
+                (KeyCode::Enter, "Enter"),
+                (KeyCode::Left, "Escape"),
+                (KeyCode::Home, "Escape"),
+            ] {
+                assert_eq!(
+                    sent(&state, code, KeyModifiers::NONE).as_deref(),
+                    Some(expected),
+                    "{code:?}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_prompt_takes_alt_gr_text_and_ignores_chords_and_arrows_stay_named() {
+            for keys in ["s", ":"] {
+                let state = pending(keys);
+
+                assert_eq!(
+                    sent(&state, KeyCode::Char('@'), ALT_GR).as_deref(),
+                    Some("@")
+                );
+                assert_eq!(
+                    sent(&state, KeyCode::Char('x'), KeyModifiers::ALT),
+                    None,
+                    "{keys:?}"
+                );
+                assert_eq!(
+                    sent(&state, KeyCode::Left, KeyModifiers::NONE).as_deref(),
+                    Some("Left"),
+                    "{keys:?}"
+                );
+            }
+        }
     }
 
     // Unit tests for arrow-key handling in gameplay input

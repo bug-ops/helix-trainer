@@ -2,13 +2,14 @@
 
 use crate::grammar::find::FindMotion;
 use std::assert_matches;
+use std::num::NonZeroUsize;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::grammar::commands::*;
 use crate::helix::keys::{
-    FindCharPending, HandlerResult, InputHandler, KeyHandler, ReplaceCharPending,
-    UnmatchedNextPending, UnmatchedPrevPending,
+    CountedFindCharPending, FindCharPending, HandlerResult, InputHandler, KeyHandler,
+    ReplaceCharPending, UnmatchedNextPending, UnmatchedPrevPending,
 };
 
 // ============================================================================
@@ -60,6 +61,24 @@ fn test_find_char_escape_cancels() {
     assert_matches!(result, HandlerResult::Cancel);
 }
 
+#[test]
+fn test_find_char_enter_and_tab_name_the_line_ending_and_a_tab() {
+    let state = FindCharPending {
+        motion: FindMotion::FIND_FORWARD,
+    };
+    let counted = CountedFindCharPending {
+        motion: FindMotion::TILL_FORWARD,
+        count: NonZeroUsize::MIN.saturating_add(1),
+    };
+    for (code, ch) in [(KeyCode::Enter, "\n"), (KeyCode::Tab, "\t")] {
+        let key = KeyEvent::new(code, KeyModifiers::NONE);
+        let found = KeyHandler::handle_key(&state, key);
+        assert_matches!(found, HandlerResult::Execute(cmd) if cmd.to_string() == format!("f{ch}"));
+        let till = KeyHandler::handle_key(&counted, key);
+        assert_matches!(till, HandlerResult::Execute(cmd) if cmd.to_string() == format!("2t{ch}"));
+    }
+}
+
 // ============================================================================
 // ReplaceCharPending tests
 // ============================================================================
@@ -71,6 +90,15 @@ fn test_replace_char_pending_accept_char() {
         KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE),
     );
     assert_matches!(result, HandlerResult::Execute(cmd) if cmd.to_string() == "ra");
+}
+
+#[test]
+fn test_replace_char_pending_tab() {
+    let result = KeyHandler::handle_key(
+        &ReplaceCharPending,
+        KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
+    );
+    assert_matches!(result, HandlerResult::Execute(cmd) if cmd.to_string() == "r\t");
 }
 
 #[test]

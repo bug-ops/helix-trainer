@@ -5,7 +5,10 @@
 
 use std::num::NonZeroUsize;
 
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
 use super::context::KeyContext;
+use super::key_mapping::{Chord, apply_shift_rules, is_alt_gr};
 use crate::grammar::find::FindMotion;
 use crate::helix::normal_command::PromptKind;
 use crate::helix::register::Register;
@@ -118,7 +121,91 @@ pub enum InputState {
     },
 }
 
+/// What one key press means to the state that receives it.
+///
+/// Live typing and macro replay both ask [`InputState::key_rule`], so a key means the same in both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyRule {
+    /// The state consumes this event: a character argument, prompt text or a named key.
+    Take(KeyEvent),
+    /// The state goes on waiting; the key means nothing to it.
+    Ignore,
+    /// The state takes commands: resolve the key as a command key.
+    Command,
+}
+
+/// `key` as a typed character: Shift folded in, every modifier dropped.
+fn typed_char(key: KeyEvent) -> KeyEvent {
+    KeyEvent::new(apply_shift_rules(key).code, KeyModifiers::NONE)
+}
+
+/// As in `hx`, any character is the argument whatever its modifiers, `Tab` and `Enter` are
+/// arguments too, and every other key acts as `Escape`.
+fn argument_key(key: KeyEvent) -> KeyEvent {
+    match key.code {
+        KeyCode::Char(_) => typed_char(key),
+        KeyCode::Tab | KeyCode::Enter => KeyEvent::new(key.code, KeyModifiers::NONE),
+        _ => KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+    }
+}
+
+/// A prompt takes plain and `AltGr` characters as text and every named key; other chords are
+/// ignored.
+fn prompt_key(key: KeyEvent) -> KeyRule {
+    match key.code {
+        KeyCode::Char(_)
+            if Chord::of(key.modifiers) == Chord::Plain || is_alt_gr(key.modifiers) =>
+        {
+            KeyRule::Take(typed_char(key))
+        }
+        KeyCode::Char(_) => KeyRule::Ignore,
+        _ => KeyRule::Take(key),
+    }
+}
+
 impl InputState {
+    /// What `key` means in this state.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    /// use helix_trainer::helix::keys::{InputState, KeyRule};
+    ///
+    /// let chord = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::ALT);
+    /// let plain = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE);
+    ///
+    /// assert_eq!(InputState::ReplaceCharPending.key_rule(chord), KeyRule::Take(plain));
+    /// assert_eq!(InputState::Base.key_rule(chord), KeyRule::Command);
+    /// ```
+    #[must_use]
+    pub fn key_rule(&self, key: KeyEvent) -> KeyRule {
+        match self {
+            Self::FindCharPending { .. }
+            | Self::CountedFindCharPending { .. }
+            | Self::ReplaceCharPending
+            | Self::RegisterPending
+            | Self::SurroundAddPending
+            | Self::SurroundDeletePending { .. }
+            | Self::SurroundReplaceFromPending { .. }
+            | Self::SurroundReplaceToPending { .. }
+            | Self::TextObjectAroundPending { .. }
+            | Self::TextObjectInsidePending { .. } => KeyRule::Take(argument_key(key)),
+            Self::CommandLinePending { .. } | Self::RegexPromptPending { .. } => prompt_key(key),
+            Self::Base
+            | Self::GotoPending
+            | Self::CountedGotoPending { .. }
+            | Self::ViewPending
+            | Self::MatchPending { .. }
+            | Self::CountPending { .. }
+            | Self::RegisterOpPending { .. }
+            | Self::UnmatchedPrevPending
+            | Self::UnmatchedNextPending
+            | Self::CountedUnmatchedPrevPending { .. }
+            | Self::CountedUnmatchedNextPending { .. } => KeyRule::Command,
+        }
+    }
+
     /// Check if this is the base state
     pub fn is_base(&self) -> bool {
         matches!(self, Self::Base)
@@ -212,6 +299,144 @@ impl InputState {
             Self::UnmatchedNextPending => "UNMATCHED_NEXT_PENDING",
             Self::CountedUnmatchedPrevPending { .. } => "COUNTED_UNMATCHED_PREV_PENDING",
             Self::CountedUnmatchedNextPending { .. } => "COUNTED_UNMATCHED_NEXT_PENDING",
+        }
+    }
+}
+
+#[cfg(test)]
+mod key_rule_tests {
+    use super::*;
+    use crate::helix::normal_command::PromptKind;
+
+    const ALT_GR: KeyModifiers = KeyModifiers::CONTROL.union(KeyModifiers::ALT);
+
+    fn event(code: KeyCode, modifiers: KeyModifiers) -> KeyEvent {
+        KeyEvent::new(code, modifiers)
+    }
+
+    fn take(code: KeyCode) -> KeyRule {
+        KeyRule::Take(event(code, KeyModifiers::NONE))
+    }
+
+    fn argument_states() -> [InputState; 4] {
+        [
+            InputState::FindCharPending {
+                motion: FindMotion::FIND_FORWARD,
+            },
+            InputState::ReplaceCharPending,
+            InputState::RegisterPending,
+            InputState::SurroundReplaceToPending {
+                from_char: '(',
+                count: None,
+            },
+        ]
+    }
+
+    fn prompts() -> [InputState; 2] {
+        [
+            InputState::CommandLinePending {
+                buffer: String::new(),
+            },
+            InputState::RegexPromptPending {
+                kind: PromptKind::Search,
+                buffer: String::new(),
+            },
+        ]
+    }
+
+    #[test]
+    fn an_argument_is_the_character_under_any_modifiers() {
+        for state in argument_states() {
+            for modifiers in [
+                KeyModifiers::NONE,
+                KeyModifiers::ALT,
+                KeyModifiers::CONTROL,
+                ALT_GR,
+            ] {
+                assert_eq!(
+                    state.key_rule(event(KeyCode::Char('{'), modifiers)),
+                    take(KeyCode::Char('{')),
+                    "{state:?} {modifiers:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tab_and_enter_are_arguments_and_other_keys_escape() {
+        for state in argument_states() {
+            for code in [KeyCode::Tab, KeyCode::Enter] {
+                assert_eq!(state.key_rule(event(code, KeyModifiers::ALT)), take(code));
+            }
+            for code in [
+                KeyCode::Left,
+                KeyCode::Backspace,
+                KeyCode::F(5),
+                KeyCode::Esc,
+            ] {
+                assert_eq!(
+                    state.key_rule(event(code, KeyModifiers::NONE)),
+                    take(KeyCode::Esc),
+                    "{state:?} {code:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_prompt_takes_plain_and_alt_gr_text_and_ignores_other_chords() {
+        for state in prompts() {
+            for modifiers in [KeyModifiers::NONE, ALT_GR] {
+                assert_eq!(
+                    state.key_rule(event(KeyCode::Char('@'), modifiers)),
+                    take(KeyCode::Char('@'))
+                );
+            }
+            for modifiers in [KeyModifiers::ALT, KeyModifiers::CONTROL] {
+                assert_eq!(
+                    state.key_rule(event(KeyCode::Char('a'), modifiers)),
+                    KeyRule::Ignore
+                );
+            }
+            assert_eq!(
+                state.key_rule(event(KeyCode::Backspace, KeyModifiers::NONE)),
+                take(KeyCode::Backspace)
+            );
+        }
+    }
+
+    #[test]
+    fn a_typed_character_folds_shift() {
+        assert_eq!(
+            InputState::ReplaceCharPending.key_rule(event(KeyCode::Char('a'), KeyModifiers::SHIFT)),
+            take(KeyCode::Char('A'))
+        );
+    }
+
+    #[test]
+    fn a_composed_character_stays_literal() {
+        assert_eq!(
+            InputState::ReplaceCharPending
+                .key_rule(event(KeyCode::Char('\u{c7}'), KeyModifiers::NONE)),
+            take(KeyCode::Char('\u{c7}'))
+        );
+    }
+
+    #[test]
+    fn command_states_leave_the_key_to_the_command_path() {
+        for state in [
+            InputState::Base,
+            InputState::GotoPending,
+            InputState::MatchPending { count: None },
+            InputState::CountPending {
+                count: NonZeroUsize::MIN,
+            },
+        ] {
+            assert_eq!(
+                state.key_rule(event(KeyCode::Char('x'), KeyModifiers::NONE)),
+                KeyRule::Command,
+                "{state:?}"
+            );
         }
     }
 }

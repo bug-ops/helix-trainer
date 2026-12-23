@@ -3,6 +3,8 @@
 //! The `InputStateMachine` provides a runtime wrapper around the typestate pattern,
 //! allowing dynamic dispatch of key events to the appropriate handler.
 
+use std::num::NonZeroUsize;
+
 use crossterm::event::KeyEvent;
 
 use super::handler_result::HandlerResult;
@@ -16,6 +18,7 @@ use super::state_types::{
     SurroundReplaceToPending, TextObjectAroundPending, TextObjectInsidePending,
     UnmatchedNextPending, UnmatchedPrevPending, ViewPending,
 };
+use crate::helix::error::SimulatorError;
 use crate::helix::normal_command::NormalCommand;
 use crate::helix::register::Register;
 
@@ -143,6 +146,43 @@ impl InputStateMachine {
                 HandlerResult::Cancel
             }
         }
+    }
+
+    /// Leave a pending `mr<from>` whose pair `check` rejects, as `hx` does, so the next key
+    /// starts a new command. Every other state is left alone.
+    ///
+    /// Call it after a key that transitioned. `check` receives `<from>` and the number of pairs
+    /// to go out.
+    ///
+    /// # Errors
+    ///
+    /// The error of `check`, after the machine went back to the base state.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    /// use helix_trainer::helix::error::SimulatorError;
+    /// use helix_trainer::helix::keys::InputStateMachine;
+    ///
+    /// let mut machine = InputStateMachine::new();
+    /// for c in ['m', 'r', '('] {
+    ///     machine.process_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    /// }
+    ///
+    /// let rejected = machine.end_unmatched_replace(|_, _| Err(SimulatorError::InvalidMacro));
+    ///
+    /// assert!(rejected.is_err());
+    /// assert!(machine.state().is_base());
+    /// ```
+    pub fn end_unmatched_replace(
+        &mut self,
+        check: impl FnOnce(char, NonZeroUsize) -> Result<(), SimulatorError>,
+    ) -> Result<(), SimulatorError> {
+        let InputState::SurroundReplaceToPending { from_char, count } = self.state else {
+            return Ok(());
+        };
+        check(from_char, count.unwrap_or(NonZeroUsize::MIN)).inspect_err(|_| self.reset())
     }
 
     /// Check if waiting for character input

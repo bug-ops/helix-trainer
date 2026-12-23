@@ -52,6 +52,7 @@ pub mod handler_result;
 pub mod handlers;
 pub mod input_state;
 pub mod key_mapping;
+pub mod macro_text;
 pub mod state_machine;
 pub mod state_types;
 
@@ -62,7 +63,7 @@ mod tests;
 pub use context::KeyContext;
 pub use handler_result::HandlerResult;
 pub use handlers::{InputHandler, KeyHandler};
-pub use input_state::InputState;
+pub use input_state::{InputState, KeyRule};
 pub use key_mapping::{
     Chord, ctrl_command, handle_insert_mode_input, map_key_to_helix_command, normalize_key_event,
     parse_helix_key_string,

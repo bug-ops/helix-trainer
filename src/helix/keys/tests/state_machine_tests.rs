@@ -509,3 +509,20 @@ fn pending_register_follows_the_register_prefix() {
     );
     assert_eq!(press('y'), None);
 }
+
+#[test]
+fn test_end_unmatched_replace_only_checks_a_pending_mr_from() {
+    let mut machine = InputStateMachine::new();
+    let mut checked = Vec::new();
+    for c in ['2', 'm', 'r', '('] {
+        machine.process_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        let result = machine.end_unmatched_replace(|from, count| {
+            checked.push((from, count.get()));
+            Ok(())
+        });
+        assert!(result.is_ok());
+    }
+
+    assert_eq!(checked, [('(', 2)]);
+    assert!(!machine.state().is_base());
+}

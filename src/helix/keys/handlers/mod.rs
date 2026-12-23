@@ -16,7 +16,7 @@ mod text_object;
 mod unmatched;
 mod view;
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyCode, KeyEvent};
 
 use super::handler_result::HandlerResult;
 use super::state_types::HandlerState;
@@ -32,6 +32,17 @@ fn execute_registered(key: &'static str) -> HandlerResult {
             count: None,
         })
     })
+}
+
+/// The character `code` stands for as the argument of a find or a replace: `Enter` is the line
+/// ending and `Tab` a tab.
+fn argument_char(code: KeyCode) -> Option<char> {
+    match code {
+        KeyCode::Char(c) => Some(c),
+        KeyCode::Enter => Some('\n'),
+        KeyCode::Tab => Some('\t'),
+        _ => None,
+    }
 }
 
 /// Run the command a canonical key string names (a single key's command: a

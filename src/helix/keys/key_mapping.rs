@@ -587,6 +587,12 @@ pub(crate) fn key_to_command_string(key: KeyEvent) -> Option<Cow<'static, str>> 
     }
 }
 
+/// Whether `modifiers` are those of an `AltGr` character: `crossterm` on Windows reports `AltGr`
+/// (`@`, `{`, `[` on German and Polish layouts) as `Ctrl+Alt` without stripping either flag.
+pub(crate) fn is_alt_gr(modifiers: KeyModifiers) -> bool {
+    modifiers.contains(KeyModifiers::ALT | KeyModifiers::CONTROL)
+}
+
 /// Handle insert mode input and convert to command string
 ///
 /// Returns the character/command to insert or execute in insert mode.
@@ -603,15 +609,7 @@ pub fn handle_insert_mode_input(key: KeyEvent) -> Option<Cow<'static, str>> {
     let borrowed = |cmd: &'static str| Some(Cow::Borrowed(cmd));
     match (chord, key.code) {
         (Chord::Plain, KeyCode::Char(c)) => Some(Cow::Owned(c.to_string())),
-        // crossterm on Windows reports AltGr (`@`, `{`, `[` on German/Polish
-        // layouts) as Ctrl+Alt without stripping either flag.
-        (_, KeyCode::Char(c))
-            if key
-                .modifiers
-                .contains(KeyModifiers::ALT | KeyModifiers::CONTROL) =>
-        {
-            Some(Cow::Owned(c.to_string()))
-        }
+        (_, KeyCode::Char(c)) if is_alt_gr(key.modifiers) => Some(Cow::Owned(c.to_string())),
         (Chord::Ctrl, KeyCode::Char('w')) => borrowed(CMD_INSERT_DELETE_WORD_BACKWARD),
         (Chord::Ctrl, KeyCode::Char('u')) => borrowed(CMD_INSERT_DELETE_TO_LINE_START),
         (Chord::Ctrl, KeyCode::Char('k')) => borrowed(CMD_INSERT_DELETE_TO_LINE_END),

@@ -36,7 +36,7 @@ A scenario MAY pin its view in `[scenarios.metadata.view]`: `rows`, `cols` (both
 
 ### FR-091 (#784)
 
-THE editor panels SHALL draw the simulator view, not a window derived from the cursor, with one function for both axes and both panels. With panel extent `h`, view extent `H`, view start `top` and cursor offset `r` in the view: WHEN `h >= H` the panel draws `H` rows from `top` and leaves the rest blank; WHEN `h < H` it draws `h` rows from `top + r * (H - h) / (H - 1)`. The view is not clamped to the content, so blank rows can follow the last line, as in `hx`. A cursor inside the view is drawn whenever `h >= 1`, and no more than `H` rows are drawn.
+THE editor panels SHALL draw the simulator view, not a window derived from the cursor, with one function for both axes and both panels. With panel extent `h`, view extent `H`, view start `top` and cursor offset `r` in the view: WHEN `h >= H` the panel draws `H` rows from `top` and leaves the rest blank; WHEN `h < H` it draws `h` rows from `top + r * (H - h) / (H - 1)`. The view is not clamped to the content, so blank rows can follow the last line, as in `hx`. A cursor inside the view is drawn whenever `h >= 1`, and no more than `H` rows are drawn. WHERE a scenario names no `view.target` AND the target primary cursor is outside the simulator view, THE Target panel SHALL draw that view after keeping the target cursor in view (FR-064, FR-092).
 
 **Priority**: must. Cases: a pinned scenario at 80x24; an unpinned one with 13 or more inner rows; property test of the window function.
 

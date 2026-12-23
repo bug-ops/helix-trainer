@@ -5840,3 +5840,123 @@ struct S {
     pub(crate) b: u32Z@
 }
 """
+
+[[case]]
+id = "t794_closure_field_at_its_colon"
+text = """
+fn f() {
+    S {
+        f: |a, b| a,
+    };
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+fn f() {
+    S {
+        f: |a, b| aZ@
+    };
+}
+"""
+
+[[case]]
+id = "t794_closure_field_in_its_body"
+text = """
+fn f() {
+    S {
+        f: |a, b| a,
+    };
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+fn f() {
+    S {
+        f: |a, b| aZ@
+    };
+}
+"""
+
+[[case]]
+id = "t794_shared_line_after_a_move_closure"
+text = """
+fn f() {
+    S {
+        f: move |a, b| a, g: 1,
+    };
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+fn f() {
+    S {
+        f: move |a, b| aZ@ g: 1,
+    };
+}
+"""
+
+[[case]]
+id = "t794_field_after_a_closure_on_its_line"
+text = """
+fn f() {
+    S {
+        f: move |a, b| a, g: 1,
+    };
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+fn f() {
+    S {
+        f: move |a, b| a, g: 1Z@
+    };
+}
+"""
+
+[[case]]
+id = "t794_bit_or_opens_no_closure"
+text = """
+fn f() {
+    S {
+        f: a | b, g: || 1,
+    };
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+fn f() {
+    S {
+        f: a | bZ@ g: || 1,
+    };
+}
+"""
+
+[[case]]
+id = "t794_empty_closure_parameters"
+text = """
+fn f() {
+    S {
+        f: a | b, g: || 1,
+    };
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+fn f() {
+    S {
+        f: a | b, g: || 1Z@
+    };
+}
+"""

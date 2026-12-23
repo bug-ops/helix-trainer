@@ -91,10 +91,22 @@ fn is_match_arm(item: &[char]) -> bool {
     at_depth_zero(item, 0, |at| item[at..].starts_with(&['=', '>'])).is_some()
 }
 
-/// The commas of `line` outside every bracket and generic argument list
+/// Whether a `|` after `before` opens the parameters of a closure rather than
+/// being a bit-or
+fn opens_closure(before: &[char]) -> bool {
+    let Some(last) = before.iter().rposition(|ch| !ch.is_whitespace()) else {
+        return true;
+    };
+    matches!(before[last], ':' | '=' | '>' | '(' | '[' | '{' | ',')
+        || before[..=last].ends_with(&['m', 'o', 'v', 'e'])
+}
+
+/// The commas of `line` outside every bracket, generic argument list and
+/// closure parameter list
 fn item_separators(line: &[char]) -> impl Iterator<Item = usize> {
     let mut depth = 0_usize;
     let mut generics = 0_usize;
+    let mut in_parameters = false;
     line.iter().enumerate().filter_map(move |(at, &ch)| {
         let before = at.checked_sub(1).map(|before| line[before]);
         match ch {
@@ -103,19 +115,19 @@ fn item_separators(line: &[char]) -> impl Iterator<Item = usize> {
             // `rustfmt` spaces a comparison, never a generic argument list.
             '<' if before.is_some_and(|ch| is_word(ch) || ch == ':') => generics += 1,
             '>' if !matches!(before, Some('=' | '-')) => generics = generics.saturating_sub(1),
+            '|' => in_parameters = !in_parameters && opens_closure(&line[..at]),
             _ => {}
         }
-        (ch == ',' && depth == 0 && generics == 0).then_some(at)
+        (ch == ',' && depth == 0 && generics == 0 && !in_parameters).then_some(at)
     })
 }
 
 /// Whether `line` holds fields, variants, paths or match arms of a list rather
 /// than a statement
 fn is_list(line: &[char]) -> bool {
-    let closure = line.starts_with(&['|']) || line.starts_with(&['m', 'o', 'v', 'e', ' ']);
     is_match_arm(line)
         || is_field(&line[visibility_len(line)..])
-        || !closure && item_separators(line).next().is_some()
+        || item_separators(line).next().is_some()
 }
 
 /// Where `Tab` goes from `col` of the list items on `line`: the end of the item

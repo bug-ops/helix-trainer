@@ -19,6 +19,10 @@ related:
 
 # FSRS Scheduler Property-Based Test Coverage Gap: Business Requirements Document
 
+> [!success] Closed by PR #508
+> #433 and #434 are fixed and no scheduler property in `src/learning/scheduler.rs` is `#[ignore]`d. Mentions of "ignored" properties below describe the state after #428.
+
+
 > [!abstract]
 > Records the business rationale for closing a documented testing-practice
 > gap — `proptest` declared but unused against the FSRS scheduler — and the

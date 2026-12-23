@@ -16,11 +16,62 @@ status: moc
 > links to a feature spec with its current phase and status. This index
 > was reconciled 2026-08-09, 2026-08-10 (v0.6.0 release prep) and
 > 2026-11-10 (migration of the remaining untracked bug-spec drafts)
-> against actual merged implementation state — see each package's
+> against actual merged implementation state, and statuses were reconciled
+> again on 2026-12-23 for the 0.7.0 release — see each package's
 > README.md (where present) for the retroactive-documentation
 > methodology.
 
-## Active Specs
+## Implemented Specs
+
+| Feature | Phase | Status |
+|---------|-------|--------|
+| [[local-day-boundary-for-daily-rules/spec\|Daily Quests, Streaks and the Daily Challenge Roll Over at Local Midnight]] | specify (lightweight spec) | implemented — #660; `PlayerDay`, user-approved local midnight |
+| [[profile-invariants-and-private-fields/spec\|`UserProfile` and `ChallengeProgress` Keep Their Invariants by Construction]] | specify (lightweight spec) | implemented — #647; private fields, derived level, repair-on-load policy |
+| [[helix-core-post-25-07-1-upgrade-readiness/spec\|Helix Core Upgrade Readiness and Simulator Fidelity at the Pinned Core]] | specify (lightweight) | implemented for simulator fidelity (section 3.8 and sections 9-13, extended by the archived deltas); the upgrade checklist (3.1-3.7) is not executed, see #694 |
+| [[cli-version-and-help-flags/spec\|`--version` and `--help` Command-Line Flags]] | specify (lightweight bug-fix spec) | implemented — #452 |
+| [[training-progress-indicator/spec\|Training Progress Indicator Reflects Cursor and Selection]] | specify (lightweight bug-fix spec) | implemented — #451 |
+| [[optimal-count-action-counter-unit/spec\|`optimal_count` and Action Counter Use the Same Unit]] | specify (lightweight bug-fix spec) | implemented — #488, #512, #655, #651, #785, #800 |
+| [[fsrs-review-rating-and-session/spec\|One Review Session Owner and a Deterministic Rating Mapping]] | specify (lightweight bug-fix spec) | implemented — #550, #551 |
+| [[profile-screen-xp-progress-label/spec\|One Definition of Level XP Progress on Every Screen]] | specify (lightweight bug-fix spec) | implemented — #572, #574 |
+| [[scenario-cursor-spec/spec\|Scenario Cursor Spec Is a Closed Enum]] | specify (lightweight spec) | implemented — #553 |
+| [[module-layering-and-typed-commands/spec\|Typed Normal Commands, One Key Resolution, Enforced Module Layering]] | specify (lightweight spec) | implemented — #555, #557, #558, #564, #598, #602, #606, #612-#614, #795; layering allow-list empty |
+| [[code-health-modern-apis-and-tech-debt/spec\|Modern std APIs Within the MSRV and a Tech-Debt Batch]] | specify (lightweight spec) | implemented — #566, #568 and later tech-debt batches |
+| [[review-screen-margin-consistency/spec\|The Review Screen Uses the Same Margin as Every Other Screen]] | specify (lightweight bug-fix spec) | implemented — #586 |
+| [[scenario-coverage-for-implemented-commands/spec\|Scenario Coverage for Implemented Helix Commands]] | specify (lightweight spec) | implemented — #642-#646, #676, #720, #785, #800; `Alt-x` is the only untaught key (#807); FR-030 (Insert-mode guard) not implemented |
+| [[sound-setting-persistence/spec\|Sound Toggle Persists Across Restarts]] | specify (lightweight bug-fix spec) | implemented — #459, #659 |
+| [[data-and-runtime-hardening/spec\|User-Data Safety and Runtime Robustness Hardening]] | specify (lightweight spec) | implemented — #440-#444 and later hardening batches, see the archived deltas |
+| [[fsrs-proptest-coverage-gap/README\|FSRS Scheduler Property-Based Test Coverage Gap]] | review | implemented — residual ignored properties closed by PR #508 |
+| [[register-command-mode-support/README\|Named Register and Command-Line (`:`) Mode Support]] | review | implemented (command-line mode narrower than drafted — `:goto`/`:g` only, no `:s` substitute); extended in v0.6.0 with blackhole register and register-scoped delete/change — see [[register-command-mode-support/spec#11. Post-Release Extensions (v0.6.0)\|Post-Release Extensions]] |
+| [[arcade-gamification-session-fixes/spec\|Gamification Live-Trigger Wiring, Notifications, and Bookkeeping Fixes]] | specify (lightweight, per SDD scaling guidance) | implemented — broadened in v0.6.0 from one commit (`623e0a8`) to the full seven-commit bug-fix thread; section 10 (2026-11-11) specifies #527-#530 |
+| [[language-aware-syntax-highlighting/spec\|Language-Aware Syntax Highlighting for Scenario Content]] | specify (lightweight, per SDD scaling guidance) | implemented — shared prerequisite for the two specs below |
+| [[writing-markup-scenario-track/spec\|Writing / Markup Scenario Track]] | specify (lightweight, per SDD scaling guidance) | implemented — evaluates GitHub issue #152 (#361) |
+| [[multi-language-scenario-content/spec\|Multi-Language Scenario Content]] | specify (lightweight, per SDD scaling guidance) | implemented — pilot shipped as scoped (#362) |
+| [[regex-selection-and-macro-commands/spec\|Regex Selection (`s`/`S`) and Macro Record/Replay (`Q`/`q`)]] | specify (lightweight, per SDD scaling guidance) | implemented — closes issue #198's remaining scope (macros, selection-regex) |
+| [[custom-helix-keymap-support/spec\|Custom Helix Keymap Remapping (`use_helix_keymap`)]] | specify (lightweight, per SDD scaling guidance) | implemented — closes issue #163 |
+| [[end-game-summary-screen/spec\|End-Game Summary Screen on Curriculum Completion]] | specify (lightweight, per SDD scaling guidance) | implemented — closes issue #145 |
+| [[duplicate-scenario-ids/spec\|Fix Duplicate Scenario IDs]] | specify (lightweight bug-fix spec) | implemented — closes issue #363 via PR #372; uniqueness guard in `tests/scenario_validation.rs` |
+| [[key-history-popup-training-overlap/spec\|Key-History Popup Corrupts Task Screen Panel Borders in Training Mode]] | specify (lightweight bug-fix spec) | implemented — closes issue #364 via PR #372 |
+| [[challenge-attempt-limit-not-enforced/spec\|Daily Challenge Attempt Limit and Best-Score Tracking Enforcement]] | specify (lightweight bug-fix spec) | implemented — closes issue #376 via PR #384 (also part of [[arcade-gamification-session-fixes/spec\|the gamification fix thread]]) |
+| [[backtick-key-misparsed-as-alt/spec\|Bare Backtick Keypress Misparsed as Alt-Backtick]] | specify (lightweight bug-fix spec) | implemented — closes issue #377 via PR #380 |
+| [[arcade-stats-bar-second-line-clipped/spec\|Arcade/Survival/Challenge Stats Bar's Second HUD Line Clipped]] | specify (lightweight bug-fix spec) | implemented — closes issue #393 via PR #397 |
+| [[fsrs-7-crate-migration/spec\|Migrate `fsrs` Crate from 6.6 to 7.0 (FSRS-6 Behavior Preserved)]] | specify (lightweight, per SDD scaling guidance) | implemented — `fsrs` 7 on the FSRS-6 parameters (PR #545) |
+| [[review-event-log/spec\|Local Review-Event Log for a Real FSRS Evaluation Corpus]] | specify (lightweight, per SDD scaling guidance) | implemented — #627, #638: append-only `review_log.jsonl` |
+| [[mutation-testing-critical-paths/spec\|Adopt Mutation Testing on Scoring, FSRS Scheduling and Quest-Generation Critical Paths]] | specify (lightweight, per SDD scaling guidance) | implemented — weekly non-gating cargo-mutants run; score not re-measured since #633 |
+| [[undo-insert-session-granularity/spec\|One Undo Step per Insert Session (`u` Undoes the Whole `i ... Escape`)]] | specify (lightweight, per SDD scaling guidance) | implemented — #571, #589, #596 |
+
+## Open Follow-up
+
+| Feature | Phase | Status |
+|---------|-------|--------|
+| [[fsrs-7-model-adoption/spec\|Evaluate Switching the Scheduler from the FSRS-6 Model to the FSRS-7 Model]] | specify (lightweight, per SDD scaling guidance) | evaluated (#437): DEFER on a synthetic corpus; `--log` mode and review log shipped (#638, #639); re-run on a real corpus is open (#640); protocol in section 11 (amended #786) |
+
+## Rejected Specs
+
+| Feature | Phase | Status |
+|---------|-------|--------|
+| [[arcade-game-mode-variety/README\|Arcade Game Mode Variety]] | rejected | NO-GO — full decision-record package, not built |
+
+## Batch History
 
 Specified 2026-11-10 for the P1-P3 bug batch (PR for #487); implementation
 follows these packages. The batch also appends "Bug-Fix Batch" sections to
@@ -72,57 +123,7 @@ The P3-P4 issue batch (specified 2026-12-22) adds one delta per changed capabili
 | [[custom-helix-keymap-support/changes/archive/2026-12-23-p3-p4-issue-batch\|keyboard input]] | #778 |
 | [[code-health-modern-apis-and-tech-debt/changes/archive/2026-12-23-p3-p4-issue-batch\|code health]] | #661, #738, #727, #775 |
 
-The P2-P4 issue batch (specified 2026-12-23) adds one delta per changed capability (merged into its spec and archived on 2026-12-23): [[module-layering-and-typed-commands/changes/archive/2026-12-23-p2-p4-issue-batch|module layering]] (#795), [[regex-selection-and-macro-commands/changes/archive/2026-12-23-p2-p4-issue-batch|regex and macros]] (#795-#797), [[register-command-mode-support/changes/archive/2026-12-23-p2-p4-issue-batch|registers]] (#795), [[helix-core-post-25-07-1-upgrade-readiness/changes/archive/2026-12-23-p2-p4-issue-batch|helix-core]] (#784, #788-#794, #799, #629), [[scenario-coverage-for-implemented-commands/changes/archive/2026-12-23-p2-p4-issue-batch|scenario coverage]] (#785, #791, #800), [[optimal-count-action-counter-unit/changes/archive/2026-12-23-p2-p4-issue-batch|completion rules]] (#785, #800), [[data-and-runtime-hardening/changes/archive/2026-12-23-p2-p4-issue-batch|runtime hardening]] (#798), [[arcade-gamification-session-fixes/changes/archive/2026-12-23-p2-p4-issue-batch|gamification]] (#803, #804, #629). [[constitution]] carries the new `src/helix/keys/` path and [[fsrs-7-model-adoption/spec]] section 11 the amended re-run protocol (#786). Follow-ups: #807-#819.
-
-| Feature | Phase | Status |
-|---------|-------|--------|
-| [[local-day-boundary-for-daily-rules/spec\|Daily Quests, Streaks and the Daily Challenge Roll Over at Local Midnight]] | specify (lightweight spec) | proposed — #660; `PlayerDay`, `today > stored`, upgrade-day and time-zone rules; user-approved local midnight |
-| [[profile-invariants-and-private-fields/spec\|`UserProfile` and `ChallengeProgress` Keep Their Invariants by Construction]] | specify (lightweight spec) | proposed — #647; private fields, derived level, repair-on-load policy |
-| [[helix-core-post-25-07-1-upgrade-readiness/spec\|Helix Core Upgrade Readiness and Simulator Fidelity at the Pinned Core]] | specify (lightweight) | proposed — upgrade checklist (sections 3.1-3.7) not built; section 3.8 (simulator fidelity, #490-#499, #501; extended 2026-11-11 with #500, #510, #514, #517, #519, #520, #524, #534, #535, #521, #516; extended 2026-11-11 with #569, #570, #556, #577, #578-#581, #587-#589, #546 amendments; extended 2026-11-11 with #592-#597 and #599, FR-050..FR-058 and the 3.8.6 hx goldens; extended 2026-11-12 with FR-066 and section 3.8.9 (`.` replays only the last insert, three repeat scenarios rewritten); extended 2026-11-11 with #607, #608, #609, #611, #583, #584, #585, #600, #541, #542, #617, #604, #603, #610, #616, #544: FR-059..FR-065, section 3.8.8 viewport model) specified for the bug batches |
-| [[cli-version-and-help-flags/spec\|`--version` and `--help` Command-Line Flags]] | specify (lightweight bug-fix spec) | proposed — #452 |
-| [[training-progress-indicator/spec\|Training Progress Indicator Reflects Cursor and Selection]] | specify (lightweight bug-fix spec) | proposed — #451 |
-| [[optimal-count-action-counter-unit/spec\|`optimal_count` and Action Counter Use the Same Unit]] | specify (lightweight bug-fix spec) | proposed — #488; section 8 adds typed scorer counts and load-time invariants (#655); FR-008 now names `CompletionRule::is_satisfied` (#651); section 7 adds the opt-in `after_taught_commands` completion rule (#512) |
-| [[fsrs-review-rating-and-session/spec\|One Review Session Owner and a Deterministic Rating Mapping]] | specify (lightweight bug-fix spec) | proposed — #550, #551 |
-| [[profile-screen-xp-progress-label/spec\|One Definition of Level XP Progress on Every Screen]] | specify (lightweight bug-fix spec) | proposed — #572; Profile label showed XP remaining instead of level span; shared helper (P2); #574 Profile quest total; span-0 label decided |
-| [[scenario-cursor-spec/spec\|Scenario Cursor Spec Is a Closed Enum]] | specify (lightweight spec) | proposed — #553; 66 legacy TOML entries migrated |
-| [[module-layering-and-typed-commands/spec\|Typed Normal Commands, One Key Resolution, Enforced Module Layering]] | specify (lightweight spec) | proposed — #555 (the `CanonicalKeys` parse-once step is cut, #614), #557, #558 (the `UserError` hub move was cut and is re-specified as FR-010, #606; four `security` edges allow-listed until then), #564, #598; extended 2026-11-11 with #614, #613, #606, #612, #602 |
-| [[code-health-modern-apis-and-tech-debt/spec\|Modern std APIs Within the MSRV and a Tech-Debt Batch]] | specify (lightweight spec) | proposed — #566, #568 |
-| [[review-screen-margin-consistency/spec\|The Review Screen Uses the Same Margin as Every Other Screen]] | specify (lightweight bug-fix spec) | proposed — #586 |
-| [[scenario-coverage-for-implemented-commands/spec\|Scenario Coverage for Implemented Helix Commands]] | specify (lightweight spec) | proposed — #642 (movement), #643 (selection manipulation), #644 (select mode and search), #645 (editing), #646 (view, P4); about 35 simulated commands have no scenario; adds a guard test with an allow-list; follows closed #198 |
-| [[sound-setting-persistence/spec\|Sound Toggle Persists Across Restarts]] | specify (lightweight bug-fix spec) | proposed — #459; section 6 adds the `Volume` newtype and single output state (#659) |
-| [[data-and-runtime-hardening/spec\|User-Data Safety and Runtime Robustness Hardening]] | specify (lightweight spec) | proposed — #440, #441, #442, #443, #444; extended 2026-11-11 with #467, #484, #515, #518, #460, #457, #456, #531, #454, #523, #463 (section 7) |
-
-## Completed Specs
-
-| Feature | Phase | Status |
-|---------|-------|--------|
-| [[fsrs-proptest-coverage-gap/README\|FSRS Scheduler Property-Based Test Coverage Gap]] | review | implemented (residual: ignored properties tied to #433/#434 — see [[fsrs-proptest-coverage-gap/BRD#Residual Gap\|Residual Gap]]) |
-| [[arcade-game-mode-variety/README\|Arcade Game Mode Variety]] | rejected | NO-GO — full decision-record package, not built |
-| [[register-command-mode-support/README\|Named Register and Command-Line (`:`) Mode Support]] | review | implemented (command-line mode narrower than drafted — `:goto`/`:g` only, no `:s` substitute); extended in v0.6.0 with blackhole register and register-scoped delete/change — see [[register-command-mode-support/spec#11. Post-Release Extensions (v0.6.0)\|Post-Release Extensions]] |
-| [[arcade-gamification-session-fixes/spec\|Gamification Live-Trigger Wiring, Notifications, and Bookkeeping Fixes]] | specify (lightweight, per SDD scaling guidance) | implemented — broadened in v0.6.0 from one commit (`623e0a8`) to the full seven-commit bug-fix thread; section 10 (2026-11-11) specifies #527-#530 |
-| [[language-aware-syntax-highlighting/spec\|Language-Aware Syntax Highlighting for Scenario Content]] | specify (lightweight, per SDD scaling guidance) | implemented — shared prerequisite for the two specs below |
-| [[writing-markup-scenario-track/spec\|Writing / Markup Scenario Track]] | specify (lightweight, per SDD scaling guidance) | implemented — evaluates GitHub issue #152 (#361) |
-| [[multi-language-scenario-content/spec\|Multi-Language Scenario Content]] | specify (lightweight, per SDD scaling guidance) | implemented — pilot shipped as scoped (#362) |
-| [[regex-selection-and-macro-commands/spec\|Regex Selection (`s`/`S`) and Macro Record/Replay (`Q`/`q`)]] | specify (lightweight, per SDD scaling guidance) | implemented — closes issue #198's remaining scope (macros, selection-regex) |
-| [[custom-helix-keymap-support/spec\|Custom Helix Keymap Remapping (`use_helix_keymap`)]] | specify (lightweight, per SDD scaling guidance) | implemented — closes issue #163 |
-| [[end-game-summary-screen/spec\|End-Game Summary Screen on Curriculum Completion]] | specify (lightweight, per SDD scaling guidance) | implemented — closes issue #145 |
-| [[duplicate-scenario-ids/spec\|Fix Duplicate Scenario IDs]] | specify (lightweight bug-fix spec) | implemented — closes issue #363 via PR #372; uniqueness guard in `tests/scenario_validation.rs` |
-| [[key-history-popup-training-overlap/spec\|Key-History Popup Corrupts Task Screen Panel Borders in Training Mode]] | specify (lightweight bug-fix spec) | implemented — closes issue #364 via PR #372 |
-| [[challenge-attempt-limit-not-enforced/spec\|Daily Challenge Attempt Limit and Best-Score Tracking Enforcement]] | specify (lightweight bug-fix spec) | implemented — closes issue #376 via PR #384 (also part of [[arcade-gamification-session-fixes/spec\|the gamification fix thread]]) |
-| [[backtick-key-misparsed-as-alt/spec\|Bare Backtick Keypress Misparsed as Alt-Backtick]] | specify (lightweight bug-fix spec) | implemented — closes issue #377 via PR #380 |
-| [[arcade-stats-bar-second-line-clipped/spec\|Arcade/Survival/Challenge Stats Bar's Second HUD Line Clipped]] | specify (lightweight bug-fix spec) | implemented — closes issue #393 via PR #397 |
-
-## Proposed Specs
-
-Not yet built. Drafted for review/prioritization only.
-
-| Feature | Phase | Status |
-|---------|-------|--------|
-| [[fsrs-7-crate-migration/spec\|Migrate `fsrs` Crate from 6.6 to 7.0 (FSRS-6 Behavior Preserved)]] | specify (lightweight, per SDD scaling guidance) | proposed — dependency major bump; model change tracked in [[fsrs-7-model-adoption/spec]] |
-| [[fsrs-7-model-adoption/spec\|Evaluate Switching the Scheduler from the FSRS-6 Model to the FSRS-7 Model]] | specify (lightweight, per SDD scaling guidance) | evaluated 2026-11-12 (#437): DEFER (synthetic corpus, elapsed form not declared in advance; re-run on real logs) — decision record in section 11; go/no-go evaluation (research, P4); prerequisite: [[fsrs-7-crate-migration/spec]] |
-| [[review-event-log/spec\|Local Review-Event Log for a Real FSRS Evaluation Corpus]] | specify (lightweight, per SDD scaling guidance) | proposed — design complete (#627): append-only `review_log.jsonl` captured at the tracker chokepoint; feeds the re-run of [[fsrs-7-model-adoption/spec]] |
-| [[mutation-testing-critical-paths/spec\|Adopt Mutation Testing on Scoring, FSRS Scheduling and Quest-Generation Critical Paths]] | specify (lightweight, per SDD scaling guidance) | proposed — non-gating scheduled cargo-mutants run (research, P4); setup built (#549), baseline recorded 2026-11-12 (76.0%), gaps covered by new tests (#633), re-measure pending; related: #536 |
-| [[undo-insert-session-granularity/spec\|One Undo Step per Insert Session (`u` Undoes the Whole `i ... Escape`)]] | specify (lightweight, per SDD scaling guidance) | proposed — #571, #589, #596; FR-003 amended with the per-command hx table; FR-013 and FR-014 add multi-cursor sessions; related: #501 |
+The P2-P4 issue batch (specified 2026-12-23) adds one delta per changed capability (merged into its spec and archived on 2026-12-23): [[module-layering-and-typed-commands/changes/archive/2026-12-23-p2-p4-issue-batch|module layering]] (#795), [[regex-selection-and-macro-commands/changes/archive/2026-12-23-p2-p4-issue-batch|regex and macros]] (#795-#797), [[register-command-mode-support/changes/archive/2026-12-23-p2-p4-issue-batch|registers]] (#795), [[helix-core-post-25-07-1-upgrade-readiness/changes/archive/2026-12-23-p2-p4-issue-batch|helix-core]] (#784, #788-#794, #799, #629), [[scenario-coverage-for-implemented-commands/changes/archive/2026-12-23-p2-p4-issue-batch|scenario coverage]] (#785, #791, #800), [[optimal-count-action-counter-unit/changes/archive/2026-12-23-p2-p4-issue-batch|completion rules]] (#785, #800), [[data-and-runtime-hardening/changes/archive/2026-12-23-p2-p4-issue-batch|runtime hardening]] (#798), [[arcade-gamification-session-fixes/changes/archive/2026-12-23-p2-p4-issue-batch|gamification]] (#803, #804, #629). [[constitution]] carries the new `src/helix/keys/` path and [[fsrs-7-model-adoption/spec]] section 11 the amended re-run protocol (#786). Follow-ups: #807-#820.
 
 ## Project Foundation
 
@@ -250,8 +251,8 @@ dropped to match the slug-only naming used by every other package here.
   (it cited a nonexistent `validators.rs` file; the validator is
   `validators::validate_language_field` in `src/security.rs`).
 - **Follow-up updates**: #428 implemented FR-004/FR-005 as proptests in
-  `src/learning/scheduler.rs`; three properties are `#[ignore]`d pending real
-  defects #433 and #434 (see [[fsrs-proptest-coverage-gap/BRD#Residual Gap|Residual Gap]]). #427 resolved the CR-013 TODO in `src/minigame/challenge.rs`.
+  `src/learning/scheduler.rs`; the three properties
+  then `#[ignore]`d for defects #433 and #434 were enabled by PR #508. #427 resolved the CR-013 TODO in `src/minigame/challenge.rs`.
 
 ## See Also
 

@@ -7,9 +7,9 @@ tags:
   - spec
   - ui
   - bug-fix
-  - status/proposed
+  - status/implemented
 created: 2026-11-11
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[fsrs-review-rating-and-session/spec]]"
@@ -20,7 +20,7 @@ related:
 
 > [!info] Metadata
 > **Issue**: #586 (found by live testing at 130x45)
-> **Status**: Proposed
+> **Status**: Implemented (#586, PR #634).
 > **Depth**: Lightweight bug-fix spec, per this project's SDD scaling guidance.
 
 ## 1. Overview

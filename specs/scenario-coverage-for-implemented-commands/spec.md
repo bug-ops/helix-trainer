@@ -7,9 +7,9 @@ tags:
   - spec
   - scenarios
   - content
-  - status/proposed
+  - status/implemented
 created: 2026-11-12
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[regex-selection-and-macro-commands/spec]]"
@@ -24,7 +24,7 @@ related:
 
 > [!info] Metadata
 > **Issues**: #642 (movement), #643 (selection manipulation), #644 (select mode and search), #645 (editing), #646 (view commands, P4). Group A to D are P3, group E is P4. Research-sourced; follows the closed coverage issue #198, which covered only regex select/split and macros.
-> **Status**: Proposed
+> **Status**: Implemented (#642-#645, PR #678; #646, #676, #720, PR #806; #785, #800, PR #821). The only allow-listed key is `Alt-x` (#807). FR-030 (guard over Insert-mode commands) is not implemented.
 > **Depth**: Lightweight spec, per this project's SDD scaling guidance. Scenario content plus one guard test. No simulator, scoring or UI change, except where [NEEDS CLARIFICATION] items in section 7 say otherwise.
 
 ## 1. Overview
@@ -245,18 +245,18 @@ THEN  the not-embedded test fails and names the file
 
 > [!question] Open items
 > - Closed 2026-12-23 (Q-001, viewport assertions): option c, see FR-026. Chaining a paging key stays rejected.
-> - [NEEDS CLARIFICATION: Q-002 Insert-mode registry] Insert-mode commands are simulator constants, not registry entries, so the guard cannot derive them (FR-030). Options: (a) a hard-coded list in the test (cheap, can drift); (b) register Insert-mode Helix commands with `Binding::Helix` in a second registry (consistent with FR-027, larger change, belongs to [[module-layering-and-typed-commands/spec]]). Default: (a).
-> - [NEEDS CLARIFICATION: Q-003 Locales] Only `scenarios/en/` exists. Should the guard run per available locale, or only `en`? Default: `en` only until a second locale ships.
-> - [NEEDS CLARIFICATION: Q-004 One id, two modes] `commands_taught` has no mode qualifier, so `Alt-d` (Normal no-yank delete and Insert forward word delete) is one id and one FSRS card. Options: keep one card (default; the Insert variant is documented in a hint only) or introduce a mode-qualified id (a profile and FSRS data change, out of scope here).
-> - [NEEDS CLARIFICATION: Q-005 Non-listed untaught keys] The Insert-mode `Tab`, `Backspace` and the arrow keys (`Left`, `Right`, `Up`, `Down`) also appear untaught in the diff and were not in the issue list. Default: allow-list them as duplicates of taught commands (`hjkl`, `d`, `>`) unless a decision says to teach them.
-> - [NEEDS CLARIFICATION: Q-006 Scenario volume] The minimum count is 24 scenarios in groups A to D (5 + 8 + 4 + 7, one per command, `v` two) plus 2 in group E. Should each group ship as one PR (matching #642 to #646), with the guard landing in the first PR with the not-yet-covered keys allow-listed and each later PR removing its keys from the list? Default: yes.
+> - Q-002 (Insert-mode registry): open in code. The guard reads only `normal_registry()`, so FR-030 is not implemented; the `Ctrl-w`, `Ctrl-k` and `Alt-Backspace` scenarios exist but nothing keeps them.
+> - [NEEDS CLARIFICATION: Q-003 Locales] Only `scenarios/en/` exists. Should the guard run per available locale? As shipped: `en` only.
+> - [NEEDS CLARIFICATION: Q-004 One id, two modes] `commands_taught` has no mode qualifier, so `Alt-d` (Normal no-yank delete and Insert forward word delete) is one id and one FSRS card. As shipped: one card.
+> - Closed (Q-005): Insert-mode `Tab`, `Backspace` and the arrows are outside the guard, so they need no allow-list entry.
+> - Closed (Q-006): groups A to D shipped in PR #678, group E in PRs #806 and #821.
 
 ## 8. Success Criteria
 
 | ID | Metric | Target |
 |----|--------|--------|
 | SC-001 | Registered Helix-bound normal-mode commands (`Binding::Helix`) with neither a `solution.commands` token nor a `commands_taught` entry, excluding the allow-list | 0 |
-| SC-002 | Allow-list size once groups A to D are merged | `Alt-x` and the Q-005 keys only; no key of groups A to D |
+| SC-002 | Allow-list size once groups A to D are merged | `Alt-x` only (#807) |
 | SC-003 | New scenarios in groups A to D | At least 24, each passing `cargo nextest run scenario` |
 | SC-004 | The guard fails on a deliberately removed scenario and on a stale allow-list entry (checked once when the guard is added) | Both fail with a message naming the key |
 | SC-005 | `test_all_scenario_ids_are_unique`, `test_bundled_commands_taught_are_normalized`, `test_quest_scenario_references_exist` after the change | Pass |

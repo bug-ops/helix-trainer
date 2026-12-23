@@ -23,6 +23,10 @@ related:
 
 # Feature: FSRS Scheduler Property-Based Test Coverage Gap
 
+> [!success] Closed by PR #508
+> #433 and #434 are fixed and no scheduler property in `src/learning/scheduler.rs` is `#[ignore]`d. Mentions of "ignored" properties below describe the state after #428.
+
+
 > [!info] Metadata
 > **Author**: rust-ci-analyst (continuous-improvement finding)
 > **Resolved by**: commit `33bdaa1` — "test: harden root-CI failure injection and

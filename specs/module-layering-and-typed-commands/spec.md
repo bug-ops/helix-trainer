@@ -8,9 +8,9 @@ tags:
   - architecture
   - input
   - refactoring
-  - status/proposed
+  - status/implemented
 created: 2026-11-11
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[helix-core-post-25-07-1-upgrade-readiness/spec]]"
@@ -23,7 +23,7 @@ related:
 
 > [!info] Metadata
 > **Issues**: #555 (typed `NormalCommand`), #557 (shared key resolution), #558 (module layering), #564 (visibility policy), #598 (locale keys). Extended 2026-11-11 (follow-up batch of PR #607) with #614 (parsed `CanonicalKeys`, FR-002), #613 (one key-history policy, FR-013), #606 (error hub, FR-010) and #612 and #602 (locale keys for gamification text and mode names, FR-012). The input-side behavior fixes of the same batch (#592 `Ctrl-r`, #599 `Ctrl-c`) are specified in [[helix-core-post-25-07-1-upgrade-readiness/spec]] (FR-058, FR-042).
-> **Status**: Proposed
+> **Status**: Implemented (PRs #618, #634 and later batches). The layering allow-list is empty.
 > **Depth**: Lightweight spec. Architecture refactors with no intended gameplay change, except #598 (text moves to locale keys with identical English output).
 
 ## 1. Overview

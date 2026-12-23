@@ -8,9 +8,9 @@ tags:
   - scenarios
   - scoring
   - bug-fix
-  - status/proposed
+  - status/implemented
 created: 2026-11-10
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[training-progress-indicator/spec]]"
@@ -21,7 +21,7 @@ related:
 
 > [!info] Metadata
 > **Issues**: #488; extended 2026-11-11 with #512 (section 7); extended 2026-11-13 with #655 (section 8) and #651 (FR-008 amendment)
-> **Status**: Proposed
+> **Status**: Implemented (#488, #512, #655, #651 and the #785/#800 delta).
 > **Depth**: Lightweight bug-fix spec.
 
 ## 1. Overview

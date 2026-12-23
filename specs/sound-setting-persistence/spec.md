@@ -8,9 +8,9 @@ tags:
   - audio
   - persistence
   - bug-fix
-  - status/proposed
+  - status/implemented
 created: 2026-11-10
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[data-and-runtime-hardening/spec]]"
@@ -21,7 +21,7 @@ related:
 
 > [!info] Metadata
 > **Issues**: #459; extended 2026-11-13 with #659 (section 6)
-> **Status**: Proposed
+> **Status**: Implemented (#459; `Volume` of section 6, #659, PR #678).
 > **Depth**: Lightweight bug-fix spec.
 
 ## 1. Overview

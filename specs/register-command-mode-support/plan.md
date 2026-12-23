@@ -29,7 +29,7 @@ related:
 ### Approach
 
 Both capabilities were built as new states in the existing typestate input
-dispatcher (`src/input/typestate/`), following the pattern already
+dispatcher (`src/helix/keys/`), following the pattern already
 established by `GotoPending`/`ViewPending`/`MatchPending`. Named registers
 additionally required a simulator-level data structure change (`clipboard:
 Option<String>` → `registers: RegisterFile`); command-line mode did not
@@ -41,7 +41,7 @@ the document, without an intervening `EditorMode::CommandMode` state.
 
 ```mermaid
 graph TD
-    subgraph "Input Layer (src/input/typestate/)"
+    subgraph "Input Layer (src/helix/keys/)"
         A["\" key"] --> B[RegisterPending]
         B -->|reg char| C["RegisterOpPending{register}"]
         C -->|y/p/P/R| D[HelixSimulator command]
@@ -85,7 +85,7 @@ src/helix/
 │       └── mod.rs               # dispatch tests for register ops
 └── commands.rs                 # normalize_command_id(), CMD_SELECT_REGISTER, CMD_COMMAND_LINE
 
-src/input/typestate/
+src/helix/keys/
 ├── input_state.rs              # + RegisterPending, RegisterOpPending{register}, CommandLinePending{buffer}
 ├── state_types.rs              # + marker structs, HandlerState/Sealed impls
 ├── state_machine.rs            # + RegisterPreview enum (UI feedback)
@@ -133,7 +133,7 @@ impl CommandLine {
 ```
 
 ```rust
-// src/input/typestate/input_state.rs (as-built, illustrative)
+// src/helix/keys/input_state.rs (as-built, illustrative)
 pub enum InputState {
     // ...existing variants (GotoPending, ViewPending, MatchPending, ...)
     RegisterPending,
@@ -181,7 +181,7 @@ primitives underneath.
 
 | Level | Framework | What Is Tested | Coverage |
 |-------|-----------|-----------------|----------|
-| Unit | `#[test]` | `RegisterFile` read/write/unnamed-default (5), `CommandLine::parse`/execute/sanitization (13), `keytrie` multi-byte regressions (6), register handler dispatch (6), command-line handler dispatch (12), clipboard dispatch (6) | `src/helix/simulator/`, `src/input/typestate/` |
+| Unit | `#[test]` | `RegisterFile` read/write/unnamed-default (5), `CommandLine::parse`/execute/sanitization (13), `keytrie` multi-byte regressions (6), register handler dispatch (6), command-line handler dispatch (12), clipboard dispatch (6) | `src/helix/simulator/`, `src/helix/keys/` |
 | Integration | `#[test]` in `tests/ui_multi_key_commands.rs` | End-to-end register/goto key sequences through the full input stack (+159 lines) | Cross-module |
 | Scenario | `cargo nextest run scenario` | `named-registers.toml`, `command-line-goto.toml` complete via their declared `solution` | Content-level |
 | Regression | `#[test]` | FSRS-normalization regression in `minigame/session.rs`; arcade Esc-routing (3); state-machine boundary-cancel (2) | Cross-cutting |

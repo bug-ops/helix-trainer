@@ -8,9 +8,9 @@ tags:
   - ui
   - gamification
   - bug-fix
-  - status/proposed
+  - status/implemented
 created: 2026-11-11
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[end-game-summary-screen/spec]]"
@@ -21,7 +21,7 @@ related:
 
 > [!info] Metadata
 > **Issues**: #572 (P2; labels `bug`, `ui`, `gamification`); #574 (Profile "Active Quests" total)
-> **Status**: Proposed
+> **Status**: Implemented (#572, #574, PR #591).
 > **Depth**: Lightweight bug-fix spec.
 
 ## 1. Overview

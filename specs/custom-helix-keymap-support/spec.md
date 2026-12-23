@@ -179,7 +179,7 @@ the physical-key-to-canonical-key translation layer, not scenario content.
 | Scenario | Expected Behavior |
 |----------|-------------------|
 | `config.toml` missing or unreadable | Falls back to stock keymap, no startup failure |
-| `config.toml` larger than the path-validator size limit | Rejected via the same `validate_file_size` guard used for scenario TOML and profile/config files; falls back to stock |
+| `config.toml` larger than the path-validator size limit | Rejected via the same `path_validator::read_capped` helper used for profile and config files; falls back to stock |
 | Two TOML keys normalize to the same physical key | Detected at insert time, reported `Shadowed`, first-wins is not silently assumed |
 | A multi-token expansion is looked up from a pending state (count/register prefix) | Falls through to the stock key rather than executing partway |
 | Profile fingerprint written by a newer version with an unknown tag (downgrade) | The profile loads; the fingerprint is treated as absent (no mismatch notification) and is rewritten as the current tag on the next save (FR-015) |

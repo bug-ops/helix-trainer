@@ -195,7 +195,7 @@ Use EARS notation. Prefix with FR-NNN.
 |----|----------|-------------|
 | NFR-001 | Reliability | Attempt-cap and best-score state must survive an abnormal exit as well as a clean quit — reuse the existing non-fatal-on-error `save_immediate` call already invoked in `handle_minigame_game_over`, no weaker guarantee than existing profile fields (e.g. `minigame_high_score`) |
 | NFR-002 | Backward compatibility | `ChallengeProgress` already derives `Default` and is `#[serde(default)]` on `UserProfile` — existing `profile.json` files with a stale/default `challenge_progress` (or missing the field entirely, from wire-format drift) must continue to deserialize without error |
-| NFR-003 | Consistency | The attempt-cap check (`can_attempt`) and the state mutation (`start_attempt`) must use the same date source (a single `chrono::Utc::now().date_naive()`-equivalent call per launch attempt) to avoid a TOCTOU day-rollover edge case where the check and the mutation disagree about "today" |
+| NFR-003 | Consistency | The attempt-cap check (`can_attempt`) and the state mutation (`start_attempt`) must use the same date source (a single `Clock::player_day()` call per launch attempt) to avoid a TOCTOU day-rollover edge case where the check and the mutation disagree about "today" |
 | NFR-004 | Testability | New/changed handler logic must be covered by `#[cfg(test)]` unit tests in `src/ui/state/handlers/mode_selection.rs` and `src/ui/state/handlers/minigame.rs`, following existing test patterns in those files (e.g. `test_launch_challenge_mode`) |
 
 ## 5. Data Model

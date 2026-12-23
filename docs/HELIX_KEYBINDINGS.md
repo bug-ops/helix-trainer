@@ -1,7 +1,7 @@
 # Helix Editor — Complete Keybindings Reference
 
 > **Source:** [docs.helix-editor.com/keymap.html](https://docs.helix-editor.com/keymap.html)
-> **Updated:** 2026-08-10
+> **Updated:** 2026-12-23
 
 Comprehensive reference of all Helix editor keybindings for developing training scenarios.
 
@@ -549,7 +549,7 @@ Track which commands have been implemented in the simulator:
 | ✅ | <kbd>e</kbd> | Move to next word end |
 | ✅ | <kbd>W</kbd> <kbd>B</kbd> <kbd>E</kbd> | WORD movement (whitespace-separated) |
 | ✅ | <kbd>f</kbd> <kbd>t</kbd> <kbd>F</kbd> <kbd>T</kbd> | Character finding |
-| ✅ | <kbd>G</kbd> | Go to line end (or line number with count) |
+| ✅ | <kbd>G</kbd> | Go to line number (needs a count) |
 | ✅ | <kbd>g</kbd><kbd>g</kbd> | Go to document start |
 | ✅ | <kbd>g</kbd><kbd>e</kbd> | Go to document end |
 | ✅ | <kbd>g</kbd><kbd>h</kbd> | Go to line start |
@@ -557,9 +557,6 @@ Track which commands have been implemented in the simulator:
 | ✅ | <kbd>g</kbd><kbd>s</kbd> | Go to first non-whitespace |
 | ✅ | <kbd>g</kbd><kbd>.</kbd> | Go to last change |
 | ✅ | <kbd>Alt</kbd>+<kbd>.</kbd> | Repeat last motion (f/F/t/T) |
-| ✅ | <kbd>0</kbd> | Go to line start |
-| ✅ | <kbd>$</kbd> | Go to line end |
-| ✅ | <kbd>^</kbd> | Go to first non-whitespace (alias for gs) |
 | ✅ | <kbd>Ctrl</kbd>+<kbd>b</kbd>, <kbd>Ctrl</kbd>+<kbd>f</kbd> | Page up/down |
 | ✅ | <kbd>Ctrl</kbd>+<kbd>u</kbd>, <kbd>Ctrl</kbd>+<kbd>d</kbd> | Half page up/down |
 | ❌ | <kbd>Ctrl</kbd>+<kbd>i</kbd>, <kbd>Ctrl</kbd>+<kbd>o</kbd> | Jump forward/backward |
@@ -583,7 +580,7 @@ Track which commands have been implemented in the simulator:
 | ✅ | <kbd>O</kbd> | Open line above and enter insert mode |
 | ✅ | <kbd>.</kbd> | Repeat last insert operation |
 | ✅ | <kbd>u</kbd> | Undo last change |
-| ✅ | <kbd>U</kbd> | Redo last undone change |
+| ✅ | <kbd>U</kbd> | Redo last undone change (the trainer also accepts <kbd>Ctrl</kbd>+<kbd>r</kbd>) |
 | ❌ | <kbd>Alt</kbd>+<kbd>u</kbd>, <kbd>Alt</kbd>+<kbd>U</kbd> | History navigation (earlier/later) |
 | ✅ | <kbd>y</kbd> | Yank (copy) selection |
 | ✅ | <kbd>p</kbd> | Paste after selection |
@@ -635,6 +632,9 @@ Track which commands have been implemented in the simulator:
 | ✅ | <kbd>Esc</kbd> | Return to normal mode |
 | ✅ | <kbd>Backspace</kbd> | Delete previous character |
 | ✅ | Arrow keys | Navigation in insert mode |
+| ✅ | <kbd>Enter</kbd> | Insert newline |
+| ✅ | <kbd>Tab</kbd> | Insert indentation or move past the syntax node, as Helix does |
+| ✅ | <kbd>Delete</kbd>, <kbd>Ctrl</kbd>+<kbd>d</kbd> | Delete next character |
 | ✅ | Text input | Insert characters |
 | ❌ | <kbd>Ctrl</kbd>+<kbd>x</kbd> | Autocomplete |
 | ✅ | <kbd>Ctrl</kbd>+<kbd>w</kbd>, <kbd>Alt</kbd>+<kbd>Backspace</kbd> | Delete word backward |
@@ -650,14 +650,14 @@ Track which commands have been implemented in the simulator:
 | ✅ | <kbd>?</kbd> | Search backward with regex |
 | ✅ | <kbd>n</kbd> | Jump to next match |
 | ✅ | <kbd>N</kbd> | Jump to previous match |
-| ✅ | <kbd>*</kbd> | Select word under cursor and set search pattern |
+| ✅ | <kbd>*</kbd> | Use selection as search pattern (word boundaries) |
 | ✅ | <kbd>Alt</kbd>+<kbd>*</kbd> | Search selection text |
 
 ### View Commands
 
 | Status | Keys | Description |
 |:------:|------|-------------|
-| ✅ | <kbd>z</kbd> / <kbd>zz</kbd> | Center view on cursor |
+| ✅ | <kbd>zz</kbd> | Center view on cursor |
 | ✅ | <kbd>zt</kbd> | Scroll cursor to top |
 | ✅ | <kbd>zb</kbd> | Scroll cursor to bottom |
 | ✅ | <kbd>zm</kbd> | Center horizontally |
@@ -701,13 +701,13 @@ Track which commands have been implemented in the simulator:
 
 | Category | Count | Commands |
 |----------|:-----:|----------|
-| **Movement** | 24 | <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> <kbd>w</kbd> <kbd>b</kbd> <kbd>e</kbd> <kbd>W</kbd> <kbd>B</kbd> <kbd>E</kbd> <kbd>0</kbd> <kbd>$</kbd> <kbd>^</kbd> <kbd>gg</kbd> <kbd>ge</kbd> <kbd>gh</kbd> <kbd>gl</kbd> <kbd>gs</kbd> <kbd>g.</kbd> <kbd>G</kbd> <kbd>f</kbd> <kbd>F</kbd> <kbd>t</kbd> <kbd>T</kbd> |
+| **Movement** | 21 | <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> <kbd>w</kbd> <kbd>b</kbd> <kbd>e</kbd> <kbd>W</kbd> <kbd>B</kbd> <kbd>E</kbd> <kbd>gg</kbd> <kbd>ge</kbd> <kbd>gh</kbd> <kbd>gl</kbd> <kbd>gs</kbd> <kbd>g.</kbd> <kbd>G</kbd> <kbd>f</kbd> <kbd>F</kbd> <kbd>t</kbd> <kbd>T</kbd> |
 | **Paragraph** | 2 | <kbd>[p</kbd> <kbd>]p</kbd> |
 | **Page** | 4 | <kbd>Ctrl+b</kbd> <kbd>Ctrl+f</kbd> <kbd>Ctrl+u</kbd> <kbd>Ctrl+d</kbd> |
 | **Editing** | 19 | <kbd>i</kbd> <kbd>a</kbd> <kbd>I</kbd> <kbd>A</kbd> <kbd>o</kbd> <kbd>O</kbd> <kbd>d</kbd> <kbd>c</kbd> <kbd>r</kbd> <kbd>R</kbd> <kbd>~</kbd> <kbd>`</kbd> <kbd>Alt+`</kbd> <kbd>Alt+d</kbd> <kbd>Alt+c</kbd> <kbd>.</kbd> <kbd>u</kbd> <kbd>U</kbd> |
 | **Selection** | 21 | <kbd>x</kbd> <kbd>X</kbd> <kbd>v</kbd> <kbd>;</kbd> <kbd>,</kbd> <kbd>%</kbd> <kbd>s</kbd> <kbd>S</kbd> <kbd>C</kbd> <kbd>K</kbd> <kbd>Alt+C</kbd> <kbd>Alt+K</kbd> <kbd>Alt+s</kbd> <kbd>Alt+x</kbd> <kbd>_</kbd> <kbd>&</kbd> <kbd>Alt+-</kbd> <kbd>Alt+_</kbd> <kbd>Alt+,</kbd> <kbd>(</kbd> <kbd>)</kbd> |
 | **Search** | 6 | <kbd>/</kbd> <kbd>?</kbd> <kbd>n</kbd> <kbd>N</kbd> <kbd>*</kbd> <kbd>Alt+*</kbd> |
-| **View** | 6 | <kbd>z</kbd> <kbd>zz</kbd> <kbd>zt</kbd> <kbd>zb</kbd> <kbd>zm</kbd> <kbd>zj</kbd> <kbd>zk</kbd> |
+| **View** | 6 | <kbd>zz</kbd> <kbd>zt</kbd> <kbd>zb</kbd> <kbd>zm</kbd> <kbd>zj</kbd> <kbd>zk</kbd> |
 | **Match Mode** | 6 | <kbd>mm</kbd> <kbd>ms</kbd> <kbd>md</kbd> <kbd>mr</kbd> <kbd>ma</kbd> <kbd>mi</kbd> |
 | **Macros** | 2 | <kbd>Q</kbd> <kbd>q</kbd> |
 | **Indentation** | 2 | <kbd>></kbd> <kbd><</kbd> |
@@ -719,11 +719,11 @@ Track which commands have been implemented in the simulator:
 
 ### Training Scenarios Coverage
 
-- ✅ 191 scenarios covering 95+ implemented commands
+- ✅ 195 scenarios covering 95+ implemented commands
 - ✅ All scenarios use realistic code (Rust, Python, Markdown)
 - ✅ Syntax highlighting for code display
 - ✅ Multiple difficulty levels per command
-- ✅ Hints and alternative solutions provided
+- ✅ Hints and one reference solution per scenario
 - ✅ Organized in thematic directory structure (movement, editing, registers, writing, macros, and more)
 
 ### Not Yet Implemented (Future Phases)

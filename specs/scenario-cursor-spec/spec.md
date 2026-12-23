@@ -8,9 +8,9 @@ tags:
   - scenarios
   - config
   - type-safety
-  - status/proposed
+  - status/implemented
 created: 2026-11-11
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[module-layering-and-typed-commands/spec]]"
@@ -22,7 +22,7 @@ related:
 
 > [!info] Metadata
 > **Issue**: #553 (found by the architecture audit of CI cycle ci-012)
-> **Status**: Proposed
+> **Status**: Implemented (#553, PR #618).
 > **Depth**: Lightweight spec. A type-safety refactor with a data migration; no gameplay change.
 
 ## 1. Overview

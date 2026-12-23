@@ -7,9 +7,9 @@ tags:
   - spec
   - refactoring
   - tech-debt
-  - status/proposed
+  - status/implemented
 created: 2026-11-11
-status: proposed
+status: implemented
 related:
   - "[[constitution]]"
   - "[[module-layering-and-typed-commands/spec]]"
@@ -21,7 +21,7 @@ related:
 
 > [!info] Metadata
 > **Issues**: #566 (stable std APIs within MSRV 1.98), #568 (tech-debt batch from the ci-012 audit)
-> **Status**: Proposed
+> **Status**: Implemented (#566, #568, PR #634; later batches are archived under `changes/archive/`).
 > **Depth**: Lightweight spec. No gameplay change. The only behavior change is overflow handling of two profile counters (FR-005), and the keymap startup status becomes a typed value (FR-007).
 
 ## 1. Overview
@@ -56,7 +56,7 @@ Use the stable APIs where they replace the manual pattern, and close each audit 
 |----|------------|----------|
 | FR-004 | EVERY `TODO` marker in the source SHALL name an open GitHub issue (`TODO(#N)`); a marker without an issue is removed or gets one. The three formerly untracked markers are: named macro registers (`"<reg>q`, #619) and unifying the `.` repeat recorder with the macro recorder (#620) in `src/helix/macro_recorder.rs`, and the `Arc<Scenario>` optimization (#621) in `src/minigame/challenge.rs`; each marker cites its issue number. UPDATE: #621 is implemented for Challenge mode (`Arc<Scenario>` shared through selection, the queue and `ActiveMiniScenario`; the `TODO(#621)` marker is removed); Arcade and Survival still clone once per selection in `DifficultyController::next_scenario`, tracked by #636 | must |
 | FR-005 | THE id newtypes SHALL share ONE macro for the impls they all need (`as_str`, `Display`, `Borrow<str>`, `Serialize`): `ScenarioId`, `QuestId`, `CommandId` and `NormalizedCommand` use it, each keeping its own validating constructor. `CommandId` wraps `Box<str>` like the others (not `String`). No behavior change: the strict-identifier rules of [[data-and-runtime-hardening/spec]] section 7.7 hold | must |
-| FR-006 | WHEN `ScenarioCompletionService::update_profile_counters` increments `scenarios_completed` or `perfect_scenarios` THE SYSTEM SHALL use `saturating_add`, as the rest of the profile code does (release builds have overflow checks off) | must |
+| FR-006 | WHEN `UserProfile::record_scenario_completed` increments `scenarios_completed` or `perfect_scenarios` THE SYSTEM SHALL use `saturating_add`, as the rest of the profile code does (release builds have overflow checks off) | must |
 | FR-007 | THE keymap startup resolver SHALL return a typed `StartupKeymap { overlay: KeymapOverlay, report: KeymapReport, status: KeymapStatus }` with `KeymapStatus { Disabled, Applied, NotFound, Invalid }` instead of the anonymous triple `(KeymapOverlay, KeymapReport, Option<String>)`. The user-facing message is rendered in the `ui` layer from `KeymapStatus` (through locale keys), not built as a string in `config`; the rendered English is unchanged ([[custom-helix-keymap-support/spec]] FR-005) | must |
 
 ## 3. Acceptance Criteria

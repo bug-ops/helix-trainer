@@ -25,6 +25,9 @@ related:
 > This package documents work that already shipped in commit `1ba668d`
 > before this SDD package was written. It is retroactive.
 
+> [!note] Changes since this record (0.7.0)
+> Registers are a closed typed set, the last search pattern lives in `/`, and `"<reg>Q`/`"<reg>q` record and replay macros ([[spec]] sections 13 and 14). The input state machine moved from `src/input/typestate/` to `src/helix/keys/` (#795); paths in this package use the new location, while line numbers and file lists describe commit `1ba668d`.
+
 ## What This Package Is
 
 A full BRD → SRS → NFR → spec → plan → tasks pipeline, run against a

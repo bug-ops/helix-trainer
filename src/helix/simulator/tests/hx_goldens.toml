@@ -5405,3 +5405,438 @@ probe = "delete"
 expected = """
 [a]([b](<>)) x
 """
+
+[[case]]
+id = "t794_second_field_at_its_colon"
+text = """
+struct S {
+    first: u32,
+    second: u32,
+    third: u32,
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+struct S {
+    first: u32,
+    second: u32Z@
+    third: u32,
+}
+"""
+
+[[case]]
+id = "t794_second_field_at_its_comma"
+text = """
+struct S {
+    first: u32,
+    second: u32,
+    third: u32,
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+struct S {
+    first: u32,
+    second: u32,
+    third: u32,
+}Z@"""
+
+[[case]]
+id = "t794_last_field_at_its_colon"
+text = """
+struct S {
+    first: u32,
+    second: u32,
+    third: u32,
+}
+"""
+language = "rs"
+keys = ["j", "j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+struct S {
+    first: u32,
+    second: u32,
+    third: u32Z@
+}
+"""
+
+[[case]]
+id = "t794_middle_variant_at_its_paren"
+text = """
+enum E {
+    Aa,
+    Bb(u8),
+    Cc = 1,
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+enum E {
+    Aa,
+    Bb(u8)Z@
+    Cc = 1,
+}
+"""
+
+[[case]]
+id = "t794_last_variant_before_its_value"
+text = """
+enum E {
+    Aa,
+    Bb(u8),
+    Cc = 1,
+}
+"""
+language = "rs"
+keys = ["j", "j", "j", "gh", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+enum E {
+    Aa,
+    Bb(u8),
+    Cc = 1Z@
+}
+"""
+
+[[case]]
+id = "t794_middle_use_path_at_its_separator"
+text = """
+use a::{
+    bb,
+    cc::dd,
+    ee
+};
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+use a::{
+    bb,
+    cc::ddZ@
+    ee
+};
+"""
+
+[[case]]
+id = "t794_last_use_path_without_comma"
+text = """
+use a::{
+    bb,
+    cc::dd,
+    ee
+};
+"""
+language = "rs"
+keys = ["j", "j", "j", "gh", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+use a::{
+    bb,
+    cc::dd,
+    eeZ@};
+"""
+
+[[case]]
+id = "t794_second_literal_field_at_its_colon"
+text = """
+fn f() {
+    S {
+        a: 1,
+        b: x + 2,
+        c
+    };
+}
+"""
+language = "rs"
+keys = ["j", "j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+fn f() {
+    S {
+        a: 1,
+        b: x + 2Z@
+        c
+    };
+}
+"""
+
+[[case]]
+id = "t794_second_match_arm_at_its_arrow"
+text = """
+fn f() {
+    match x {
+        a => b,
+        c => d,
+        _ => e
+    }
+}
+"""
+language = "rs"
+keys = ["j", "j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+fn f() {
+    match x {
+        a => b,
+        c => d,Z@        _ => e
+    }
+}
+"""
+
+[[case]]
+id = "t794_last_match_arm_without_comma"
+text = """
+fn f() {
+    match x {
+        a => b,
+        c => d,
+        _ => e
+    }
+}
+"""
+language = "rs"
+keys = ["j", "j", "j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+fn f() {
+    match x {
+        a => b,
+        c => d,
+        _ => eZ@    }
+}
+"""
+
+[[case]]
+id = "t794_shared_use_line_at_its_comma"
+text = """
+use a::{
+    b, c,
+};
+"""
+language = "rs"
+keys = ["j", "gh", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+use a::{
+    b, c,
+}Z@
+"""
+
+[[case]]
+id = "t794_shared_use_line_in_the_last_path"
+text = """
+use a::{
+    b, c,
+};
+"""
+language = "rs"
+keys = ["j", "gh", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+use a::{
+    b, cZ@
+};
+"""
+
+[[case]]
+id = "t794_shared_field_line_in_the_first"
+text = """
+struct S {
+    a: u32, b: u32,
+}
+"""
+language = "rs"
+keys = ["j", "gh", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+struct S {
+    a: u32Z@ b: u32,
+}
+"""
+
+[[case]]
+id = "t794_shared_field_line_between_two"
+text = """
+struct S {
+    a: u32, b: u32,
+}
+"""
+language = "rs"
+keys = ["j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+struct S {
+    a: u32, b: u32,
+}Z@"""
+
+[[case]]
+id = "t794_shared_field_line_in_the_second"
+text = """
+struct S {
+    a: u32, b: u32,
+}
+"""
+language = "rs"
+keys = ["j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+struct S {
+    a: u32, b: u32Z@
+}
+"""
+
+[[case]]
+id = "t794_shared_arm_line_in_the_first"
+text = """
+fn f() {
+    match x {
+        A => 1, B => 2,
+    }
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+fn f() {
+    match x {
+        A => 1,Z@B => 2,
+    }
+}
+"""
+
+[[case]]
+id = "t794_shared_arm_line_between_two"
+text = """
+fn f() {
+    match x {
+        A => 1, B => 2,
+    }
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+fn f() {
+    match x {
+        A => 1, B => 2,
+    }Z@}
+"""
+
+[[case]]
+id = "t794_shared_arm_line_in_the_second"
+text = """
+fn f() {
+    match x {
+        A => 1, B => 2,
+    }
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+fn f() {
+    match x {
+        A => 1, B => 2,Z@    }
+}
+"""
+
+[[case]]
+id = "t794_generic_arguments_stay_in_one_field"
+text = """
+struct S {
+    a: Map<K, V>, b: u8,
+}
+"""
+language = "rs"
+keys = ["j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+struct S {
+    a: Map<K, V>Z@ b: u8,
+}
+"""
+
+[[case]]
+id = "t794_comparison_opens_no_generic_list"
+text = """
+fn f() {
+    S {
+        a: x < y, b,
+    };
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+fn f() {
+    S {
+        a: x < yZ@ b,
+    };
+}
+"""
+
+[[case]]
+id = "t794_visibility_of_a_field"
+text = """
+struct S {
+    pub a: u32,
+    pub(crate) b: u32,
+}
+"""
+language = "rs"
+keys = ["j", "gh", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+struct S {
+    pubZ@a: u32,
+    pub(crate) b: u32,
+}
+"""
+
+[[case]]
+id = "t794_visible_field_at_its_colon"
+text = """
+struct S {
+    pub a: u32,
+    pub(crate) b: u32,
+}
+"""
+language = "rs"
+keys = ["j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+struct S {
+    pub a: u32Z@
+    pub(crate) b: u32,
+}
+"""
+
+[[case]]
+id = "t794_crate_visible_field_at_its_colon"
+text = """
+struct S {
+    pub a: u32,
+    pub(crate) b: u32,
+}
+"""
+language = "rs"
+keys = ["j", "j", "gh", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "l", "i", "\t", "Z", "Escape"]
+probe = "selection"
+expected = """
+struct S {
+    pub a: u32,
+    pub(crate) b: u32Z@
+}
+"""

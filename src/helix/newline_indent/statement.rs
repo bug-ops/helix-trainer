@@ -67,28 +67,76 @@ fn is_balanced(line: &[char]) -> bool {
     }) == Some(0)
 }
 
-/// The length of `item` without its `,`, when it is a field, variant or path of
-/// a list rather than a statement: it ends in a `,` or reads `name: ..`, and is
-/// no match arm
-fn list_item_len(item: &[char]) -> Option<usize> {
+/// The length of the `pub` or `pub(..)` that opens `item`, 0 without one
+fn visibility_len(item: &[char]) -> usize {
+    if !item.starts_with(&['p', 'u', 'b']) || item.get(3).is_some_and(|&ch| is_word(ch)) {
+        return 0;
+    }
+    match item.get(3) {
+        Some('(') => item.iter().position(|&ch| ch == ')').map_or(0, |at| at + 1),
+        _ => 3,
+    }
+}
+
+/// Whether `item` reads `name: ..`
+fn is_field(item: &[char]) -> bool {
+    let item = &item[item.iter().take_while(|ch| ch.is_whitespace()).count()..];
     let name = item.iter().take_while(|&&ch| is_word(ch)).count();
     let rest = &item[name..];
     let rest = &rest[rest.iter().take_while(|ch| ch.is_whitespace()).count()..];
-    let is_field = name > 0 && rest.starts_with(&[':']) && !rest.starts_with(&[':', ':']);
-    let before_comma = item.strip_suffix(&[',']);
-    let is_arm = at_depth_zero(item, 0, |at| item[at..].starts_with(&['=', '>'])).is_some();
-    if is_arm || before_comma.is_none() && !is_field {
-        return None;
-    }
-    let value = before_comma.unwrap_or(item);
-    value
-        .iter()
-        .rposition(|ch| !ch.is_whitespace())
-        .map(|last| last + 1)
+    name > 0 && rest.starts_with(&[':']) && !rest.starts_with(&[':', ':'])
+}
+
+fn is_match_arm(item: &[char]) -> bool {
+    at_depth_zero(item, 0, |at| item[at..].starts_with(&['=', '>'])).is_some()
+}
+
+/// The commas of `line` outside every bracket and generic argument list
+fn item_separators(line: &[char]) -> impl Iterator<Item = usize> {
+    let mut depth = 0_usize;
+    let mut generics = 0_usize;
+    line.iter().enumerate().filter_map(move |(at, &ch)| {
+        let before = at.checked_sub(1).map(|before| line[before]);
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            // `rustfmt` spaces a comparison, never a generic argument list.
+            '<' if before.is_some_and(|ch| is_word(ch) || ch == ':') => generics += 1,
+            '>' if !matches!(before, Some('=' | '-')) => generics = generics.saturating_sub(1),
+            _ => {}
+        }
+        (ch == ',' && depth == 0 && generics == 0).then_some(at)
+    })
+}
+
+/// Whether `line` holds fields, variants, paths or match arms of a list rather
+/// than a statement
+fn is_list(line: &[char]) -> bool {
+    let closure = line.starts_with(&['|']) || line.starts_with(&['m', 'o', 'v', 'e', ' ']);
+    is_match_arm(line)
+        || is_field(&line[visibility_len(line)..])
+        || !closure && item_separators(line).next().is_some()
+}
+
+/// Where `Tab` goes from `col` of the list items on `line`: the end of the item
+/// holding it, which for a match arm takes in its `,`, and `None` from between
+/// two items
+fn list_item_end(line: &[char], col: usize) -> Option<usize> {
+    let separators: Vec<usize> = item_separators(line).collect();
+    let next = separators.partition_point(|&at| at < col);
+    let start = next.checked_sub(1).map_or(0, |at| separators[at] + 1);
+    let end = match separators.get(next) {
+        Some(&at) if is_match_arm(line) => at + 1,
+        Some(&at) => at,
+        None => line.len(),
+    };
+    let first = start + line[start..end].iter().position(|ch| !ch.is_whitespace())?;
+    let last = line[..end].iter().rposition(|ch| !ch.is_whitespace())? + 1;
+    (first..last).contains(&col).then_some(last)
 }
 
 /// The column `Tab` moves a cursor at `col` of `line` to, when `line` holds a
-/// whole `let`, `use` or expression statement around it, or an item of a list
+/// whole `let`, `use` or expression statement around it, or items of a list
 /// that opens on an earlier line
 ///
 /// `line` has its strings and comments blanked, and `col` is outside them and
@@ -116,8 +164,13 @@ pub(super) fn tab_target(line: &[char], col: usize, in_block: bool) -> Option<us
         .iter()
         .take_while(|&&ch| is_word(ch))
         .collect();
-    if OTHER_STARTS.contains(&word.as_str()) {
+    let visibility = visibility_len(&line[start..]);
+    let visible_field = in_block && visibility > 0 && is_field(&line[start + visibility..]);
+    if OTHER_STARTS.contains(&word.as_str()) && !visible_field {
         return None;
+    }
+    if visible_field && col < start + visibility {
+        return Some(start + visibility);
     }
     if line[col] == ';' {
         return Some(col + 1);
@@ -134,12 +187,9 @@ pub(super) fn tab_target(line: &[char], col: usize, in_block: bool) -> Option<us
     }
 
     let semicolon = at_depth_zero(line, start, |at| line[at] == ';');
-    if in_block
-        && semicolon.is_none()
-        && let Some(len) = list_item_len(&line[start..])
-    {
-        // From the `,` on, `hx` goes past the whole list.
-        return (col < start + len).then_some(start + len);
+    if in_block && semicolon.is_none() && is_list(&line[start..]) {
+        // From between two items `hx` goes past the whole list.
+        return list_item_end(&line[start..], col - start).map(|end| start + end);
     }
     match word.as_str() {
         "let" | "use" => {

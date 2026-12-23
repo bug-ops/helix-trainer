@@ -375,7 +375,10 @@ impl NewlineIndent<'_> {
             .rev()
             .map(|above| self.code_of(lexed, above))
             .find_map(|code| code.iter().rfind(|ch| !ch.is_whitespace()).copied())
-            .is_some_and(|last| !matches!(last, ';' | '{' | '}' | ']'));
+            // In a block a `,` ends an item of a list, not half of a statement.
+            .is_some_and(|last| {
+                !matches!(last, ';' | '{' | '}' | ']') && (last != ',' || innermost.is_none())
+            });
         if continues {
             return None;
         }

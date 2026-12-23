@@ -301,6 +301,8 @@ pub(crate) struct PairIndex {
     blocks: Vec<Block>,
     /// The Markdown links, by the `(` that follows their `]`
     links: HashMap<usize, Link>,
+    /// For each position, the `(` of the outermost link whose parentheses hold it
+    in_link: Vec<Option<usize>>,
     inline: Inline,
     syntax: PairSyntax,
 }
@@ -317,6 +319,7 @@ impl PairIndex {
             comments: Vec::new(),
             blocks: Vec::new(),
             links: HashMap::new(),
+            in_link: Vec::new(),
             inline: Inline::default(),
             syntax: language.pair_syntax,
         };
@@ -339,6 +342,7 @@ impl PairIndex {
             .collect();
         if !index.blocks.is_empty() {
             index.links = index.find_links();
+            index.in_link = index.spans_of_links();
             index.inline = index.read_inline();
         }
         index
@@ -360,6 +364,25 @@ impl PairIndex {
                 (!self.holds_angle_node(pair.open, end)).then_some((pair.open, link))
             })
             .collect()
+    }
+
+    /// For each position, the `(` of the outermost link whose parentheses hold
+    /// it: `hx` reads no tag or autolink of a link nested in another
+    fn spans_of_links(&self) -> Vec<Option<usize>> {
+        let mut covered = 0;
+        let spans = self
+            .pairs
+            .iter()
+            .filter(|pair| self.links.contains_key(&pair.open))
+            .filter(move |pair| {
+                let outermost = pair.open >= covered;
+                if outermost {
+                    covered = pair.close;
+                }
+                outermost
+            })
+            .map(|pair| (pair.open + 1..pair.close, pair.open));
+        innermost(0..self.chars.len(), spans)
     }
 
     /// The link `span` makes of its parentheses, if it holds an optional
@@ -675,11 +698,9 @@ impl PairIndex {
         }
     }
 
-    /// The `(` of the link whose parentheses hold `pos`
+    /// The `(` of the outermost link whose parentheses hold `pos`
     fn link_around(&self, pos: usize) -> Option<usize> {
-        let holds =
-            |open: &usize| *open < pos && self.partners.get(open).is_some_and(|&close| pos < close);
-        self.links.keys().copied().find(holds)
+        self.in_link.get(pos).copied().flatten()
     }
 
     /// Whether `<..>` at `open` and `close` is an HTML tag or an autolink

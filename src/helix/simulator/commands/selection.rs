@@ -34,17 +34,35 @@ pub(in crate::helix::simulator) fn visual_position(
 ) -> (usize, usize) {
     let row = slice.char_to_line(pos);
     let pos = ensure_grapheme_boundary_prev(slice, pos);
-    let col = slice
-        .slice(slice.line_to_char(row)..pos)
-        .graphemes()
-        .fold(0, |col, grapheme| {
-            if grapheme == "\t" {
-                tab_width.next_stop(col)
-            } else {
-                col + grapheme_width(&Cow::from(grapheme))
-            }
-        });
+    let prefix = slice.slice(slice.line_to_char(row)..pos);
+    // The view follows the cursor after every replayed step, so a long ASCII
+    // line must not be walked grapheme by grapheme.
+    let col = if prefix.len_bytes() == prefix.len_chars() {
+        ascii_width(prefix, tab_width)
+    } else {
+        grapheme_columns(prefix, tab_width)
+    };
     (row, col)
+}
+
+/// [`grapheme_columns`] of ASCII text within one line: a column per character
+fn ascii_width(prefix: RopeSlice, tab_width: TabWidth) -> usize {
+    prefix.chunks().fold(0, |col, chunk| {
+        let mut parts = chunk.split('\t');
+        let col = col + parts.next().map_or(0, str::len);
+        parts.fold(col, |col, part| tab_width.next_stop(col) + part.len())
+    })
+}
+
+/// The visual column after `prefix`, the start of a line
+fn grapheme_columns(prefix: RopeSlice, tab_width: TabWidth) -> usize {
+    prefix.graphemes().fold(0, |col, grapheme| {
+        if grapheme == "\t" {
+            tab_width.next_stop(col)
+        } else {
+            col + grapheme_width(&Cow::from(grapheme))
+        }
+    })
 }
 
 /// `range` without the whitespace (line breaks included) at either end, or
@@ -1417,5 +1435,23 @@ mod tests {
         select_regex(&mut sim, "a").unwrap();
 
         assert_eq!(sim.selection.len(), MAX_REGEX_SELECTION_MATCHES);
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn the_ascii_column_equals_the_grapheme_walk(
+            // Long ASCII lines, and lines that leave ASCII
+            text in proptest::prop_oneof!["[a \t\n]{0,200}", "[a \t\r\n\u{e9}\u{301}\u{1f600}]{0,200}"],
+            tab in proptest::sample::select(vec![TabWidth::TWO, TabWidth::FOUR]),
+        ) {
+            let rope = Rope::from(text.repeat(8));
+            let slice = rope.slice(..);
+            for pos in (0..=slice.len_chars()).step_by(7) {
+                let (row, col) = visual_position(slice, pos, tab);
+                let at = ensure_grapheme_boundary_prev(slice, pos);
+                let prefix = slice.slice(slice.line_to_char(row)..at);
+                proptest::prop_assert_eq!(col, grapheme_columns(prefix, tab), "{}", pos);
+            }
+        }
     }
 }

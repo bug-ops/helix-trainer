@@ -28,7 +28,7 @@ use crate::limits::MAX_REGEX_SELECTION_MATCHES;
 use helix_core::{
     Assoc, ChangeSet, Range, Selection, Transaction, auto_pairs,
     graphemes::{next_grapheme_boundary, prev_grapheme_boundary},
-    line_ending::{LineEnding, auto_detect_line_ending, line_end_char_index},
+    line_ending::line_end_char_index,
     movement,
 };
 use helix_stdx::rope::RopeSliceExt;
@@ -217,12 +217,9 @@ impl<M: super::EditorMode> HelixSimulator<M> {
         self.apply_transaction(&transaction.with_selection(Selection::new(cursors, primary)))
     }
 
-    /// The line ending Enter, `o` and `O` insert: the document's own, found as
-    /// Helix does from its first line break, LF when there is none.
+    /// The line ending Enter, `o` and `O` insert: the document's own.
     pub(super) fn line_ending(&self) -> &'static str {
-        auto_detect_line_ending(&self.doc)
-            .unwrap_or(LineEnding::LF)
-            .as_str()
+        self.line_ending.as_str()
     }
 
     /// Whether the cursor at `head` sits between the two halves of one of

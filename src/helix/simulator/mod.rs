@@ -42,7 +42,8 @@ use crate::helix::repeat::{RecordedInsert, RepeatBuffer};
 use composed_changes::ComposedChanges;
 use helix_core::auto_pairs::AutoPairs;
 use helix_core::graphemes::next_grapheme_boundary;
-use helix_core::{ChangeSet, Operation, Range, Rope, Selection, Transaction};
+use helix_core::line_ending::auto_detect_line_ending;
+use helix_core::{ChangeSet, LineEnding, Operation, Range, Rope, Selection, Transaction};
 use mode::Session;
 
 // Re-export mode typestate markers
@@ -163,6 +164,10 @@ pub struct HelixSimulator<M: EditorMode = NormalMode> {
 
     /// The language's auto-pairs as the Helix hook consumes them
     pub(super) auto_pairs: AutoPairs,
+
+    /// The document's line ending, detected once from the initial text so that
+    /// deleting every line break does not change it, as in `hx`
+    pub(super) line_ending: LineEnding,
 
     /// Flag to prevent recording during repeat execution
     pub(super) is_repeating: bool,
@@ -371,6 +376,7 @@ impl<M: EditorMode> HelixSimulator<M> {
             indent_unit: self.indent_unit,
             language: self.language,
             auto_pairs: self.auto_pairs,
+            line_ending: self.line_ending,
             is_repeating: self.is_repeating,
             repeat_depth: self.repeat_depth,
             search_state: self.search_state,
@@ -396,7 +402,9 @@ impl HelixSimulator<NormalMode> {
 
     /// A Normal-mode simulator over `doc` with `selection` and default everything else
     fn with_state(doc: Rope, selection: Selection) -> Self {
+        let line_ending = auto_detect_line_ending(&doc).unwrap_or(LineEnding::LF);
         Self {
+            line_ending,
             doc,
             selection,
             history: Vec::new(),

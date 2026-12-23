@@ -236,11 +236,19 @@ impl LiveScenario {
         )
     }
 
-    /// The view the Target panel shows, when the scenario asks for one.
+    /// The view of the Target panel where it is not the editor's: the one the
+    /// scenario asks for, or else one moved to a target cursor outside the view.
     pub(crate) fn target_view(&self) -> Option<ViewState> {
-        let alignment = self.scenario.metadata.view.target?;
         let (view, _) = self.view_and_cursor();
-        Some(view.aligned(alignment, self.target_cursor_cell()))
+        let cell = self.target_cursor_cell();
+        if let Some(alignment) = self.scenario.metadata.view.target {
+            return Some(view.aligned(alignment, cell));
+        }
+        (!view.contains(cell)).then(|| {
+            let mut moved = view.clone();
+            moved.follow(cell);
+            moved
+        })
     }
 
     /// The editor mode as an enum.
@@ -309,7 +317,8 @@ impl LiveScenario {
         self.with_target_display(|d| d.selection())
     }
 
-    /// Every cursor of the editor, primary first.
+    /// The head of every range of the editor, in document order; the primary one
+    /// is at [`LiveScenario::current_cursor`] and need not come first.
     #[must_use]
     pub fn all_cursors(&self) -> Vec<Pos> {
         self.state.simulator.display().all_cursor_positions()
@@ -321,7 +330,8 @@ impl LiveScenario {
         self.state.simulator.display().all_selection_bounds()
     }
 
-    /// Every cursor of the target, primary first.
+    /// The head of every range of the target, in document order; the primary one
+    /// is at [`LiveScenario::target_cursor`] and need not come first.
     #[must_use]
     pub fn all_target_cursors(&self) -> Vec<Pos> {
         self.with_target_display(|d| d.all_cursor_positions())

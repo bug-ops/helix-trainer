@@ -477,8 +477,8 @@ pub(super) fn render_editor_pair<S: PlayableScenario + ?Sized>(
         &target_selections,
         scenario.language(),
     );
-    // A scenario with a view target shows it; otherwise both panels draw the same window,
-    // so that their lines and columns stay aligned.
+    // Unless the Target panel has a view of its own, both panels draw the same window, so that
+    // their lines and columns stay aligned.
     let own_view = live.target_view();
     let target_window = own_view
         .as_ref()
@@ -1159,6 +1159,8 @@ mod tests {
             .id("panel_long_line_scroll_test")
             .setup_content(content.clone())
             .target_content(content)
+            // Inside the scrolled view, so that both panels draw one window.
+            .target_cursor(0, inner_width)
             .build();
         let session = GameSession::new(scenario).unwrap();
 
@@ -1297,6 +1299,62 @@ mod tests {
         assert_eq!(current_cursor_cell(&buffer), Some("\u{2588}"));
     }
 
+    /// The Target panel row holding the primary cursor, and the panel's whole text.
+    fn target_panel(buffer: &ratatui::buffer::Buffer) -> (Option<String>, String) {
+        let columns = buffer.area.width / 2..buffer.area.width;
+        let text = |y| {
+            columns
+                .clone()
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+        };
+        let cursor_row = (0..buffer.area.height)
+            .find(|&y| columns.clone().any(|x| buffer[(x, y)].bg == Color::White))
+            .map(text);
+        (
+            cursor_row,
+            (0..buffer.area.height)
+                .map(text)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    }
+
+    #[test]
+    fn test_render_editor_pair_target_window_follows_a_target_cursor_outside_the_view() {
+        use crate::game::GameSession;
+        use crate::testing::ScenarioBuilder;
+
+        let tall = (0..30)
+            .map(|i| format!("line{i:02}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let wide = format!("start{}mark", "-".repeat(150));
+        let draw = |content: &str, target: (usize, usize)| {
+            let mut scenario = ScenarioBuilder::new()
+                .id("panel_target_window_test")
+                .setup_content(content)
+                .target_content(content)
+                .target_cursor(target.0, target.1)
+                .build();
+            scenario.metadata.view.rows = std::num::NonZeroU16::new(24);
+            draw_fitted(GameSession::new(scenario).unwrap(), 80, 40)
+        };
+
+        // Below the pinned 24 rows of a taller panel.
+        let (cursor_row, _) = target_panel(&draw(&tall, (29, 0)));
+        assert!(cursor_row.is_some_and(|row| row.contains("line29")));
+
+        // Past the right edge.
+        let (cursor_row, _) = target_panel(&draw(&wide, (0, 155)));
+        assert!(cursor_row.is_some_and(|row| row.contains("mark")));
+
+        // Inside the view, in its bottom margin: both panels keep one window.
+        let (cursor_row, text) = target_panel(&draw(&tall, (22, 0)));
+        assert!(cursor_row.is_some_and(|row| row.contains("line22")));
+        assert!(text.contains("line00") && !text.contains("line24"));
+    }
+
     // ==================== render_editor_pair vertical follow-cursor scroll (#339) ====================
 
     fn line_visible(
@@ -1341,6 +1399,8 @@ mod tests {
             .setup_content(content.clone())
             .setup_cursor(cursor.row(), cursor.col())
             .target_content(content)
+            // Inside the view, so that both panels draw one window.
+            .target_cursor(cursor.row(), cursor.col() + 1)
             .build();
         let session = crate::game::GameSession::new(scenario).unwrap();
 

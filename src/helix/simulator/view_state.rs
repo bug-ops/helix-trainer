@@ -220,6 +220,13 @@ impl ViewState {
         }
     }
 
+    /// Whether `cell` is one of the cells of the view, margins aside
+    pub(crate) fn contains(&self, cell: CursorCell) -> bool {
+        (self.top_line..self.bottom_line()).contains(&cell.row)
+            && (self.left_col..self.left_col.saturating_add(self.visible_cols()))
+                .contains(&cell.col)
+    }
+
     /// Move the view, never the cursor, until both axes hold `cell`
     pub(crate) fn follow(&mut self, cell: CursorCell) {
         self.ensure_cursor_in_view(cell.row);

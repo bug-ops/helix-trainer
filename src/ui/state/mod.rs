@@ -27,7 +27,8 @@ use crate::learning::PerformanceTracker;
 use crate::sound::SoundEffect;
 use crate::time::{Clock, MonotonicClock};
 use crate::ui::layout::{
-    achievement_list_rows, clamp_achievement_scroll, clamp_menu_view, menu_list_rows,
+    achievement_list_rows, arcade_view_size, clamp_achievement_scroll, clamp_menu_view,
+    menu_list_rows, task_view_size,
 };
 use crate::ui::notification::{Notification, NotificationType};
 use std::fmt;
@@ -506,8 +507,9 @@ impl AppState {
     /// The single normalization behind FR-022: `update()` runs it after every message and the
     /// event loop after every background data message, so navigation, filter changes, loaded
     /// scenarios, resizes and every rebuild of the menu from the remembered selection leave a
-    /// selection that exists and an offset that keeps it visible. Screens without a scrolling
-    /// list are untouched.
+    /// selection that exists and an offset that keeps it visible. The editor screens size their
+    /// simulator view to the panel that draws it, so that paging and the view commands follow the
+    /// screen; a panel with no room keeps the last size. Other screens are untouched.
     pub fn normalize_view(&mut self) {
         match &mut self.screen {
             TypedScreen::Menu(data) => {
@@ -526,6 +528,16 @@ impl AppState {
                     crate::gamification::AchievementEngine::all_achievements().len(),
                     achievement_list_rows(self.ui.viewport),
                 );
+            }
+            TypedScreen::Task(data) => {
+                if let Some(panel) = task_view_size(self.ui.viewport) {
+                    data.session.fit_view(panel);
+                }
+            }
+            TypedScreen::MiniGame(data) => {
+                if let Some(panel) = arcade_view_size(self.ui.viewport) {
+                    data.session.fit_view(panel);
+                }
             }
             _ => {}
         }

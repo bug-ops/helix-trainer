@@ -559,6 +559,13 @@ impl<R: Rng> MiniGameSession<R> {
         current.apply_command(command)
     }
 
+    /// Size the current scenario's view to the editor panel that draws it
+    pub(crate) fn fit_view(&mut self, panel: crate::helix::simulator::view_state::ViewSize) {
+        if let Some(current) = self.current.as_mut() {
+            current.live.fit_view(panel);
+        }
+    }
+
     /// Run one typed Insert-mode input, recorded as one action.
     ///
     /// # Errors

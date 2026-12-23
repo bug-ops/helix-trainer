@@ -4,6 +4,7 @@ use super::editor::render_editor_pair;
 use crate::config::Difficulty;
 use crate::game::PlayableScenario;
 use crate::minigame::RunEnd;
+use crate::ui::layout::{arcade_chunks, arcade_scenario_chunks};
 use crate::ui::state::{AppState, MiniGameData};
 use ratatui::{
     Frame,
@@ -119,21 +120,7 @@ fn render_playing(
     session: &crate::minigame::MiniGameSession,
     input_state: &crate::helix::keys::InputStateMachine,
 ) -> Option<Rect> {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3), // Title + controls
-            Constraint::Length(3), // Next scenarios queue
-            Constraint::Min(8),    // Editor content
-            Constraint::Length(3), // Timer bar
-            // Stats bar (bordered, 2 content lines). At the 80x24 minimum
-            // terminal size this leaves the editor chunk with zero spare
-            // rows below the key-history popup's visibility threshold -
-            // see `render_key_history_popup` in popups.rs. Do not grow the
-            // other fixed chunks in this layout without re-checking that.
-            Constraint::Length(4),
-        ])
-        .split(area);
+    let chunks = arcade_chunks(area);
 
     // Title + controls, with live feedback for an in-progress '"'-register
     // selection or ':'-command-line buffer (both live in Arcade mode too -
@@ -224,14 +211,7 @@ fn render_scenario_editor<S: PlayableScenario>(
     scenario: &S,
     description: &str,
 ) -> Rect {
-    // Layout: task description | editor views (current + target)
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3), // Task description
-            Constraint::Min(5),    // Editor views
-        ])
-        .split(area);
+    let chunks = arcade_scenario_chunks(area);
 
     // Task description
     let task = Paragraph::new(t!("arcade.task", description = description).to_string())

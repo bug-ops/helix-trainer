@@ -3,7 +3,8 @@
 //! Provides shared functionality for initializing scenario states,
 //! reducing code duplication between training and arcade modes.
 
-use crate::config::{CursorSpec, Scenario};
+use crate::config::{CursorSpec, Scenario, ViewAlignment};
+use crate::helix::simulator::view_state::ViewSize;
 use crate::helix::{AnyModeSimulator, EditorSnapshot};
 
 fn snapshot_of(content: String, cursor: &CursorSpec) -> EditorSnapshot {
@@ -25,6 +26,8 @@ pub struct ScenarioState {
     pub simulator: AnyModeSimulator,
     /// Target as snapshot for efficient completion checking
     pub target_snapshot: EditorSnapshot,
+    /// Where the view must have the cursor, when the scenario asks for it
+    view_target: Option<ViewAlignment>,
 }
 
 impl ScenarioState {
@@ -58,22 +61,28 @@ impl ScenarioState {
         );
 
         // Initialize Helix simulator from initial snapshot
-        let simulator = AnyModeSimulator::from_snapshot(&initial_snapshot)
+        let mut simulator = AnyModeSimulator::from_snapshot(&initial_snapshot)
             .with_language(scenario.setup.language_or_default());
+        let view = scenario.metadata.view;
+        simulator.open_view(view.size_in(ViewSize::DEFAULT));
 
         Self {
             simulator,
             target_snapshot,
+            view_target: view.target,
         }
     }
 
     /// Check if current state matches target state
     ///
-    /// Uses `HelixSimulator::matches_snapshot()` for efficient comparison
-    /// directly against helix-core primitives.
+    /// The one target comparison: text and selections, and the view where the
+    /// scenario names a view target.
     #[inline]
     pub fn is_completed(&self) -> bool {
         self.simulator.matches_snapshot(&self.target_snapshot)
+            && self
+                .view_target
+                .is_none_or(|alignment| self.simulator.view_is_aligned(alignment))
     }
 
     /// Check if content matches target (ignoring cursor position)

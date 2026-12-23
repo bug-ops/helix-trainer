@@ -1,16 +1,64 @@
 //! View state management for Helix simulator
 //!
 //! Provides viewport tracking for view commands (z, zt, zb, zm, zj, zk).
-//! The view state tracks the visible portion of the document.
+//! The view state tracks the visible portion of the document: its lines and,
+//! measured in display cells, its columns.
 
-/// Default number of visible lines in the viewport
-const DEFAULT_VISIBLE_LINES: usize = 24;
+use serde::Deserialize;
+use std::num::NonZeroU16;
 
-/// Lines `hx` keeps between the cursor and the view edge (`scrolloff`)
+/// Lines and columns `hx` keeps between the cursor and the view edge (`scrolloff`)
 const SCROLLOFF: usize = 5;
 
-/// Default number of visible columns in the viewport
-const DEFAULT_VISIBLE_COLS: usize = 80;
+/// Height and width of a view in cells
+///
+/// The size follows the editor panel on screen; a scenario may pin either axis.
+///
+/// # Examples
+///
+/// ```
+/// use helix_trainer::helix::simulator::view_state::ViewSize;
+///
+/// assert_eq!((ViewSize::DEFAULT.rows.get(), ViewSize::DEFAULT.cols.get()), (24, 80));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ViewSize {
+    /// Lines of the view
+    pub rows: NonZeroU16,
+    /// Display cells of the view
+    pub cols: NonZeroU16,
+}
+
+impl ViewSize {
+    /// The size of a view nothing is drawn from
+    pub const DEFAULT: Self = Self {
+        rows: NonZeroU16::new(24).unwrap(),
+        cols: NonZeroU16::new(80).unwrap(),
+    };
+}
+
+/// Where a view command puts the cursor, as a scenario names it in `view.target`
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ViewAlignment {
+    /// `zt`: the cursor line at the top
+    Top,
+    /// `zz`: the cursor line in the middle
+    Center,
+    /// `zb`: the cursor line at the bottom
+    Bottom,
+    /// `zm`: the cursor column in the middle
+    Middle,
+}
+
+/// The cell of the document a cursor is drawn in
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CursorCell {
+    /// Document line
+    pub(crate) row: usize,
+    /// Display column: tabs advance to their stop, wide characters take two
+    pub(crate) col: usize,
+}
 
 /// View state for the editor viewport
 ///
@@ -20,21 +68,18 @@ const DEFAULT_VISIBLE_COLS: usize = 80;
 pub struct ViewState {
     /// First visible line (0-indexed)
     top_line: usize,
-    /// Number of visible lines in the viewport
-    visible_lines: usize,
-    /// First visible column (0-indexed, for horizontal scrolling)
+    /// First visible display column (0-indexed, for horizontal scrolling)
     left_col: usize,
-    /// Number of visible columns in the viewport
-    visible_cols: usize,
+    /// Height and width of the viewport
+    size: ViewSize,
 }
 
 impl Default for ViewState {
     fn default() -> Self {
         Self {
             top_line: 0,
-            visible_lines: DEFAULT_VISIBLE_LINES,
             left_col: 0,
-            visible_cols: DEFAULT_VISIBLE_COLS,
+            size: ViewSize::DEFAULT,
         }
     }
 }
@@ -52,31 +97,44 @@ impl ViewState {
 
     /// Get the number of visible lines
     pub fn visible_lines(&self) -> usize {
-        self.visible_lines
+        usize::from(self.size.rows.get())
     }
 
-    /// Get the first visible column
+    /// Get the first visible display column
     pub fn left_col(&self) -> usize {
         self.left_col
     }
 
-    /// Get the number of visible columns
+    /// Get the number of visible display columns
     pub fn visible_cols(&self) -> usize {
-        self.visible_cols
+        usize::from(self.size.cols.get())
     }
 
     /// Get the last visible line (exclusive)
     ///
     /// Uses `saturating_add` to prevent overflow on extreme values.
     pub fn bottom_line(&self) -> usize {
-        self.top_line.saturating_add(self.visible_lines)
+        self.top_line.saturating_add(self.visible_lines())
     }
 
-    /// Set the viewport size
+    /// Change the viewport size, keeping its origin
+    pub(crate) fn resize(&mut self, size: ViewSize) {
+        self.size = size;
+    }
+
+    /// Put the origin back at the first line and column, as for a file just opened
+    pub(crate) fn rewind(&mut self) {
+        self.top_line = 0;
+        self.left_col = 0;
+    }
+
+    /// Set the viewport size from plain numbers
     #[cfg(test)]
-    pub(crate) fn set_size(&mut self, visible_lines: usize, visible_cols: usize) {
-        self.visible_lines = visible_lines;
-        self.visible_cols = visible_cols;
+    pub(crate) fn set_size(&mut self, rows: u16, cols: u16) {
+        self.resize(ViewSize {
+            rows: NonZeroU16::new(rows).expect("a view has lines"),
+            cols: NonZeroU16::new(cols).expect("a view has columns"),
+        });
     }
 
     /// Center the viewport vertically on a given line (`hx` `align_view(Center)`)
@@ -84,27 +142,22 @@ impl ViewState {
     /// The cursor lands on row `(H - 1) / 2`; the view is not clamped at the
     /// document end, so a cursor near the last line leaves blank rows below.
     pub fn center_on_line(&mut self, cursor_line: usize) {
-        self.top_line = cursor_line.saturating_sub(self.visible_lines.saturating_sub(1) / 2);
+        self.top_line = cursor_line.saturating_sub(self.visible_lines().saturating_sub(1) / 2);
     }
 
     /// Align the viewport so cursor line is at the top
-    pub fn align_top(&mut self, cursor_line: usize, _total_lines: usize) {
+    pub fn align_top(&mut self, cursor_line: usize) {
         self.top_line = cursor_line;
     }
 
     /// Align the viewport so cursor line is at the bottom
-    pub fn align_bottom(&mut self, cursor_line: usize, _total_lines: usize) {
-        self.top_line = cursor_line.saturating_sub(self.visible_lines.saturating_sub(1));
+    pub fn align_bottom(&mut self, cursor_line: usize) {
+        self.top_line = cursor_line.saturating_sub(self.visible_lines().saturating_sub(1));
     }
 
-    /// Center the viewport horizontally on a given column
-    pub fn center_on_col(&mut self, cursor_col: usize, _line_width: usize) {
-        let half_viewport = self.visible_cols / 2;
-        if cursor_col < half_viewport {
-            self.left_col = 0;
-        } else {
-            self.left_col = cursor_col - half_viewport;
-        }
+    /// Center the viewport horizontally on a given display column
+    pub fn center_on_col(&mut self, cursor_col: usize) {
+        self.left_col = cursor_col.saturating_sub(self.visible_cols() / 2);
     }
 
     /// Scroll down by count lines, as far as the last line of the document
@@ -122,12 +175,12 @@ impl ViewState {
     /// Lines kept above the cursor: `hx` leaves a gap in the middle of a
     /// view that is too small for the full `scrolloff`
     pub fn top_margin(&self) -> usize {
-        SCROLLOFF.min(self.visible_lines.saturating_sub(1) / 2)
+        SCROLLOFF.min(self.visible_lines().saturating_sub(1) / 2)
     }
 
     /// Lines kept below the cursor
     pub fn bottom_margin(&self) -> usize {
-        SCROLLOFF.min(self.visible_lines / 2)
+        SCROLLOFF.min(self.visible_lines() / 2)
     }
 
     /// The line a forward page scroll puts the cursor on when it is above it
@@ -138,7 +191,7 @@ impl ViewState {
     /// The line a backward page scroll puts the cursor on when it is below it
     pub fn bottom_band_line(&self) -> usize {
         self.top_line
-            .saturating_add(self.visible_lines.saturating_sub(self.top_margin() + 1))
+            .saturating_add(self.visible_lines().saturating_sub(self.top_margin() + 1))
     }
 
     /// Move the view, never the cursor, until `cursor_line` is inside the
@@ -148,16 +201,49 @@ impl ViewState {
         if cursor_line < self.top_line.saturating_add(top_margin) {
             self.top_line = cursor_line.saturating_sub(top_margin);
         } else if cursor_line.saturating_add(bottom_margin) >= self.bottom_line() {
-            let below = self.visible_lines.saturating_sub(bottom_margin + 1);
+            let below = self.visible_lines().saturating_sub(bottom_margin + 1);
             self.top_line = cursor_line.saturating_sub(below);
         }
+    }
+
+    /// Move the view until `cursor_col` is inside the horizontal `scrolloff`
+    /// margins (the horizontal half of `hx` `ensure_cursor_in_view`)
+    pub(crate) fn ensure_column_in_view(&mut self, cursor_col: usize) {
+        let left_margin = SCROLLOFF.min(self.visible_cols().saturating_sub(1) / 2);
+        let right_margin = SCROLLOFF.min(self.visible_cols() / 2);
+        let last_col = self.left_col.saturating_add(self.visible_cols() - 1);
+        let rightmost = last_col.saturating_sub(right_margin);
+        if cursor_col > rightmost {
+            self.left_col += cursor_col - rightmost;
+        } else if cursor_col < self.left_col.saturating_add(left_margin) {
+            self.left_col = cursor_col.saturating_sub(left_margin);
+        }
+    }
+
+    /// Move the view, never the cursor, until both axes hold `cell`
+    pub(crate) fn follow(&mut self, cell: CursorCell) {
+        self.ensure_cursor_in_view(cell.row);
+        self.ensure_column_in_view(cell.col);
+    }
+
+    /// This view after the command of `alignment` ran with the cursor at `cell`
+    pub(crate) fn aligned(&self, alignment: ViewAlignment, cell: CursorCell) -> Self {
+        let mut view = self.clone();
+        match alignment {
+            ViewAlignment::Top => view.align_top(cell.row),
+            ViewAlignment::Center => view.center_on_line(cell.row),
+            ViewAlignment::Bottom => view.align_bottom(cell.row),
+            ViewAlignment::Middle => view.center_on_col(cell.col),
+        }
+        view.follow(cell);
+        view
     }
 
     /// Center the view on `cursor_line` unless it is already inside the view,
     /// margins aside (`hx` `ensure_cursor_in_view_center`, used after a search)
     pub fn center_if_outside(&mut self, cursor_line: usize) {
         if cursor_line < self.top_line || cursor_line >= self.bottom_line() {
-            self.top_line = cursor_line.saturating_sub(self.visible_lines.saturating_sub(1) / 2);
+            self.top_line = cursor_line.saturating_sub(self.visible_lines().saturating_sub(1) / 2);
         }
     }
 }
@@ -166,12 +252,10 @@ impl ViewState {
 mod tests {
     use super::*;
 
-    fn sized(visible_lines: usize, visible_cols: usize) -> ViewState {
-        ViewState {
-            visible_lines,
-            visible_cols,
-            ..ViewState::default()
-        }
+    fn sized(rows: u16, cols: u16) -> ViewState {
+        let mut state = ViewState::default();
+        state.set_size(rows, cols);
+        state
     }
 
     #[test]
@@ -179,8 +263,8 @@ mod tests {
         let state = ViewState::new();
         assert_eq!(state.top_line(), 0);
         assert_eq!(state.left_col(), 0);
-        assert_eq!(state.visible_lines(), DEFAULT_VISIBLE_LINES);
-        assert_eq!(state.visible_cols(), DEFAULT_VISIBLE_COLS);
+        assert_eq!(state.visible_lines(), 24);
+        assert_eq!(state.visible_cols(), 80);
     }
 
     #[test]
@@ -201,14 +285,14 @@ mod tests {
     #[test]
     fn test_align_top() {
         let mut state = sized(10, 80);
-        state.align_top(25, 100);
+        state.align_top(25);
         assert_eq!(state.top_line(), 25);
     }
 
     #[test]
     fn test_align_bottom() {
         let mut state = sized(10, 80);
-        state.align_bottom(25, 100);
+        state.align_bottom(25);
         assert_eq!(state.top_line(), 16);
     }
 
@@ -217,12 +301,49 @@ mod tests {
         let mut state = sized(10, 80);
 
         // Column in middle
-        state.center_on_col(100, 200);
+        state.center_on_col(100);
         assert_eq!(state.left_col(), 60);
 
         // Column near start
-        state.center_on_col(10, 200);
+        state.center_on_col(10);
         assert_eq!(state.left_col(), 0);
+    }
+
+    #[test]
+    fn ensure_column_in_view_keeps_the_scrolloff_on_both_sides() {
+        let mut state = sized(24, 40);
+        state.ensure_column_in_view(34);
+        assert_eq!(state.left_col(), 0);
+        state.ensure_column_in_view(35);
+        assert_eq!(state.left_col(), 1);
+        state.ensure_column_in_view(100);
+        assert_eq!(state.left_col(), 66);
+        state.ensure_column_in_view(71);
+        assert_eq!(state.left_col(), 66);
+        state.ensure_column_in_view(70);
+        assert_eq!(state.left_col(), 65);
+        state.ensure_column_in_view(0);
+        assert_eq!(state.left_col(), 0);
+    }
+
+    #[test]
+    fn a_narrow_view_leaves_a_gap_between_the_horizontal_margins() {
+        let mut state = sized(24, 6);
+        state.ensure_column_in_view(10);
+        assert_eq!(state.left_col(), 8);
+        state.ensure_column_in_view(9);
+        assert_eq!(state.left_col(), 7);
+    }
+
+    #[test]
+    fn aligned_runs_the_command_and_then_keeps_the_cursor_in_view() {
+        let cell = CursorCell { row: 29, col: 0 };
+        let view = ViewState::new();
+        let top = |alignment| view.aligned(alignment, cell).top_line();
+
+        assert_eq!(top(ViewAlignment::Top), 24);
+        assert_eq!(top(ViewAlignment::Center), 18);
+        assert_eq!(top(ViewAlignment::Bottom), 11);
     }
 
     #[test]
@@ -316,7 +437,6 @@ mod tests {
     fn test_saturating_add_no_overflow() {
         let mut state = ViewState::new();
         state.top_line = usize::MAX - 10;
-        state.visible_lines = 20;
 
         // Should not overflow
         let bottom = state.bottom_line();

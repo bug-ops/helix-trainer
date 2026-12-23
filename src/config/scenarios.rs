@@ -5,6 +5,7 @@
 use crate::config::ConfigError;
 use crate::constants::{ADVANCED_TIME_LIMIT, BEGINNER_TIME_LIMIT, INTERMEDIATE_TIME_LIMIT};
 use crate::helix::Language;
+use crate::helix::simulator::view_state::ViewSize;
 use crate::ids::{CommandId, NormalizedCommand, ScenarioId};
 use crate::limits::{
     MAX_COMMAND_SEQUENCE_LENGTH, MAX_FILE_CONTENT_LENGTH, MAX_HINTS, MAX_SCENARIO_FILE_SIZE,
@@ -14,11 +15,12 @@ use crate::security::{SecurityError, path_validator, sanitizer};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs;
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU16, NonZeroUsize};
 use std::path::{Path, PathBuf};
 
 mod cursor;
 
+pub use crate::helix::simulator::view_state::ViewAlignment;
 pub use crate::helix::{CursorRange, Pos};
 pub use cursor::{BoundError, Bounded, CursorField, CursorSpec};
 
@@ -98,6 +100,22 @@ pub enum ScenarioValidationError {
     /// A rule that completes on a taught command has none to complete on.
     #[error("scenario '{id}': this completion rule needs a non-empty commands_taught")]
     NoTaughtCommands {
+        /// The offending scenario.
+        id: ScenarioId,
+    },
+
+    /// `view.target` aligns lines but `view.rows` is not pinned.
+    #[error("scenario '{id}': view.target {target:?} needs view.rows")]
+    ViewTargetNeedsRows {
+        /// The offending scenario.
+        id: ScenarioId,
+        /// The alignment that depends on the view height.
+        target: ViewAlignment,
+    },
+
+    /// `view.target` aligns columns but `view.cols` is not pinned.
+    #[error("scenario '{id}': view.target middle needs view.cols")]
+    ViewTargetNeedsCols {
         /// The offending scenario.
         id: ScenarioId,
     },
@@ -275,6 +293,41 @@ pub struct ScenarioMetadata {
     /// Prerequisite scenario IDs that should be completed first
     #[serde(default)]
     pub prerequisites: Vec<ScenarioId>,
+
+    /// Pinned view size and the alignment the scenario asks for
+    #[serde(default)]
+    pub view: ScenarioView,
+}
+
+/// The view of a scenario, `[scenarios.metadata.view]`
+///
+/// An axis left out follows the editor panel on screen. A scenario whose
+/// solution depends on the view size pins it, so that it plays the same on
+/// every terminal.
+#[derive(Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ScenarioView {
+    /// Pinned number of lines
+    #[serde(default)]
+    pub rows: Option<NonZeroU16>,
+
+    /// Pinned number of display columns
+    #[serde(default)]
+    pub cols: Option<NonZeroU16>,
+
+    /// Where the view must have the cursor, on top of the target state
+    #[serde(default)]
+    pub target: Option<ViewAlignment>,
+}
+
+impl ScenarioView {
+    /// The view size on a panel of `panel` cells: each pinned axis wins
+    pub(crate) fn size_in(self, panel: ViewSize) -> ViewSize {
+        ViewSize {
+            rows: self.rows.unwrap_or(panel.rows),
+            cols: self.cols.unwrap_or(panel.cols),
+        }
+    }
 }
 
 impl ScenarioMetadata {
@@ -757,6 +810,7 @@ impl ScenarioLoader {
         Self::validate_command_sequence(&scenario.solution.commands)?;
 
         Self::validate_scoring_invariants(scenario)?;
+        Self::validate_view(scenario)?;
 
         Ok(())
     }
@@ -781,6 +835,23 @@ impl ScenarioLoader {
             });
         }
         Ok(())
+    }
+
+    /// A view target is only reachable when the axis it aligns does not follow the panel.
+    fn validate_view(scenario: &Scenario) -> Result<(), ScenarioValidationError> {
+        let view = scenario.metadata.view;
+        let id = || scenario.id.clone();
+        match view.target {
+            Some(target @ (ViewAlignment::Top | ViewAlignment::Center | ViewAlignment::Bottom))
+                if view.rows.is_none() =>
+            {
+                Err(ScenarioValidationError::ViewTargetNeedsRows { id: id(), target })
+            }
+            Some(ViewAlignment::Middle) if view.cols.is_none() => {
+                Err(ScenarioValidationError::ViewTargetNeedsCols { id: id() })
+            }
+            _ => Ok(()),
+        }
     }
 }
 

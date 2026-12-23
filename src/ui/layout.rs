@@ -1,10 +1,14 @@
 //! Pure layout arithmetic shared by view-state normalization and rendering
 //!
-//! The visible rows of the menu and the achievements list depend on the terminal size. State
-//! normalization (`AppState::normalize_view`) and the renderers both derive them from the
-//! functions here, so the clamped state and the drawn frame cannot disagree.
+//! The visible rows of the menu and the achievements list, and the size of the editor view,
+//! depend on the terminal size. State normalization (`AppState::normalize_view`) and the
+//! renderers both derive them from the functions here, so the normalized state and the drawn
+//! frame cannot disagree.
 
+use crate::helix::simulator::view_state::ViewSize;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use std::num::NonZeroU16;
+use std::ops::Range;
 
 /// Terminal size in cells, kept in UI state and updated from the terminal resize event
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +40,108 @@ impl Default for Viewport {
     fn default() -> Self {
         Self::MINIMUM
     }
+}
+
+/// Split the task screen: title, description, editor, stats, instructions
+pub(crate) fn task_chunks(area: Rect) -> [Rect; 5] {
+    Layout::default()
+        .direction(Direction::Vertical)
+        .margin(1)
+        .constraints([
+            Constraint::Length(3), // Title
+            Constraint::Length(4), // Description
+            Constraint::Min(8),    // Editor view
+            Constraint::Length(3), // Stats
+            Constraint::Length(3), // Instructions
+        ])
+        .areas(area)
+}
+
+/// Split the arcade playing screen: title, queue, scenario, timer, stats
+pub(crate) fn arcade_chunks(area: Rect) -> [Rect; 5] {
+    Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3), // Title + controls
+            Constraint::Length(3), // Next scenarios queue
+            Constraint::Min(8),    // Editor content
+            Constraint::Length(3), // Timer bar
+            // Stats bar (bordered, 2 content lines). At the 80x24 minimum
+            // terminal size this leaves the editor chunk with zero spare
+            // rows below the key-history popup's visibility threshold -
+            // see `render_key_history_popup` in popups.rs. Do not grow the
+            // other fixed chunks in this layout without re-checking that.
+            Constraint::Length(4),
+        ])
+        .areas(area)
+}
+
+/// Split the arcade scenario chunk: task description, editor
+pub(crate) fn arcade_scenario_chunks(area: Rect) -> [Rect; 2] {
+    Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3), // Task description
+            Constraint::Min(5),    // Editor views
+        ])
+        .areas(area)
+}
+
+/// Split the editor area into the Current and Target panels, equal in width
+///
+/// `Percentage(50)`/`Percentage(50)` hands the leftover column of an odd width to one side
+/// unpredictably (#192); a spacer of that (0 or 1) column keeps both sides equal.
+pub(crate) fn editor_panels(area: Rect) -> [Rect; 2] {
+    let half_width = area.width / 2;
+    let spare_width = area.width - half_width * 2;
+    let [current, _, target] = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Length(half_width),
+            Constraint::Length(spare_width),
+            Constraint::Length(half_width),
+        ])
+        .areas(area);
+    [current, target]
+}
+
+/// The cells inside the border of one editor panel, `None` when it has no rows or columns
+pub(crate) fn editor_panel_size(editor_area: Rect) -> Option<ViewSize> {
+    let [panel, _] = editor_panels(editor_area);
+    Some(ViewSize {
+        rows: NonZeroU16::new(panel.height.saturating_sub(2))?,
+        cols: NonZeroU16::new(panel.width.saturating_sub(2))?,
+    })
+}
+
+/// The size of the task screen's editor panels at `viewport`
+pub(crate) fn task_view_size(viewport: Viewport) -> Option<ViewSize> {
+    editor_panel_size(task_chunks(viewport.area())[2])
+}
+
+/// The size of the arcade screen's editor panels at `viewport`
+pub(crate) fn arcade_view_size(viewport: Viewport) -> Option<ViewSize> {
+    let [_, editor] = arcade_scenario_chunks(arcade_chunks(viewport.area())[2]);
+    editor_panel_size(editor)
+}
+
+/// The cells of one axis of the view that a panel of `panel` cells draws
+///
+/// The view covers `view` cells from `start`. A panel at least as large draws all of them; a
+/// smaller one draws a window that moves through the view with the cursor, so that a cursor
+/// inside the view is always drawn. Rows and columns both go through here.
+pub(crate) fn drawn_cells(start: usize, cursor: usize, view: usize, panel: usize) -> Range<usize> {
+    if panel >= view {
+        return start..start.saturating_add(view);
+    }
+    let last = view.saturating_sub(1);
+    let offset = cursor.saturating_sub(start).min(last);
+    let shift = offset
+        .saturating_mul(view - panel)
+        .checked_div(last)
+        .unwrap_or(0);
+    let from = start.saturating_add(shift);
+    from..from.saturating_add(panel)
 }
 
 /// Split the main menu screen: header, title, list, quest panel, instructions
@@ -346,6 +452,45 @@ mod tests {
         fn test_quit_reachable_visible_height_of_one() {
             // Degenerate but valid: a single visible row must still be able to show Quit.
             assert_quit_row_visible(10, 1);
+        }
+    }
+
+    #[test]
+    fn test_editor_view_sizes_at_the_minimum_terminal() {
+        let size = |rows, cols| {
+            Some(ViewSize {
+                rows: NonZeroU16::new(rows).unwrap(),
+                cols: NonZeroU16::new(cols).unwrap(),
+            })
+        };
+        assert_eq!(task_view_size(Viewport::MINIMUM), size(7, 37));
+        assert_eq!(arcade_view_size(Viewport::MINIMUM), size(6, 38));
+        assert_eq!(task_view_size(Viewport::new(3, 3)), None);
+    }
+
+    #[test]
+    fn test_drawn_cells_moves_a_smaller_panel_through_the_view() {
+        assert_eq!(drawn_cells(10, 15, 24, 24), 10..34);
+        assert_eq!(drawn_cells(10, 15, 24, 60), 10..34);
+        assert_eq!(drawn_cells(10, 10, 24, 7), 10..17);
+        assert_eq!(drawn_cells(10, 33, 24, 7), 27..34);
+        assert_eq!(drawn_cells(10, 15, 1, 0), 10..10);
+        assert_eq!(drawn_cells(10, 15, 0, 7), 10..10);
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn drawn_cells_shows_the_cursor_and_nothing_outside_the_view(
+            start in 0usize..1000,
+            view in 1usize..500,
+            panel in 1usize..500,
+            offset in 0usize..500,
+        ) {
+            let cursor = start + offset % view;
+            let cells = drawn_cells(start, cursor, view, panel);
+            proptest::prop_assert!(cells.contains(&cursor), "{cells:?}");
+            proptest::prop_assert!(cells.start >= start && cells.end <= start + view);
+            proptest::prop_assert_eq!(cells.len(), panel.min(view));
         }
     }
 

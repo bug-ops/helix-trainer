@@ -638,33 +638,11 @@ struct Untaught {
 
 /// Keys that no bundled scenario teaches yet. Sorted by key; the guard fails on a stale entry, so
 /// the list can only shrink as the coverage issues land.
-const UNTAUGHT: &[Untaught] = &[
-    Untaught {
-        key: "Alt-x",
-        name: "shrink_to_line_bounds",
-        reason: "tracked by #141",
-    },
-    Untaught {
-        key: "zb",
-        name: "align_view_bottom",
-        reason: "#785, view-only, not assertable by target",
-    },
-    Untaught {
-        key: "zm",
-        name: "align_view_middle",
-        reason: "#785, view-only, not assertable by target",
-    },
-    Untaught {
-        key: "zt",
-        name: "align_view_top",
-        reason: "#785, view-only, not assertable by target",
-    },
-    Untaught {
-        key: "zz",
-        name: "align_view_center",
-        reason: "#785, view-only, not assertable by target",
-    },
-];
+const UNTAUGHT: &[Untaught] = &[Untaught {
+    key: "Alt-x",
+    name: "shrink_to_line_bounds",
+    reason: "tracked by #807",
+}];
 
 /// Keys that the bundled scenarios teach: a normalized `solution.commands` token with its count
 /// prefix stripped, or a `commands_taught` value.

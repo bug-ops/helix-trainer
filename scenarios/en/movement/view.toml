@@ -1,7 +1,9 @@
 # View scrolling
-# 'zj' / 'zk' scroll the view by one line on a fixed logical view of 24 lines.
-# The cursor moves only when the view leaves it behind the 5-line scrolloff
-# band, to column 0 of the band's edge line.
+# 'zj' / 'zk' scroll the view by one line; the cursor moves only when the view
+# leaves it behind the 5-line scrolloff band, to column 0 of the band's edge line.
+# 'zz', 'zt', 'zb' and 'zm' move the view around a cursor that stays put; a
+# `view.target` makes the view part of what has to be reached.
+# Every view here is pinned, so that it plays the same on every terminal.
 
 [[scenarios]]
 id = "view_scroll_down_001"
@@ -155,6 +157,9 @@ tags = ["view", "viewport", "scroll"]
 commands_taught = ["zj"]
 completion = "after_taught_commands"
 
+[scenarios.metadata.view]
+rows = 24
+
 [[scenarios]]
 id = "view_scroll_up_001"
 name = "Scroll the view up one line"
@@ -307,3 +312,519 @@ difficulty = "intermediate"
 tags = ["view", "viewport", "scroll"]
 commands_taught = ["zk"]
 completion = "after_taught_commands"
+
+[scenarios.metadata.view]
+rows = 24
+
+[[scenarios]]
+id = "view_align_center_001"
+name = "Center the cursor line"
+description = "Use 'zz' to put line 30 in the middle of the view"
+
+hints = [
+    "'z' starts a view command, and a second 'z' centers",
+    "'zz' moves the view, not the cursor",
+]
+
+[scenarios.setup]
+file_content = """line 01
+line 02
+line 03
+line 04
+line 05
+line 06
+line 07
+line 08
+line 09
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20
+line 21
+line 22
+line 23
+line 24
+line 25
+line 26
+line 27
+line 28
+line 29
+line 30
+line 31
+line 32
+line 33
+line 34
+line 35
+line 36
+line 37
+line 38
+line 39
+line 40
+line 41
+line 42
+line 43
+line 44
+line 45
+line 46
+line 47
+line 48
+line 49
+line 50
+line 51
+line 52
+line 53
+line 54
+line 55
+line 56
+line 57
+line 58
+line 59
+line 60"""
+cursor_position = [29, 0]
+
+[scenarios.target]
+file_content = """line 01
+line 02
+line 03
+line 04
+line 05
+line 06
+line 07
+line 08
+line 09
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20
+line 21
+line 22
+line 23
+line 24
+line 25
+line 26
+line 27
+line 28
+line 29
+line 30
+line 31
+line 32
+line 33
+line 34
+line 35
+line 36
+line 37
+line 38
+line 39
+line 40
+line 41
+line 42
+line 43
+line 44
+line 45
+line 46
+line 47
+line 48
+line 49
+line 50
+line 51
+line 52
+line 53
+line 54
+line 55
+line 56
+line 57
+line 58
+line 59
+line 60"""
+cursor_position = [29, 0]
+
+[scenarios.solution]
+commands = ["zz"]
+description = "'zz' scrolls until the cursor line is in the middle of the view"
+
+[scenarios.scoring]
+optimal_count = 1
+max_points = 100
+tolerance = 0
+
+[scenarios.metadata]
+category = "movement"
+difficulty = "intermediate"
+tags = ["view", "viewport", "align"]
+commands_taught = ["zz"]
+completion = "after_taught_commands"
+
+[scenarios.metadata.view]
+rows = 24
+target = "center"
+
+[[scenarios]]
+id = "view_align_top_001"
+name = "Put the cursor line at the top"
+description = "Use 'zt' to bring line 30 as high in the view as the 5-line margin allows"
+
+hints = [
+    "'z' starts a view command and 't' means top",
+    "The view scrolls so that the text below the cursor line becomes visible",
+]
+
+[scenarios.setup]
+file_content = """line 01
+line 02
+line 03
+line 04
+line 05
+line 06
+line 07
+line 08
+line 09
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20
+line 21
+line 22
+line 23
+line 24
+line 25
+line 26
+line 27
+line 28
+line 29
+line 30
+line 31
+line 32
+line 33
+line 34
+line 35
+line 36
+line 37
+line 38
+line 39
+line 40
+line 41
+line 42
+line 43
+line 44
+line 45
+line 46
+line 47
+line 48
+line 49
+line 50
+line 51
+line 52
+line 53
+line 54
+line 55
+line 56
+line 57
+line 58
+line 59
+line 60"""
+cursor_position = [29, 0]
+
+[scenarios.target]
+file_content = """line 01
+line 02
+line 03
+line 04
+line 05
+line 06
+line 07
+line 08
+line 09
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20
+line 21
+line 22
+line 23
+line 24
+line 25
+line 26
+line 27
+line 28
+line 29
+line 30
+line 31
+line 32
+line 33
+line 34
+line 35
+line 36
+line 37
+line 38
+line 39
+line 40
+line 41
+line 42
+line 43
+line 44
+line 45
+line 46
+line 47
+line 48
+line 49
+line 50
+line 51
+line 52
+line 53
+line 54
+line 55
+line 56
+line 57
+line 58
+line 59
+line 60"""
+cursor_position = [29, 0]
+
+[scenarios.solution]
+commands = ["zt"]
+description = "'zt' aligns the cursor line with the top, keeping the 5-line margin above it"
+
+[scenarios.scoring]
+optimal_count = 1
+max_points = 100
+tolerance = 0
+
+[scenarios.metadata]
+category = "movement"
+difficulty = "intermediate"
+tags = ["view", "viewport", "align"]
+commands_taught = ["zt"]
+completion = "after_taught_commands"
+
+[scenarios.metadata.view]
+rows = 24
+target = "top"
+
+[[scenarios]]
+id = "view_align_bottom_001"
+name = "Put the cursor line at the bottom"
+description = "Move up to line 30 with '10k', then use 'zb' to bring it as low in the view as the 5-line margin allows"
+
+hints = [
+    "A counted 'k' goes up ten lines and leaves the view where it is",
+    "'z' starts a view command and 'b' means bottom",
+    "'zb' shows the text above the cursor line",
+]
+
+[scenarios.setup]
+file_content = """line 01
+line 02
+line 03
+line 04
+line 05
+line 06
+line 07
+line 08
+line 09
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20
+line 21
+line 22
+line 23
+line 24
+line 25
+line 26
+line 27
+line 28
+line 29
+line 30
+line 31
+line 32
+line 33
+line 34
+line 35
+line 36
+line 37
+line 38
+line 39
+line 40
+line 41
+line 42
+line 43
+line 44
+line 45
+line 46
+line 47
+line 48
+line 49
+line 50
+line 51
+line 52
+line 53
+line 54
+line 55
+line 56
+line 57
+line 58
+line 59
+line 60"""
+cursor_position = [39, 0]
+
+[scenarios.target]
+file_content = """line 01
+line 02
+line 03
+line 04
+line 05
+line 06
+line 07
+line 08
+line 09
+line 10
+line 11
+line 12
+line 13
+line 14
+line 15
+line 16
+line 17
+line 18
+line 19
+line 20
+line 21
+line 22
+line 23
+line 24
+line 25
+line 26
+line 27
+line 28
+line 29
+line 30
+line 31
+line 32
+line 33
+line 34
+line 35
+line 36
+line 37
+line 38
+line 39
+line 40
+line 41
+line 42
+line 43
+line 44
+line 45
+line 46
+line 47
+line 48
+line 49
+line 50
+line 51
+line 52
+line 53
+line 54
+line 55
+line 56
+line 57
+line 58
+line 59
+line 60"""
+cursor_position = [29, 0]
+
+[scenarios.solution]
+commands = ["10k", "zb"]
+description = "'10k' goes to line 30 and 'zb' aligns it with the bottom, keeping the 5-line margin below it"
+
+[scenarios.scoring]
+optimal_count = 2
+max_points = 100
+tolerance = 0
+
+[scenarios.metadata]
+category = "movement"
+difficulty = "intermediate"
+tags = ["view", "viewport", "align"]
+commands_taught = ["zb"]
+completion = "after_taught_commands"
+
+[scenarios.metadata.view]
+rows = 24
+target = "bottom"
+
+[[scenarios]]
+id = "view_align_middle_001"
+name = "Center the cursor column"
+description = "Use 'zm' to put the cursor in the middle of a long line horizontally"
+
+hints = [
+    "'z' starts a view command and 'm' means middle",
+    "'zm' scrolls sideways; the cursor stays on its character",
+]
+
+[scenarios.setup]
+file_content = """fn price(item: &Item) -> u32 {
+    let total = item.base + item.tax + item.shipping + item.insurance - item.discount + item.tip;
+    total
+}"""
+cursor_position = [1, 60]
+
+[scenarios.target]
+file_content = """fn price(item: &Item) -> u32 {
+    let total = item.base + item.tax + item.shipping + item.insurance - item.discount + item.tip;
+    total
+}"""
+cursor_position = [1, 60]
+
+[scenarios.solution]
+commands = ["zm"]
+description = "'zm' scrolls until the cursor column is in the middle of the view"
+
+[scenarios.scoring]
+optimal_count = 1
+max_points = 100
+tolerance = 0
+
+[scenarios.metadata]
+category = "movement"
+difficulty = "intermediate"
+tags = ["view", "viewport", "align"]
+commands_taught = ["zm"]
+completion = "after_taught_commands"
+
+[scenarios.metadata.view]
+cols = 40
+target = "middle"

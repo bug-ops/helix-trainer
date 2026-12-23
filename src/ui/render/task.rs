@@ -3,10 +3,11 @@
 use super::editor::{PreviewHighlight, PreviewType, render_editor_pair};
 use super::popups::{render_hint_popup, render_key_history_popup, render_success_popup};
 use crate::helix::ModeKind;
+use crate::ui::layout::task_chunks;
 use crate::ui::state::{AppState, TypedScreen};
 use ratatui::{
     Frame,
-    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    layout::{Alignment, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Paragraph, Wrap},
@@ -40,17 +41,7 @@ pub(super) fn render_task_screen(frame: &mut Frame, state: &AppState) -> Option<
         let is_completed = session.completed().is_some();
 
         // Layout: title | description | editor view | stats | instructions
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .margin(1)
-            .constraints([
-                Constraint::Length(3), // Title
-                Constraint::Length(4), // Description
-                Constraint::Min(8),    // Editor view
-                Constraint::Length(3), // Stats
-                Constraint::Length(3), // Instructions
-            ])
-            .split(area);
+        let chunks = task_chunks(area);
 
         // Title with scenario number for progress tracking
         let title_text = task_data.scenario_index.map_or_else(

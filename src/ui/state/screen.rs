@@ -316,6 +316,14 @@ impl TaskSession {
         }
     }
 
+    /// Size the view to the editor panel that draws it, in either state
+    pub(crate) fn fit_view(&mut self, panel: crate::helix::simulator::view_state::ViewSize) {
+        match self {
+            Self::Active(session) => session.fit_view(panel),
+            Self::Completed(task) => task.session.fit_view(panel),
+        }
+    }
+
     /// The scenario being played, in either state
     pub fn scenario(&self) -> &Scenario {
         match self {

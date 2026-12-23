@@ -1,5 +1,5 @@
-//! The paging keys and `zj`/`zk` scroll one fixed 24-line view like `hx`
-//! (#541).
+//! The paging keys and `zj`/`zk` scroll the view like `hx` (#541), here the
+//! 24-line view of a simulator nothing has sized.
 //!
 //! Expected values were recorded from `hx` 25.07.1 started with an empty
 //! configuration in an 80x26 terminal (24 inner rows) on a 70-line document,
@@ -146,9 +146,8 @@ fn a_snapshot_cursor_below_the_first_screen_starts_in_view() {
 }
 
 #[test]
-fn a_fresh_simulator_pages_by_the_fixed_logical_height() {
-    // The Task screen applies no rendered height (#541 decision B): scenarios such as
-    // `movement/scroll.toml` rely on Ctrl-d moving 12 lines at any terminal size.
+fn a_fresh_simulator_pages_by_the_default_view_height() {
+    // Nothing has sized the view: `movement/scroll.toml` pins these 24 lines.
     assert_eq!(after(&[CMD_HALF_PAGE_DOWN]), "12:0 | lines 70");
     assert_eq!(after(&[CMD_PAGE_DOWN]), "29:0 | lines 70");
 }

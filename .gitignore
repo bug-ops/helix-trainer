@@ -47,6 +47,3 @@ tmp/
 # Temporary files
 *.tmp
 *.bak
-
-# Python (scripts/demo)
-__pycache__/

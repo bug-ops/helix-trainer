@@ -182,18 +182,6 @@ The [authoring guide](docs/SCENARIOS_AND_QUESTS.md) covers every field, the comp
 
 Run `cargo nextest run scenario` to validate all scenarios.
 
-## README Demos
-
-The animated terminal windows in `README.md` are recorded from the real binary, not edited by hand. After a visible UI change, record them again on Linux or macOS with [uv](https://docs.astral.sh/uv/) and the Fira Code font:
-
-```bash
-cargo build --release --no-default-features
-uv run scripts/demo/record.py            # all demos, about a minute
-uv run scripts/demo/record.py arcade     # one demo
-```
-
-The recorder uses a temporary `HOME`, so your own profile stays untouched. Pass `--font` and `--bold` if the font files are not in `~/Library/Fonts`.
-
 ## Testing
 
 - All tests: `cargo nextest run`

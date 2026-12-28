@@ -282,7 +282,7 @@ fn apply_base_binding(
         );
         return;
     };
-    let Ok(physical) = PhysicalKey::try_from(key_str) else {
+    let Ok(physical) = key_str.parse::<PhysicalKey>() else {
         resolution.ignore(
             path,
             KeymapWarningReason::UnparsableKey(key_str.to_string()),
@@ -333,7 +333,7 @@ fn apply_minor_mode_binding(
         resolution.ignore(path, KeymapWarningReason::UnsupportedRelocation);
         return;
     }
-    let Ok(physical) = PhysicalKey::try_from(sub_key) else {
+    let Ok(physical) = sub_key.parse::<PhysicalKey>() else {
         resolution.ignore(
             path,
             KeymapWarningReason::UnparsableKey(sub_key.to_string()),
@@ -452,7 +452,7 @@ mod tests {
         .unwrap();
         assert_eq!(report.applied, 1);
         assert!(report.ignored.is_empty());
-        let key = PhysicalKey::try_from("j").unwrap();
+        let key = "j".parse::<PhysicalKey>().unwrap();
         assert_eq!(
             overlay.lookup(KeyContext::Base, key),
             Some(&crate::testing::keys("h"))
@@ -472,7 +472,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(report.applied, 1);
-        let key = PhysicalKey::try_from("C-s").unwrap();
+        let key = "C-s".parse::<PhysicalKey>().unwrap();
         assert_eq!(
             overlay.lookup(KeyContext::Base, key),
             Some(&crate::testing::keys("Alt-s"))
@@ -490,7 +490,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(report.applied, 1);
-        let key = PhysicalKey::try_from("G").unwrap();
+        let key = "G".parse::<PhysicalKey>().unwrap();
         assert_eq!(
             overlay.lookup(KeyContext::Base, key),
             Some(&crate::testing::keys("ge"))
@@ -542,7 +542,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(report.applied, 1);
-        let key = PhysicalKey::try_from("x").unwrap();
+        let key = "x".parse::<PhysicalKey>().unwrap();
         assert_eq!(
             overlay.lookup(KeyContext::Goto, key),
             Some(&crate::testing::keys("e"))
@@ -652,7 +652,7 @@ mod tests {
                 by: "keys.normal.S-g".to_string()
             }
         );
-        let key = PhysicalKey::try_from("G").unwrap();
+        let key = "G".parse::<PhysicalKey>().unwrap();
         assert_eq!(
             overlay.lookup(KeyContext::Base, key),
             Some(&crate::testing::keys("gg"))
@@ -682,12 +682,12 @@ mod tests {
         assert_eq!(overlay.len(), 2);
         assert_eq!(report.applied, overlay.len());
         assert!(report.ignored.is_empty());
-        let plain_key = PhysicalKey::try_from("`").unwrap();
+        let plain_key = "`".parse::<PhysicalKey>().unwrap();
         assert_eq!(
             overlay.lookup(KeyContext::Base, plain_key),
             Some(&crate::testing::keys("ge"))
         );
-        let alt_key = PhysicalKey::try_from("A-`").unwrap();
+        let alt_key = "A-`".parse::<PhysicalKey>().unwrap();
         assert_eq!(
             overlay.lookup(KeyContext::Base, alt_key),
             Some(&crate::testing::keys("gg"))

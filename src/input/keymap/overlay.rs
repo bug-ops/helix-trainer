@@ -179,7 +179,7 @@ mod tests {
     /// Pins the fingerprint of an overlay mixing contexts, modifiers and single-, multi-key and named targets.
     #[test]
     fn mixed_overlay_fingerprint_value_is_pinned() {
-        let chord = |s: &str| PhysicalKey::try_from(s).unwrap();
+        let chord = |s: &str| s.parse::<PhysicalKey>().unwrap();
         let overlay = KeymapOverlay::from_entries([
             ((KeyContext::Base, key('j')), keys("gg")),
             ((KeyContext::Base, chord("A-c")), keys("Alt-*")),

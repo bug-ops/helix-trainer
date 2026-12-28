@@ -6,6 +6,7 @@
 //! feed a raw, unnormalized `KeyEvent` into a `HashMap` lookup.
 
 use std::borrow::Cow;
+use std::str::FromStr;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -40,7 +41,7 @@ impl PhysicalKey {
     /// Normalize a raw `KeyEvent` (as delivered by crossterm) into a `PhysicalKey`.
     ///
     /// This is the only constructor that consumes a live `KeyEvent`; keymap
-    /// config strings go through [`TryFrom<&str>`](#impl-TryFrom<%26str>-for-PhysicalKey)
+    /// config strings go through [`FromStr`](#impl-FromStr-for-PhysicalKey)
     /// instead, which routes through this same normalization so the two
     /// paths can never disagree.
     ///
@@ -129,9 +130,9 @@ impl PhysicalKey {
     /// ```
     /// use helix_trainer::input::keymap::PhysicalKey;
     ///
-    /// assert_eq!(PhysicalKey::try_from("A-c").unwrap().to_helix_string(), "A-c");
-    /// assert_eq!(PhysicalKey::try_from("G").unwrap().to_helix_string(), "S-G");
-    /// assert_eq!(PhysicalKey::try_from("C-Left").unwrap().to_helix_string(), "C-Left");
+    /// assert_eq!("A-c".parse::<PhysicalKey>().unwrap().to_helix_string(), "A-c");
+    /// assert_eq!("G".parse::<PhysicalKey>().unwrap().to_helix_string(), "S-G");
+    /// assert_eq!("C-Left".parse::<PhysicalKey>().unwrap().to_helix_string(), "C-Left");
     /// ```
     pub fn to_helix_string(&self) -> String {
         let mut out = String::new();
@@ -176,15 +177,15 @@ impl PhysicalKey {
 #[error("invalid key string: {0:?}")]
 pub struct ParsePhysicalKeyError(String);
 
-impl TryFrom<&str> for PhysicalKey {
-    type Error = ParsePhysicalKeyError;
+impl FromStr for PhysicalKey {
+    type Err = ParsePhysicalKeyError;
 
     /// Parse a Helix keymap-config key string (e.g. `"A-c"`, `"G"`) into a
     /// `PhysicalKey`, routing through [`parse_helix_key_string`] and then
     /// the same normalization [`from_event`](Self::from_event) applies, so
     /// a config-sourced key and a live keypress that mean the same thing
     /// always hash equal.
-    fn try_from(s: &str) -> Result<Self, Self::Error> {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         parse_helix_key_string(s)
             .map(PhysicalKey::from_event)
             .ok_or_else(|| ParsePhysicalKeyError(s.to_string()))
@@ -444,16 +445,16 @@ mod tests {
     }
 
     #[test]
-    fn try_from_str_matches_from_event() {
-        let from_str = PhysicalKey::try_from("A-c").unwrap();
+    fn from_str_matches_from_event() {
+        let from_str = "A-c".parse::<PhysicalKey>().unwrap();
         let from_event =
             PhysicalKey::from_event(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT));
         assert_eq!(from_str, from_event);
     }
 
     #[test]
-    fn try_from_str_rejects_garbage() {
-        assert!(PhysicalKey::try_from("not-a-key").is_err());
+    fn from_str_rejects_garbage() {
+        assert!("not-a-key".parse::<PhysicalKey>().is_err());
     }
 
     #[test]
@@ -486,7 +487,7 @@ mod tests {
             ("space", " "),
         ] {
             assert_eq!(
-                PhysicalKey::try_from(input).unwrap().to_helix_string(),
+                input.parse::<PhysicalKey>().unwrap().to_helix_string(),
                 expected,
                 "{input}"
             );

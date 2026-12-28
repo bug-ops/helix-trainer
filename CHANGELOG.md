@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Breaking**: `PhysicalKey` implements `FromStr` instead of `TryFrom<&str>`, as required by the Rust 1.101 Clippy
+- **Breaking**: `PhysicalKey` implements `FromStr` instead of `TryFrom<&str>`, as required by the Rust 1.101 Clippy (#839)
 - Project constitution lists the test and rustdoc commands CI runs and describes audio testing correctly (#827)
 - README shows animated SVG terminal demos of the current interface instead of the old GIF and screenshots (#831)
 

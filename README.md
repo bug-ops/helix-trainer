@@ -11,7 +11,7 @@
 
 Stop learning commands in isolation. Train real development workflows with FSRS-powered spaced repetition (20-30% faster mastery), daily quests, XP progression, and anti-farming mechanics that ensure genuine skill development.
 
-<img src="assets/training.gif" width="600" alt="Training Mode Demo">
+<img src="assets/training.svg" width="800" alt="Training mode: opening a scenario, solving it with the shown keys and earning XP">
 
 > [!IMPORTANT]
 > **100% Offline & Privacy-First** — No internet required, no telemetry, no cloud sync. All data stays on your machine in the `helix-trainer` folder of your OS config directory (`~/.config/` on Linux and macOS, `%AppData%` on Windows). On macOS, files from the former `~/Library/Application Support/helix-trainer/` are copied once, per file, into `~/.config/helix-trainer/` on first start; the old files are left in place, so older versions keep using the old directory
@@ -27,13 +27,11 @@ Stop learning commands in isolation. Train real development workflows with FSRS-
 - **Anti-Farming Protection** — Session penalties prevent XP exploitation
 - **Profile & Statistics** — Track your progress, view mastery levels, and see performance analytics
 
-<img src="assets/profile.png" width="600" alt="Player Profile">
-
-<img src="assets/statistics.png" width="600" alt="Statistics">
+<img src="assets/progress.svg" width="800" alt="Player profile, detailed statistics and achievements">
 
 ### Game Modes
 
-<img src="assets/arcade-mode.png" width="600" alt="Arcade Mode">
+<img src="assets/arcade.svg" width="800" alt="Arcade mode: solving timed scenarios in a row while the streak multiplier grows">
 
 Three distinct game modes for varied training experiences:
 
@@ -52,7 +50,7 @@ All modes feature:
 
 ### Training Features
 
-<img src="assets/training-mode.png" width="600" alt="Training Mode scenario list with daily quests">
+<img src="assets/scenarios.svg" width="800" alt="Scenario list with daily quests, filtered by category">
 
 - **Category Filters** — Press <kbd>f</kbd> on the scenario list to choose categories; the list is ordered by difficulty, then category
 - **Rich Metadata** — Every scenario tagged with category, difficulty, taught commands, and practice focus

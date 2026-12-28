@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Project constitution lists the test and rustdoc commands CI runs and describes audio testing correctly (#827)
+- README shows animated SVG terminal demos of the current interface instead of the old GIF and screenshots (#PR)
 
 ## [0.7.0] - 2026-12-23
 

@@ -76,16 +76,23 @@ fn render_header(frame: &mut Frame, area: Rect, session: &ReviewSession) {
 
 /// Render the main review content area
 fn render_review_content(frame: &mut Frame, area: Rect, state: &AppState, session: &ReviewSession) {
+    const COMMAND_INFO_HEIGHT: u16 = 7; // 5 content lines + 2 border rows
+    const PRACTICE_MIN_HEIGHT: u16 = 12; // 10 content lines + 2 border rows
+    const INSTRUCTIONS_HEIGHT: u16 = 3; // 1 content line + 2 border rows
+    const MIN_CONTENT_HEIGHT: u16 = COMMAND_INFO_HEIGHT + PRACTICE_MIN_HEIGHT + INSTRUCTIONS_HEIGHT;
+
     let command = session.current();
+
+    let vertical_margin = (area.height.saturating_sub(MIN_CONTENT_HEIGHT) / 2).min(2);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(6), // Command info
-            Constraint::Min(10),   // Practice area
-            Constraint::Length(3), // Instructions
+            Constraint::Length(COMMAND_INFO_HEIGHT), // Command info
+            Constraint::Min(PRACTICE_MIN_HEIGHT),    // Practice area
+            Constraint::Length(INSTRUCTIONS_HEIGHT), // Instructions
         ])
-        .vertical_margin(2)
+        .vertical_margin(vertical_margin)
         .split(area);
 
     // Command info panel
@@ -312,6 +319,46 @@ mod tests {
     fn test_narrow_terminal_does_not_panic() {
         for (width, height) in [(1, 1), (3, 3), (4, 10), (20, 5)] {
             render(width, height);
+        }
+    }
+
+    fn rendered_text(terminal: &Terminal<TestBackend>) -> String {
+        let buffer = terminal.backend().buffer();
+        let width = usize::from(buffer.area.width);
+        buffer
+            .content()
+            .chunks(width)
+            .map(|row| {
+                row.iter()
+                    .map(ratatui::buffer::Cell::symbol)
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// #838: Command Info must show Success rate and Practice must show both
+    /// 's' and 'f' key prompts at 116x30 and 116x50.
+    #[test]
+    fn test_review_screen_shows_success_rate_and_practice_keys() {
+        let success_rate = t!("review.success_rate_na");
+        let remembered = t!("review.remembered_suffix");
+        let forgot = t!("review.forgot_suffix");
+
+        for (width, height) in [(116, 30), (116, 50)] {
+            let text = rendered_text(&render(width, height));
+            assert!(
+                text.contains(success_rate.as_ref()),
+                "missing success rate at {width}x{height}:\n{text}"
+            );
+            assert!(
+                text.contains(remembered.as_ref()),
+                "missing 's' line at {width}x{height}:\n{text}"
+            );
+            assert!(
+                text.contains(forgot.as_ref()),
+                "missing 'f' line at {width}x{height}:\n{text}"
+            );
         }
     }
 
